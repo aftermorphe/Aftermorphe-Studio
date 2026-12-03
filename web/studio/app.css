@@ -266,3 +266,6 @@ table{border-collapse:collapse}
 .adminnote{background:var(--butter);color:#141210;border-radius:14px;padding:10px 14px;margin:0 0 14px}
 @media(min-width:801px){.sside{overflow-y:auto;max-height:100vh;position:sticky;top:0}}
 .acts2 a.sbtn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}
+.conn{list-style:none;padding:0;margin:8px 0 16px;display:grid;gap:8px}.conn .ok{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:50%;background:var(--sage);color:#141210;font-size:13px;margin-right:6px}
+.drop{border:2px dashed var(--line);border-radius:18px;padding:18px;text-align:center;color:var(--mute);margin:0 0 14px}.drop.on{border-color:var(--ink);color:var(--ink);background:var(--paper)}
+label.sbtn{cursor:pointer}.sbtn.busy{opacity:.6;pointer-events:none}

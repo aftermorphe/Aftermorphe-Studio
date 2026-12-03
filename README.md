@@ -89,6 +89,16 @@ Leads live in their own Notion databases (Leads, Activities). Everything else is
 
 The public site reads visible testimonials, projects and prices from `/api/public/site` (cached 30 seconds), so edits in Studio or Notion appear without a deploy.
 
+## Google: Gmail, Calendar & Meet, Drive, Sheets
+
+Studio connects to one Google account (the agency's). In **Connections → Connect Google** the admin approves access once; Studio stores only the refresh token, in the Secret Manager secret named by `GOOGLE_TOKEN_SECRET`.
+
+What it does: send email from Gmail (lead drawer, client and invoice forms, with templates), schedule calls with Meet links (invites sent, logged on the lead), list upcoming meetings on Home, keep files in an "Aftermorphe Studio" Drive folder (Files page), and export any table to a new Google Sheet.
+
+Scopes: `gmail.send`, `calendar.events`, `drive.file` (only files Studio created), plus `openid email`.
+
+Setup (Google Cloud project): enable the Gmail, Calendar, Drive and Sheets APIs; configure the OAuth consent screen (External, In production); create an OAuth client of type Web application with redirect URI `<PUBLIC_URL>/api/google/callback`. Then set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (secret) and `GOOGLE_TOKEN_SECRET=GOOGLE_TOKEN`, create that secret with any placeholder value, and give the service account Secret Version Manager on it.
+
 ## Admin password: change, forgot, reset
 
 - **Change it in Studio:** sidebar → **Change password**. Every other signed-in device is signed out.

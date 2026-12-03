@@ -1,0 +1,587 @@
+// Package google connects Studio to one Google account (the agency's) with
+// OAuth, and uses it to send Gmail, create Calendar events with Meet links,
+// keep files in a Drive folder and export tables to Sheets.
+//
+// Only the refresh token is stored, in Secret Manager. Scopes are kept
+// narrow: Drive access covers only files Studio itself created.
+package google
+
+import (
+	"bytes"
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/textproto"
+	"net/url"
+	"strings"
+	"sync"
+	"time"
+)
+
+// Scopes requested at sign-in.
+var Scopes = []string{
+	"openid", "email",
+	"https://www.googleapis.com/auth/gmail.send",
+	"https://www.googleapis.com/auth/calendar.events",
+	"https://www.googleapis.com/auth/drive.file",
+}
+
+// ErrNotConnected means no Google account is connected yet.
+var ErrNotConnected = errors.New("Google isn't connected yet. Open Connections to sign in.")
+
+// Token is what's stored: enough to get fresh access tokens.
+type Token struct {
+	Refresh     string    `json:"refresh_token"`
+	Email       string    `json:"email"`
+	Scopes      string    `json:"scope"`
+	ConnectedAt time.Time `json:"connected_at"`
+}
+
+// TokenStore persists the token (Secret Manager in production).
+type TokenStore interface {
+	Load(ctx context.Context) (Token, error) // zero Token when none
+	Save(ctx context.Context, t Token) error
+}
+
+// Client is the connection to Google.
+type Client struct {
+	ClientID, ClientSecret string
+	RedirectURL            string
+	Store                  TokenStore
+	HTTP                   *http.Client
+
+	// Base URLs, overridable in tests.
+	AuthURL, TokenURL, RevokeURL, GmailURL, CalendarURL, DriveURL, UploadURL, SheetsURL string
+
+	mu     sync.Mutex
+	tok    Token
+	loaded time.Time
+	access string
+	expiry time.Time
+	folder string
+}
+
+func (c *Client) init() {
+	def := func(p *string, v string) {
+		if *p == "" {
+			*p = v
+		}
+	}
+	def(&c.AuthURL, "https://accounts.google.com/o/oauth2/v2/auth")
+	def(&c.TokenURL, "https://oauth2.googleapis.com/token")
+	def(&c.RevokeURL, "https://oauth2.googleapis.com/revoke")
+	def(&c.GmailURL, "https://gmail.googleapis.com/gmail/v1")
+	def(&c.CalendarURL, "https://www.googleapis.com/calendar/v3")
+	def(&c.DriveURL, "https://www.googleapis.com/drive/v3")
+	def(&c.UploadURL, "https://www.googleapis.com/upload/drive/v3")
+	def(&c.SheetsURL, "https://sheets.googleapis.com/v4")
+	if c.HTTP == nil {
+		c.HTTP = &http.Client{Timeout: 60 * time.Second}
+	}
+}
+
+// Configured reports whether a Google OAuth client is set up on the server.
+func (c *Client) Configured() bool { return c != nil && c.ClientID != "" && c.ClientSecret != "" }
+
+// AuthCodeURL is where to send the admin to approve access.
+func (c *Client) AuthCodeURL(state string) string {
+	c.init()
+	q := url.Values{
+		"client_id": {c.ClientID}, "redirect_uri": {c.RedirectURL}, "response_type": {"code"},
+		"scope": {strings.Join(Scopes, " ")}, "access_type": {"offline"}, "prompt": {"consent"},
+		"include_granted_scopes": {"true"}, "state": {state},
+	}
+	return c.AuthURL + "?" + q.Encode()
+}
+
+// NewState returns a random OAuth state value.
+func NewState() string { b := make([]byte, 24); rand.Read(b); return hex.EncodeToString(b) }
+
+type tokenResp struct {
+	Access  string `json:"access_token"`
+	Expires int    `json:"expires_in"`
+	Refresh string `json:"refresh_token"`
+	Scope   string `json:"scope"`
+	IDToken string `json:"id_token"`
+	Error   string `json:"error"`
+	Desc    string `json:"error_description"`
+}
+
+func (c *Client) postToken(ctx context.Context, form url.Values) (tokenResp, error) {
+	c.init()
+	form.Set("client_id", c.ClientID)
+	form.Set("client_secret", c.ClientSecret)
+	req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.TokenURL, strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return tokenResp{}, fmt.Errorf("google sign-in: %w", err)
+	}
+	defer res.Body.Close()
+	var t tokenResp
+	_ = json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&t)
+	if res.StatusCode != 200 || t.Access == "" {
+		if t.Error == "invalid_grant" {
+			return t, errors.New("Google access was revoked or expired. Reconnect Google in Connections.")
+		}
+		return t, fmt.Errorf("google sign-in failed: %s %s", t.Error, t.Desc)
+	}
+	return t, nil
+}
+
+// emailFromIDToken reads the email claim. The token came straight from
+// Google's token endpoint over TLS, so its signature needn't be re-checked.
+func emailFromIDToken(id string) string {
+	parts := strings.Split(id, ".")
+	if len(parts) < 2 {
+		return ""
+	}
+	b, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return ""
+	}
+	var cl struct{ Email string }
+	_ = json.Unmarshal(b, &cl)
+	return cl.Email
+}
+
+// Exchange finishes sign-in: trades the code for tokens and stores them.
+func (c *Client) Exchange(ctx context.Context, code string) (Token, error) {
+	t, err := c.postToken(ctx, url.Values{"code": {code}, "grant_type": {"authorization_code"}, "redirect_uri": {c.RedirectURL}})
+	if err != nil {
+		return Token{}, err
+	}
+	if t.Refresh == "" {
+		return Token{}, errors.New("Google didn't return long-term access. Remove Aftermorphe Studio at myaccount.google.com/permissions and connect again.")
+	}
+	tok := Token{Refresh: t.Refresh, Email: emailFromIDToken(t.IDToken), Scopes: t.Scope, ConnectedAt: time.Now().UTC()}
+	if err := c.Store.Save(ctx, tok); err != nil {
+		return Token{}, fmt.Errorf("saving the Google connection: %w", err)
+	}
+	c.mu.Lock()
+	c.tok, c.loaded, c.access, c.expiry, c.folder = tok, time.Now(), t.Access, time.Now().Add(time.Duration(t.Expires)*time.Second), ""
+	c.mu.Unlock()
+	return tok, nil
+}
+
+// Status returns the connected account, if any.
+func (c *Client) Status(ctx context.Context) (Token, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.loadLocked(ctx)
+}
+
+func (c *Client) loadLocked(ctx context.Context) (Token, error) {
+	if time.Since(c.loaded) < time.Minute {
+		return c.tok, nil
+	}
+	t, err := c.Store.Load(ctx)
+	if err != nil {
+		return c.tok, err
+	}
+	if t.Refresh != c.tok.Refresh {
+		c.access, c.folder = "", ""
+	}
+	c.tok, c.loaded = t, time.Now()
+	return t, nil
+}
+
+// Disconnect revokes access at Google and forgets the token.
+func (c *Client) Disconnect(ctx context.Context) error {
+	c.init()
+	c.mu.Lock()
+	tok, _ := c.loadLocked(ctx)
+	c.mu.Unlock()
+	if tok.Refresh != "" {
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.RevokeURL, strings.NewReader(url.Values{"token": {tok.Refresh}}.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if res, err := c.HTTP.Do(req); err == nil {
+			res.Body.Close()
+		}
+	}
+	if err := c.Store.Save(ctx, Token{}); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	c.tok, c.loaded, c.access, c.folder = Token{}, time.Now(), "", ""
+	c.mu.Unlock()
+	return nil
+}
+
+func (c *Client) accessToken(ctx context.Context) (string, Token, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	tok, err := c.loadLocked(ctx)
+	if err != nil {
+		return "", tok, err
+	}
+	if tok.Refresh == "" {
+		return "", tok, ErrNotConnected
+	}
+	if c.access != "" && time.Until(c.expiry) > time.Minute {
+		return c.access, tok, nil
+	}
+	t, err := c.postToken(ctx, url.Values{"refresh_token": {tok.Refresh}, "grant_type": {"refresh_token"}})
+	if err != nil {
+		return "", tok, err
+	}
+	c.access, c.expiry = t.Access, time.Now().Add(time.Duration(t.Expires)*time.Second)
+	return c.access, tok, nil
+}
+
+// APIError is an error answer from a Google API.
+type APIError struct {
+	Status  int
+	Message string
+}
+
+func (e *APIError) Error() string { return fmt.Sprintf("Google said: %s", e.Message) }
+
+func (c *Client) call(ctx context.Context, method, u string, body io.Reader, ctype string, out any) error {
+	c.init()
+	tok, _, err := c.accessToken(ctx)
+	if err != nil {
+		return err
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u, body)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	if ctype != "" {
+		req.Header.Set("Content-Type", ctype)
+	}
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return fmt.Errorf("google: %w", err)
+	}
+	defer res.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+	if res.StatusCode/100 != 2 {
+		var e struct {
+			Error struct{ Message string } `json:"error"`
+		}
+		_ = json.Unmarshal(b, &e)
+		msg := e.Error.Message
+		if msg == "" {
+			msg = res.Status
+		}
+		if res.StatusCode == 403 && strings.Contains(msg, "has not been used") {
+			msg = "this Google API isn't enabled in the Cloud project yet"
+		}
+		return &APIError{Status: res.StatusCode, Message: msg}
+	}
+	if out != nil && len(b) > 0 {
+		return json.Unmarshal(b, out)
+	}
+	return nil
+}
+
+func (c *Client) callJSON(ctx context.Context, method, u string, in, out any) error {
+	var body io.Reader
+	if in != nil {
+		b, _ := json.Marshal(in)
+		body = bytes.NewReader(b)
+	}
+	return c.call(ctx, method, u, body, "application/json", out)
+}
+
+// ---- Gmail ----
+
+// Email is a plain-text message.
+type Email struct {
+	To      []string `json:"to"`
+	Cc      []string `json:"cc"`
+	Subject string   `json:"subject"`
+	Body    string   `json:"body"`
+}
+
+func hdr(s string) string { return strings.NewReplacer("\r", " ", "\n", " ").Replace(s) }
+
+func encodeSubject(s string) string {
+	s = hdr(s)
+	for _, r := range s {
+		if r > 127 {
+			return "=?UTF-8?B?" + base64.StdEncoding.EncodeToString([]byte(s)) + "?="
+		}
+	}
+	return s
+}
+
+func validAddr(a string) bool {
+	a = strings.TrimSpace(a)
+	at := strings.LastIndex(a, "@")
+	return at > 0 && at < len(a)-3 && !strings.ContainsAny(a, " ,;<>\"\r\n") && strings.Contains(a[at:], ".")
+}
+
+// SendEmail sends from the connected account and returns Gmail's message id.
+func (c *Client) SendEmail(ctx context.Context, m Email) (string, error) {
+	var to, cc []string
+	for _, a := range m.To {
+		if a = strings.TrimSpace(a); a != "" {
+			to = append(to, a)
+		}
+	}
+	for _, a := range m.Cc {
+		if a = strings.TrimSpace(a); a != "" {
+			cc = append(cc, a)
+		}
+	}
+	if len(to) == 0 {
+		return "", errors.New("add at least one recipient")
+	}
+	for _, a := range append(to, cc...) {
+		if !validAddr(a) {
+			return "", fmt.Errorf("%q doesn't look like an email address", a)
+		}
+	}
+	if strings.TrimSpace(m.Subject) == "" || strings.TrimSpace(m.Body) == "" {
+		return "", errors.New("add a subject and a message")
+	}
+	_, tok, err := c.accessToken(ctx)
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	if tok.Email != "" {
+		b.WriteString("From: " + hdr(tok.Email) + "\r\n")
+	}
+	b.WriteString("To: " + strings.Join(to, ", ") + "\r\n")
+	if len(cc) > 0 {
+		b.WriteString("Cc: " + strings.Join(cc, ", ") + "\r\n")
+	}
+	b.WriteString("Subject: " + encodeSubject(m.Subject) + "\r\n")
+	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")
+	b.WriteString(base64.StdEncoding.EncodeToString([]byte(strings.ReplaceAll(m.Body, "\n", "\r\n"))))
+	var out struct{ ID string }
+	err = c.callJSON(ctx, http.MethodPost, c.GmailURL+"/users/me/messages/send", map[string]string{"raw": base64.RawURLEncoding.EncodeToString([]byte(b.String()))}, &out)
+	return out.ID, err
+}
+
+// ---- Calendar ----
+
+// Meeting is a new calendar event.
+type Meeting struct {
+	Title       string    `json:"title"`
+	Description string    `json:"description"`
+	Start       time.Time `json:"start"`
+	Minutes     int       `json:"minutes"`
+	TimeZone    string    `json:"timeZone"`
+	Attendees   []string  `json:"attendees"`
+	Meet        bool      `json:"meet"`
+}
+
+// Event is a calendar event as Studio shows it.
+type Event struct {
+	ID        string   `json:"id"`
+	Title     string   `json:"title"`
+	Start     string   `json:"start"`
+	End       string   `json:"end"`
+	AllDay    bool     `json:"allDay"`
+	Link      string   `json:"link"`
+	MeetLink  string   `json:"meetLink"`
+	Attendees []string `json:"attendees"`
+}
+
+type gEvent struct {
+	ID       string `json:"id"`
+	Summary  string `json:"summary"`
+	HTMLLink string `json:"htmlLink"`
+	Hangout  string `json:"hangoutLink"`
+	Start    struct {
+		DateTime string `json:"dateTime"`
+		Date     string `json:"date"`
+	} `json:"start"`
+	End struct {
+		DateTime string `json:"dateTime"`
+		Date     string `json:"date"`
+	} `json:"end"`
+	Attendees []struct{ Email string } `json:"attendees"`
+}
+
+func (g gEvent) event() Event {
+	e := Event{ID: g.ID, Title: g.Summary, Link: g.HTMLLink, MeetLink: g.Hangout, Start: g.Start.DateTime, End: g.End.DateTime}
+	if e.Start == "" {
+		e.Start, e.End, e.AllDay = g.Start.Date, g.End.Date, true
+	}
+	for _, a := range g.Attendees {
+		e.Attendees = append(e.Attendees, a.Email)
+	}
+	return e
+}
+
+// CreateMeeting adds an event to the primary calendar, invites attendees
+// and (when asked) attaches a Google Meet link.
+func (c *Client) CreateMeeting(ctx context.Context, m Meeting) (Event, error) {
+	if strings.TrimSpace(m.Title) == "" {
+		return Event{}, errors.New("add a title")
+	}
+	if m.Start.IsZero() {
+		return Event{}, errors.New("pick a date and time")
+	}
+	if m.Minutes <= 0 || m.Minutes > 480 {
+		m.Minutes = 30
+	}
+	if _, err := time.LoadLocation(m.TimeZone); err != nil || m.TimeZone == "" {
+		m.TimeZone = "Asia/Kolkata"
+	}
+	var att []map[string]string
+	for _, a := range m.Attendees {
+		if a = strings.TrimSpace(a); a == "" {
+			continue
+		}
+		if !validAddr(a) {
+			return Event{}, fmt.Errorf("%q doesn't look like an email address", a)
+		}
+		att = append(att, map[string]string{"email": a})
+	}
+	body := map[string]any{
+		"summary": m.Title, "description": m.Description,
+		"start": map[string]string{"dateTime": m.Start.Format(time.RFC3339), "timeZone": m.TimeZone},
+		"end":   map[string]string{"dateTime": m.Start.Add(time.Duration(m.Minutes) * time.Minute).Format(time.RFC3339), "timeZone": m.TimeZone},
+	}
+	if len(att) > 0 {
+		body["attendees"] = att
+	}
+	if m.Meet {
+		body["conferenceData"] = map[string]any{"createRequest": map[string]any{"requestId": NewState()[:20], "conferenceSolutionKey": map[string]string{"type": "hangoutsMeet"}}}
+	}
+	var g gEvent
+	err := c.callJSON(ctx, http.MethodPost, c.CalendarURL+"/calendars/primary/events?conferenceDataVersion=1&sendUpdates=all", body, &g)
+	return g.event(), err
+}
+
+// Upcoming lists events on the primary calendar in the next days.
+func (c *Client) Upcoming(ctx context.Context, days int) ([]Event, error) {
+	now := time.Now()
+	q := url.Values{"timeMin": {now.Format(time.RFC3339)}, "timeMax": {now.AddDate(0, 0, days).Format(time.RFC3339)}, "singleEvents": {"true"}, "orderBy": {"startTime"}, "maxResults": {"25"}}
+	var r struct{ Items []gEvent }
+	if err := c.callJSON(ctx, http.MethodGet, c.CalendarURL+"/calendars/primary/events?"+q.Encode(), nil, &r); err != nil {
+		return nil, err
+	}
+	out := []Event{}
+	for _, g := range r.Items {
+		out = append(out, g.event())
+	}
+	return out, nil
+}
+
+// ---- Drive ----
+
+// File is a file in the Studio folder on Drive.
+type File struct {
+	ID       string `json:"id"`
+	Name     string `json:"name"`
+	MimeType string `json:"mimeType"`
+	Size     string `json:"size,omitempty"`
+	Modified string `json:"modifiedTime"`
+	Link     string `json:"webViewLink"`
+	Icon     string `json:"iconLink"`
+	Thumb    string `json:"thumbnailLink,omitempty"`
+}
+
+const fileFields = "id,name,mimeType,size,modifiedTime,webViewLink,iconLink,thumbnailLink"
+
+// FolderName is the Drive folder Studio keeps its files in.
+const FolderName = "Aftermorphe Studio"
+
+func (c *Client) folderID(ctx context.Context) (string, error) {
+	c.mu.Lock()
+	id := c.folder
+	c.mu.Unlock()
+	if id != "" {
+		return id, nil
+	}
+	q := url.Values{"q": {"name = '" + FolderName + "' and mimeType = 'application/vnd.google-apps.folder' and trashed = false"}, "fields": {"files(id)"}, "spaces": {"drive"}}
+	var r struct{ Files []struct{ ID string } }
+	if err := c.callJSON(ctx, http.MethodGet, c.DriveURL+"/files?"+q.Encode(), nil, &r); err != nil {
+		return "", err
+	}
+	if len(r.Files) > 0 {
+		id = r.Files[0].ID
+	} else {
+		var f File
+		if err := c.callJSON(ctx, http.MethodPost, c.DriveURL+"/files?fields=id", map[string]any{"name": FolderName, "mimeType": "application/vnd.google-apps.folder"}, &f); err != nil {
+			return "", err
+		}
+		id = f.ID
+	}
+	c.mu.Lock()
+	c.folder = id
+	c.mu.Unlock()
+	return id, nil
+}
+
+// Files lists the Studio folder, newest first.
+func (c *Client) Files(ctx context.Context) ([]File, error) {
+	folder, err := c.folderID(ctx)
+	if err != nil {
+		return nil, err
+	}
+	q := url.Values{"q": {"'" + folder + "' in parents and trashed = false"}, "fields": {"files(" + fileFields + ")"}, "orderBy": {"modifiedTime desc"}, "pageSize": {"200"}}
+	var r struct{ Files []File }
+	if err := c.callJSON(ctx, http.MethodGet, c.DriveURL+"/files?"+q.Encode(), nil, &r); err != nil {
+		return nil, err
+	}
+	if r.Files == nil {
+		r.Files = []File{}
+	}
+	return r.Files, nil
+}
+
+// Upload stores a file in the Studio folder.
+func (c *Client) Upload(ctx context.Context, name, mimeType string, data io.Reader) (File, error) {
+	folder, err := c.folderID(ctx)
+	if err != nil {
+		return File{}, err
+	}
+	var buf bytes.Buffer
+	w := multipart.NewWriter(&buf)
+	meta, _ := json.Marshal(map[string]any{"name": name, "parents": []string{folder}})
+	h := textproto.MIMEHeader{"Content-Type": {"application/json; charset=UTF-8"}}
+	p, _ := w.CreatePart(h)
+	p.Write(meta)
+	if mimeType == "" {
+		mimeType = "application/octet-stream"
+	}
+	p, _ = w.CreatePart(textproto.MIMEHeader{"Content-Type": {mimeType}})
+	if _, err := io.Copy(p, data); err != nil {
+		return File{}, err
+	}
+	w.Close()
+	var f File
+	err = c.call(ctx, http.MethodPost, c.UploadURL+"/files?uploadType=multipart&fields="+fileFields, &buf, "multipart/related; boundary="+w.Boundary(), &f)
+	return f, err
+}
+
+// Trash moves a Studio file to Drive's bin (restorable for 30 days).
+func (c *Client) Trash(ctx context.Context, id string) error {
+	return c.callJSON(ctx, http.MethodPatch, c.DriveURL+"/files/"+url.PathEscape(id), map[string]bool{"trashed": true}, nil)
+}
+
+// ---- Sheets ----
+
+// ExportSheet creates a Google Sheet in the Studio folder holding rows.
+func (c *Client) ExportSheet(ctx context.Context, title string, rows [][]any) (File, error) {
+	if len(rows) == 0 {
+		return File{}, errors.New("nothing to export")
+	}
+	folder, err := c.folderID(ctx)
+	if err != nil {
+		return File{}, err
+	}
+	var f File
+	meta := map[string]any{"name": title, "mimeType": "application/vnd.google-apps.spreadsheet", "parents": []string{folder}}
+	if err := c.callJSON(ctx, http.MethodPost, c.DriveURL+"/files?fields="+fileFields, meta, &f); err != nil {
+		return File{}, err
+	}
+	err = c.callJSON(ctx, http.MethodPut, c.SheetsURL+"/spreadsheets/"+url.PathEscape(f.ID)+"/values/A1?valueInputOption=USER_ENTERED", map[string]any{"values": rows}, nil)
+	return f, err
+}
