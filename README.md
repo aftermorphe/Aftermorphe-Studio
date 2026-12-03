@@ -112,7 +112,7 @@ Studio doesn't call Claude. Instead it is a **custom connector** (a remote MCP s
 - `upcoming_meetings`, `send_email` (Gmail), `schedule_meeting` (Calendar + Meet), only after the admin approves
 - `build_deck`: a branded PowerPoint deck or carousel saved to Drive
 
-Setup: Studio → **Claude** shows the connector URL. In Claude, open Settings → Connectors → Add custom connector, paste the URL and choose "No sign in". The URL ends in a token derived from `SESSION_SECRET`; alternatively use `<PUBLIC_URL>/mcp` with a request header `Authorization: Bearer <token>`. Changing `SESSION_SECRET` rotates the token. The endpoint speaks MCP 2026-07-28 (stateless) and the older initialize-based versions, answers with JSON, never logs the token, and rate-limits requests.
+Setup: Studio → **Claude** shows the connector URL. In Claude, open Customize → Connectors → Add custom connector, paste the URL and choose "No sign-in". The URL ends in a token derived from `SESSION_SECRET`; alternatively use `<PUBLIC_URL>/mcp` with a request header `Authorization: Bearer <token>`. Changing `SESSION_SECRET` rotates the token. The endpoint speaks MCP 2026-07-28 (stateless) and the older initialize-based versions, answers with JSON, never logs the token, and rate-limits requests.
 
 For Canva designs on the brand kit, turn on Canva's own connector in Claude; Claude takes the outline from Studio and builds it there.
 
