@@ -34,7 +34,7 @@ function pClaude() {
   const i = CN.info, dots = '•'.repeat(24);
   return hd('Use with', 'Claude', 'Your own Claude does the thinking, on your Claude plan, with no API key and no extra bill. Studio is a connector Claude uses to read and update your leads, clients, invoices, tasks and content.') +
     `<div class="sgrid2"><div class="spanel"><h2>1 · Add the connector</h2>
-    <ol class="steps"><li>In Claude (web or desktop), open <b>Settings → Connectors</b> and choose <b>Add custom connector</b>.</li><li>Name it <b>Aftermorphe Studio</b>.</li><li>Paste this as the server URL, then click Add. If Claude asks about sign-in, choose <b>No sign in</b>.</li></ol>
+    <ol class="steps"><li>In Claude (web or desktop), open <b>Customize → Connectors</b> and click <b>Add custom connector</b>.</li><li>Name it <b>Aftermorphe Studio</b>.</li><li>Paste this as the server URL, then click Add. If it asks about authentication, choose <b>No sign-in</b>.</li></ol>
     <div class="cfield"><code>${CN.show ? esc(i.urlWithToken) : esc(i.url) + '/' + dots}</code><button type="button" class="sbtn ghost sm2" data-ca="cn-show">${CN.show ? 'Hide' : 'Show'}</button><button type="button" class="sbtn sm2" data-ca="cn-copy" data-v="url">Copy URL</button></div>
     <details class="more"><summary>More private: keep the token out of the URL</summary><p>Use <code>${esc(i.url)}</code> as the server URL, and under <b>Request headers</b> add <code>Authorization</code> with the value <code>Bearer ${CN.show ? esc(i.token) : dots}</code>.</p><button type="button" class="sbtn ghost sm2" data-ca="cn-copy" data-v="token">Copy “Bearer …” value</button></details>
     <p class="note">The token works like a password for these tools, so keep it private. To change it, change the SESSION_SECRET secret in Google Cloud (that also signs you out of Studio).</p></div>
@@ -133,7 +133,7 @@ async function deckDrive() {
 // ---------- Connections cards (used by pConn in pages.js) ----------
 function connCards() {
   return `<div class="sgrid2"><div class="spanel"><h2>Claude</h2><p style="max-width:62ch">Use Studio from your own Claude app, on your Claude plan. Add Studio as a connector once, then ask Claude about leads, money and content, or have it update Studio for you.</p><button type="button" class="sbtn" data-pa="go" data-p="ai">Set up the Claude connector</button></div>
-  <div class="spanel"><h2>Canva</h2><p style="max-width:62ch">Turn on Canva’s own connector in Claude (Settings → Connectors → Canva). Claude can then take an outline from Studio and build it in Canva on your brand kit.</p><p class="note">Studio’s deck builder also makes PowerPoint files you can upload to Canva.</p></div></div>`;
+  <div class="spanel"><h2>Canva</h2><p style="max-width:62ch">Turn on Canva’s own connector in Claude (Customize → Connectors → Canva). Claude can then take an outline from Studio and build it in Canva on your brand kit.</p><p class="note">Studio’s deck builder also makes PowerPoint files you can upload to Canva.</p></div></div>`;
 }
 
 // ---------- events ----------

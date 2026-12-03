@@ -46,3 +46,15 @@ func TestDeckPPTXAndSkills(t *testing.T) {
 		t.Fatalf("skills %v", list)
 	}
 }
+
+func TestStudioAssetsRevalidate(t *testing.T) {
+	e := setup(t)
+	resp, err := e.c.Get(e.srv.URL + "/studio/app.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if cc := resp.Header.Get("Cache-Control"); cc != "private, no-cache" {
+		t.Fatalf("studio assets must revalidate after a deploy, got %q", cc)
+	}
+}
