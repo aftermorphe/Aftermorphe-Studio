@@ -3,7 +3,9 @@ package config
 
 import (
 	"errors"
+
 	"fmt"
+	"github.com/aftermorphe/aftermorphe-studio/internal/auth"
 	"os"
 	"sort"
 	"strconv"
@@ -21,11 +23,12 @@ type Config struct {
 	NotionToken        string
 	NotionLeadsDB      string
 	NotionActivitiesDB string
+	NotionParentPage   string        // alternative to the two IDs: databases are found or created on this page
 	SyncInterval       time.Duration // how often the in-memory cache pulls changes from Notion
 
 	// Studio login. AdminPasswordHash is produced by `go run ./cmd/hashpw`.
 	AdminEmail        string
-	AdminPasswordHash string
+	AdminPasswordHash string // or set ADMIN_PASSWORD and it is hashed at start-up
 	SessionSecret     []byte
 	SecureCookies     bool // false only for plain-http local development
 
@@ -54,6 +57,7 @@ func Load() (Config, error) {
 		NotionToken:        os.Getenv("NOTION_TOKEN"),
 		NotionLeadsDB:      normalizeID(os.Getenv("NOTION_LEADS_DB")),
 		NotionActivitiesDB: normalizeID(os.Getenv("NOTION_ACTIVITIES_DB")),
+		NotionParentPage:   normalizeID(os.Getenv("NOTION_PARENT_PAGE")),
 		AdminEmail:         strings.ToLower(strings.TrimSpace(os.Getenv("ADMIN_EMAIL"))),
 		AdminPasswordHash:  os.Getenv("ADMIN_PASSWORD_HASH"),
 		SessionSecret:      []byte(os.Getenv("SESSION_SECRET")),
@@ -70,14 +74,26 @@ func Load() (Config, error) {
 	}
 	c.SyncInterval = time.Duration(secs) * time.Second
 
+	if p := os.Getenv("PORT"); p != "" && os.Getenv("ADDR") == "" { // Vercel, Render, Cloud Run
+		c.Addr = ":" + p
+	}
+	if c.AdminPasswordHash == "" && os.Getenv("ADMIN_PASSWORD") != "" {
+		h, err := auth.HashPassword(os.Getenv("ADMIN_PASSWORD"))
+		if err != nil {
+			return c, fmt.Errorf("ADMIN_PASSWORD: %w", err)
+		}
+		c.AdminPasswordHash = h
+	}
 	required := map[string]string{
-		"ADMIN_EMAIL":         c.AdminEmail,
-		"ADMIN_PASSWORD_HASH": c.AdminPasswordHash,
+		"ADMIN_EMAIL": c.AdminEmail,
+		"ADMIN_PASSWORD (or ADMIN_PASSWORD_HASH)": c.AdminPasswordHash,
 	}
 	if !c.DevMemoryStore {
 		required["NOTION_TOKEN"] = c.NotionToken
-		required["NOTION_LEADS_DB"] = c.NotionLeadsDB
-		required["NOTION_ACTIVITIES_DB"] = c.NotionActivitiesDB
+		if c.NotionParentPage == "" {
+			required["NOTION_PARENT_PAGE (or NOTION_LEADS_DB)"] = c.NotionLeadsDB
+			required["NOTION_PARENT_PAGE (or NOTION_ACTIVITIES_DB)"] = c.NotionActivitiesDB
+		}
 	}
 	var missing []string
 	for name, v := range required {

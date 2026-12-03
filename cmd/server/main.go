@@ -35,8 +35,10 @@ func main() {
 	if cfg.DevMemoryStore {
 		log.Warn("DEV_MEMORY_STORE is on: leads live in memory and vanish on restart")
 		repo = leads.NewMemRepo()
-	} else {
+	} else if cfg.NotionLeadsDB != "" && cfg.NotionActivitiesDB != "" {
 		repo = leads.NotionRepo{C: notion.New(cfg.NotionToken, ""), LeadsDB: cfg.NotionLeadsDB, ActivityDB: cfg.NotionActivitiesDB}
+	} else {
+		repo = &leads.AutoNotionRepo{C: notion.New(cfg.NotionToken, ""), Parent: cfg.NotionParentPage}
 	}
 	store := leads.NewStore(repo, log)
 	go store.Start(ctx, cfg.SyncInterval) // first sync runs in the background; the site is up immediately
@@ -51,6 +53,7 @@ func main() {
 		Studio:        web.Studio(),
 		AllowedOrigin: cfg.AllowedOrigin,
 		TrustProxy:    cfg.TrustProxy,
+		SyncEvery:     cfg.SyncInterval,
 		Log:           log,
 	})
 	if err != nil {

@@ -235,6 +235,7 @@ func (s *server) publicLead(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "Not allowed.")
 		return
 	}
+	s.Store.EnsureFresh(r.Context(), s.SyncEvery)
 	if !s.formLimit.Allow(s.clientIP(r)) {
 		writeErr(w, http.StatusTooManyRequests, "Thanks — we already have your request. If it's urgent, DM @aftermorphe on Instagram.")
 		return

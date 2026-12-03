@@ -230,3 +230,42 @@ func (c *Client) CreateDatabase(ctx context.Context, parentPageID, title string,
 	}, &out)
 	return out.ID, err
 }
+
+// ChildDatabases returns the databases placed directly on a page, by title.
+func (c *Client) ChildDatabases(ctx context.Context, pageID string) (map[string]string, error) {
+	out := map[string]string{}
+	cursor := ""
+	for {
+		path := "/blocks/" + pageID + "/children?page_size=100"
+		if cursor != "" {
+			path += "&start_cursor=" + cursor
+		}
+		var r struct {
+			Results []struct {
+				ID            string `json:"id"`
+				Type          string `json:"type"`
+				Archived      bool   `json:"archived"`
+				InTrash       bool   `json:"in_trash"`
+				ChildDatabase struct {
+					Title string `json:"title"`
+				} `json:"child_database"`
+			} `json:"results"`
+			HasMore    bool   `json:"has_more"`
+			NextCursor string `json:"next_cursor"`
+		}
+		if err := c.do(ctx, http.MethodGet, path, nil, &r); err != nil {
+			return nil, err
+		}
+		for _, b := range r.Results {
+			if b.Type == "child_database" && !b.Archived && !b.InTrash {
+				if _, seen := out[b.ChildDatabase.Title]; !seen {
+					out[b.ChildDatabase.Title] = b.ID
+				}
+			}
+		}
+		if !r.HasMore || r.NextCursor == "" {
+			return out, nil
+		}
+		cursor = r.NextCursor
+	}
+}
