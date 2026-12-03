@@ -111,6 +111,8 @@ type Store struct {
 
 	actMu sync.Mutex
 	acts  map[string]actEntry
+
+	syncMu sync.Mutex // one Notion sync at a time
 }
 
 type actEntry struct {
@@ -126,10 +128,11 @@ func NewStore(repo Repo, log *slog.Logger) *Store {
 	return &Store{repo: repo, log: log, leads: map[string]Lead{}, acts: map[string]actEntry{}}
 }
 
-// Start runs a full sync now, then incremental syncs every interval and a full
-// resync (which also drops leads deleted in Notion) every 10 minutes.
+// Start runs a first sync now, then keeps the cache fresh in the background:
+// incremental syncs every interval and a full resync (which also drops leads
+// deleted in Notion) every 10 minutes.
 func (s *Store) Start(ctx context.Context, every time.Duration) {
-	s.Sync(ctx, true)
+	s.EnsureFresh(ctx, every)
 	go func() {
 		t := time.NewTicker(every)
 		defer t.Stop()
@@ -138,13 +141,32 @@ func (s *Store) Start(ctx context.Context, every time.Duration) {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				s.mu.RLock()
-				full := time.Since(s.lastFull) > 10*time.Minute
-				s.mu.RUnlock()
-				s.Sync(ctx, full)
+				s.EnsureFresh(ctx, every)
 			}
 		}
 	}()
+}
+
+// EnsureFresh syncs if the cache is older than maxAge. Handlers call it on each
+// request, which keeps the cache right on hosts that pause idle instances
+// (such as Vercel). Before the first sync it waits; afterwards, if another
+// request is already syncing, it returns at once and serves the current data.
+func (s *Store) EnsureFresh(ctx context.Context, maxAge time.Duration) {
+	s.mu.RLock()
+	ready, synced, lastFull := s.ready, s.synced, s.lastFull
+	s.mu.RUnlock()
+	if ready && time.Since(synced) < maxAge {
+		return
+	}
+	if !s.syncMu.TryLock() {
+		if !ready { // wait for the first load to finish
+			s.syncMu.Lock()
+			s.syncMu.Unlock()
+		}
+		return
+	}
+	defer s.syncMu.Unlock()
+	s.Sync(context.WithoutCancel(ctx), !ready || time.Since(lastFull) > 10*time.Minute)
 }
 
 // Sync pulls from Notion. A full sync replaces the cache; an incremental sync

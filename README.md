@@ -23,39 +23,65 @@ Open http://localhost:8080 for the site and http://localhost:8080/studio/ for St
 
 ## Set up Notion
 
-1. In Notion, go to **Settings → Connections → Develop or manage integrations** and create an **internal integration**. Copy its secret into `NOTION_TOKEN`.
+1. In Notion, go to **Settings → Connections → Develop or manage integrations** and create an **internal integration** for your workspace. Copy its secret into `NOTION_TOKEN`.
 2. Create a page called **Aftermorphe CRM**. On that page open **••• → Connections** and add your integration.
-3. Create the databases:
-   ```bash
-   make notion-setup PARENT="https://www.notion.so/your-workspace/Aftermorphe-CRM-xxxxxxxx"
-   ```
-   It prints `NOTION_LEADS_DB` and `NOTION_ACTIVITIES_DB` for your `.env`.
-4. In Notion, open **Leads**, add a **Board** view grouped by **Stage** (your pipeline inside Notion too), plus any views you like (Follow-ups due, Hot leads).
-5. `make run` to use your real Notion workspace locally.
+3. Put the page's link in `NOTION_PARENT_PAGE`. On first start the server finds the **Leads** and **Activities** databases on that page, or creates them with every field. Nothing else to run.
+   (Prefer fixed IDs? `make notion-setup PARENT=<page link>` prints `NOTION_LEADS_DB` and `NOTION_ACTIVITIES_DB`, which take priority.)
+4. In Notion, open **Leads** and add a **Board** view grouped by **Stage**, plus any views you like (Follow-ups due, Hot leads).
 
 ### Website leads with no code (optional)
 
 Notion has built-in forms. On the Leads database, **+ New view → Form**, add the questions, and share the form link. Submissions become leads that Studio picks up on its next sync. The site's own form already posts to `/api/public/lead`, so you only need this for campaigns elsewhere.
 
-## Deploy (Fly.io, Mumbai region)
+## Deploy on Google Cloud Run (recommended: free)
+
+Cloud Run runs the Docker image, scales to zero when idle and starts a new instance in well under a second (the image is ~12 MB, no runtime to boot). Business use is allowed. The always-free monthly allowance is 2 million requests plus 180,000 vCPU-seconds, far more than an agency site and CRM use. A Google Cloud billing account (card) is required, but you pay nothing inside the allowance; set a budget alert anyway.
+
+1. In the Google Cloud console create a project (e.g. `aftermorphe`) and enable billing.
+2. **Billing → Budgets & alerts**: add a budget of ₹100 with email alerts.
+3. **Cloud Run → Deploy container → Service → Continuously deploy from a repository**. Connect GitHub, pick `aftermorphe/Aftermorphe-Studio`, branch `^main$`, build type **Dockerfile**.
+4. Settings:
+   - Region **asia-south1 (Mumbai)**
+   - Authentication: **Allow unauthenticated invocations** (it's a public website)
+   - Billing: **Request-based**; Minimum instances **0**; Maximum instances **2**
+   - Memory **256 MiB**, CPU **1**, Concurrency **80**
+5. **Variables & Secrets**: add `NOTION_PARENT_PAGE`, `ADMIN_EMAIL`, `TRUST_PROXY=true` as variables. Put `NOTION_TOKEN`, `ADMIN_PASSWORD`, `SESSION_SECRET` (any 64 random characters) and optionally `ANTHROPIC_API_KEY` in **Secret Manager** and reference them (the free allowance covers 6 secrets).
+6. Create. Every push to `main` rebuilds and redeploys. Open `<service-url>/healthz`; `"notionReady": true` means Notion is connected.
+7. Custom domain: **Cloud Run → Manage custom domains**, or put the domain on Cloudflare (free) and point it at the service.
+
+How the cache behaves: each instance keeps leads in memory and, before answering, pulls changes from Notion if its copy is older than `SYNC_INTERVAL_SECONDS`. After an idle spell the first Studio request loads all leads (about a second per few hundred). Public pages never touch Notion.
+
+## Deploy on Vercel (needs the paid Pro plan)
+
+Vercel runs the Go server as-is: it detects `go.mod` and `cmd/server/main.go`, and the server listens on Vercel's `PORT`. `vercel.json` pins the function to Mumbai (`bom1`).
+
+1. Import the GitHub repo into Vercel (Framework preset: Go). Every push to `main` deploys to production; pull requests get preview URLs.
+2. In **Project → Settings → Environment Variables** add, marked **Sensitive**: `NOTION_TOKEN`, `ADMIN_PASSWORD` (12+ characters), `SESSION_SECRET`, and optionally `ANTHROPIC_API_KEY`. Add as plain: `NOTION_PARENT_PAGE`, `ADMIN_EMAIL`, `TRUST_PROXY=true`.
+3. Redeploy. Open `/healthz`: `"notionReady": true` means the databases were found or created.
+
+How the cache behaves on Vercel: each running instance keeps leads in memory. Before answering, a request checks the copy's age and pulls changes from Notion if it's older than `SYNC_INTERVAL_SECONDS`. A fresh instance loads everything on its first request, which takes about a second per few hundred leads. Public pages are cached on Vercel's edge (purged on every deploy), so the website itself never waits on the server.
+
+**Plan:** Vercel's free Hobby plan is for personal, non-commercial use only, so a business site needs **Pro** ($20/month). Use Cloud Run to stay free.
+
+## Deploy on Fly.io (alternative, always-on)
 
 ```bash
 fly launch --no-deploy --copy-config
-fly secrets set NOTION_TOKEN=... NOTION_LEADS_DB=... NOTION_ACTIVITIES_DB=... \
-  ADMIN_EMAIL=... ADMIN_PASSWORD_HASH='pbkdf2-sha256$...' SESSION_SECRET=... \
-  ANTHROPIC_API_KEY=...   # optional
+fly secrets set NOTION_TOKEN=... NOTION_PARENT_PAGE=... ADMIN_EMAIL=... ADMIN_PASSWORD=... SESSION_SECRET=...
 fly deploy
 ```
 
-`fly.toml` keeps one machine always on, so the lead cache stays warm. Any host that runs a Docker image (Cloud Run, Render, a VPS) works too. Use a single instance: the cache is per process.
+`fly.toml` keeps one machine always on, so the cache stays warm. Any Docker host works too.
 
 ## Configuration
 
 | Variable | Required | What it does |
 |---|---|---|
 | `NOTION_TOKEN` | yes* | Notion internal integration secret |
-| `NOTION_LEADS_DB`, `NOTION_ACTIVITIES_DB` | yes* | Database IDs from `notion-setup` |
-| `ADMIN_EMAIL`, `ADMIN_PASSWORD_HASH` | yes | Studio login (`go run ./cmd/hashpw`) |
+| `NOTION_PARENT_PAGE` | yes* | Link to the Notion page that holds (or will hold) the databases |
+| `NOTION_LEADS_DB`, `NOTION_ACTIVITIES_DB` | no | Fixed database IDs; take priority over the parent page |
+| `ADMIN_EMAIL` | yes | Studio login email |
+| `ADMIN_PASSWORD` or `ADMIN_PASSWORD_HASH` | yes | Studio password (12+ chars), or a hash from `go run ./cmd/hashpw` |
 | `SESSION_SECRET` | yes | 32+ random characters for signing the session cookie |
 | `ANTHROPIC_API_KEY` | no | Turns on the Claude features in Studio |
 | `ANTHROPIC_MODEL` | no | Defaults to `claude-sonnet-5-5` |

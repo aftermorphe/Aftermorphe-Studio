@@ -34,6 +34,7 @@ type Deps struct {
 	Studio        fs.FS // Studio app files
 	AllowedOrigin string
 	TrustProxy    bool
+	SyncEvery     time.Duration // max age of the lead cache before a request triggers a Notion sync
 	Log           *slog.Logger
 }
 
@@ -51,6 +52,9 @@ func New(d Deps) (http.Handler, error) {
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
+	if d.SyncEvery <= 0 {
+		d.SyncEvery = 30 * time.Second
+	}
 	s := &server{
 		Deps:       d,
 		loginLimit: ratelimit.New(8, time.Minute),     // 8 attempts, then 1 a minute
@@ -58,10 +62,10 @@ func New(d Deps) (http.Handler, error) {
 		aiLimit:    ratelimit.New(20, 10*time.Second), // generous for one admin
 	}
 	var err error
-	if s.site, err = loadStatic(d.Site); err != nil {
+	if s.site, err = loadStatic(d.Site, true); err != nil {
 		return nil, err
 	}
-	if s.studio, err = loadStatic(d.Studio); err != nil {
+	if s.studio, err = loadStatic(d.Studio, false); err != nil {
 		return nil, err
 	}
 
@@ -129,6 +133,7 @@ func chain(h http.Handler, mws ...func(http.Handler) http.Handler) http.Handler 
 }
 
 func (s *server) health(w http.ResponseWriter, r *http.Request) {
+	s.Store.EnsureFresh(r.Context(), s.SyncEvery)
 	ready, synced, err := s.Store.Status()
 	out := map[string]any{"ok": true, "notionReady": ready, "syncedAt": synced}
 	if err != nil {
@@ -148,14 +153,18 @@ func (s *server) requireAuth(next http.Handler) http.Handler {
 			writeErr(w, http.StatusForbidden, "Missing request header.")
 			return
 		}
+		s.Store.EnsureFresh(r.Context(), s.SyncEvery)
 		next.ServeHTTP(w, r)
 	})
 }
 
 func (s *server) clientIP(r *http.Request) string {
 	if s.TrustProxy {
-		if ip := r.Header.Get("Fly-Client-IP"); ip != "" {
-			return ip
+		for _, h := range []string{"X-Vercel-Forwarded-For", "Fly-Client-IP", "X-Real-IP"} {
+			if v := r.Header.Get(h); v != "" {
+				ip, _, _ := strings.Cut(v, ",")
+				return strings.TrimSpace(ip)
+			}
 		}
 		if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
 			ip, _, _ := strings.Cut(xf, ",")
@@ -276,10 +285,13 @@ type file struct {
 	ctype    string
 }
 
-type static struct{ files map[string]file }
+type static struct {
+	files  map[string]file
+	public bool // safe for shared/CDN caches (the public site); Studio is not
+}
 
-func loadStatic(fsys fs.FS) (*static, error) {
-	st := &static{files: map[string]file{}}
+func loadStatic(fsys fs.FS, public bool) (*static, error) {
+	st := &static{files: map[string]file{}, public: public}
 	if fsys == nil {
 		return st, nil
 	}
@@ -327,10 +339,15 @@ func (st *static) serve(w http.ResponseWriter, r *http.Request, name string) {
 	h.Set("Content-Type", f.ctype)
 	h.Set("ETag", f.etag)
 	h.Add("Vary", "Accept-Encoding")
-	if strings.HasSuffix(name, ".html") {
-		h.Set("Cache-Control", "no-cache") // always revalidate pages (cheap 304 via ETag)
-	} else {
-		h.Set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800")
+	switch {
+	case st.public && strings.HasSuffix(name, ".html"):
+		// Browsers revalidate (cheap 304 via ETag); the CDN serves the page from
+		// the edge for 10 minutes and is purged on every deploy.
+		h.Set("Cache-Control", "public, max-age=0, s-maxage=600, stale-while-revalidate=86400")
+	case strings.HasSuffix(name, ".html"):
+		h.Set("Cache-Control", "private, no-cache")
+	default:
+		h.Set("Cache-Control", "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800")
 	}
 	if r.Header.Get("If-None-Match") == f.etag {
 		w.WriteHeader(http.StatusNotModified)
