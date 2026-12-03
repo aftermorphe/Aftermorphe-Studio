@@ -86,6 +86,8 @@ Leads live in their own Notion databases (Leads, Activities). Everything else is
 | Tasks | Tasks |
 | Website → Testimonials / Work | Testimonials, Work (tick **Visible** to show on the site) |
 | Website → Prices | Prices (seeded with the site's current packages and à la carte services) |
+| Skills | Skills (your own and imported SKILL.md files; six built-in skills ship with Studio) |
+| Decks & carousels → Your designs | Designs (decks saved to Drive) |
 
 The public site reads visible testimonials, projects and prices from `/api/public/site` (cached 30 seconds), so edits in Studio or Notion appear without a deploy.
 
@@ -98,6 +100,27 @@ What it does: send email from Gmail (lead drawer, client and invoice forms, with
 Scopes: `gmail.send`, `calendar.events`, `drive.file` (only files Studio created), plus `openid email`.
 
 Setup (Google Cloud project): enable the Gmail, Calendar, Drive and Sheets APIs; configure the OAuth consent screen (External, In production); create an OAuth client of type Web application with redirect URI `<PUBLIC_URL>/api/google/callback`. Then set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (secret) and `GOOGLE_TOKEN_SECRET=GOOGLE_TOKEN`, create that secret with any placeholder value, and give the service account Secret Version Manager on it.
+
+## Claude connector (uses your Claude plan, no API key)
+
+Studio doesn't call Claude. Instead it is a **custom connector** (a remote MCP server at `/mcp`) that the admin adds to their own Claude account, so Claude runs on the admin's Claude plan and uses Studio's tools:
+
+- `studio_overview`: pipeline by stage, follow-ups due, overdue invoices, unpaid totals, tasks due, content this week, retainers
+- `list_records` (leads, clients, campaigns, invoices, tasks, posts, designs, prices, testimonials, work, Drive files) and `get_lead` (with its timeline)
+- `create_lead`, `update_lead`, `log_activity`, `create_record`, `update_record`
+- `list_skills`, `get_skill`: house styles Claude follows
+- `upcoming_meetings`, `send_email` (Gmail), `schedule_meeting` (Calendar + Meet), only after the admin approves
+- `build_deck`: a branded PowerPoint deck or carousel saved to Drive
+
+Setup: Studio → **Claude** shows the connector URL. In Claude, open Settings → Connectors → Add custom connector, paste the URL and choose "No sign in". The URL ends in a token derived from `SESSION_SECRET`; alternatively use `<PUBLIC_URL>/mcp` with a request header `Authorization: Bearer <token>`. Changing `SESSION_SECRET` rotates the token. The endpoint speaks MCP 2026-07-28 (stateless) and the older initialize-based versions, answers with JSON, never logs the token, and rate-limits requests.
+
+For Canva designs on the brand kit, turn on Canva's own connector in Claude; Claude takes the outline from Studio and builds it there.
+
+## Skills, decks & carousels
+
+**Skills** are instructions Claude follows (six built in, plus your own and imported `SKILL.md` files, kept in the Notion "Skills" database). Claude reads them through the connector.
+
+**Decks & carousels**: write or paste an outline (for example one Claude wrote) and Studio builds a branded `.pptx` itself: a 16:9 deck with a cover, or 1080×1350 Instagram carousel slides, in three styles. Download it or save it to the Drive folder; saved decks are listed from the Notion "Designs" database. Claude can do the same with `build_deck`.
 
 ## Admin password: change, forgot, reset
 
@@ -126,8 +149,9 @@ New passwords are stored as PBKDF2 hashes, never in plain text; older versions a
 | `PUBLIC_URL` | for resets | Site address used in reset emails |
 | `SMTP_USER`, `SMTP_PASSWORD` | for resets | Mail account for reset emails (Gmail + app password). `SMTP_HOST`/`SMTP_PORT` default to smtp.gmail.com:587 |
 | `SESSION_SECRET` | yes | 32+ random characters for signing the session cookie |
-| `ANTHROPIC_API_KEY` | no | Turns on the Claude features in Studio |
+| `ANTHROPIC_API_KEY` | no | Optional: turns on "Qualify with Claude" and "Paste a DM" in the lead drawer (API billing). Not needed for the Claude connector |
 | `ANTHROPIC_MODEL` | no | Defaults to `claude-sonnet-5-5` |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_TOKEN_SECRET` | no | Google connection (see above) |
 | `SYNC_INTERVAL_SECONDS` | no | How often to pull Notion edits (default 30, min 5) |
 | `TRUST_PROXY` | no | `true` behind Fly or another proxy (correct client IPs for rate limits) |
 | `ALLOWED_ORIGIN` | no | Extra origin allowed to post the public form |
@@ -148,7 +172,11 @@ All `/api/*` routes except the ones marked public need the Studio session cookie
 | `PATCH /api/leads/{id}/stage` | `{stage, lostReason}`, logs the change on the timeline |
 | `GET`/`POST /api/leads/{id}/activities` | timeline |
 | `POST /api/leads/import` | up to 200 rows, skips duplicates |
-| `POST /api/ai/qualify` · `POST /api/ai/extract` | Claude features |
+| `POST /api/ai/qualify` · `POST /api/ai/extract` | lead helpers |
+| `GET /api/skills` · `POST /api/skills/import` | built-in and saved skills · import SKILL.md files |
+| `POST /api/decks/pptx` · `POST /api/decks/drive` | build a deck: download, or save to Drive |
+| `GET /api/connector` | the Claude connector URL and token (signed-in admin only) |
+| `POST /mcp` | the Claude connector (MCP); token in the URL (`/mcp/{token}`) or `Authorization: Bearer` |
 | `GET /healthz` | health and Notion sync status |
 
 ## Project layout
@@ -161,17 +189,22 @@ internal/notion    tiny Notion REST client (rate limit, retries, pagination)
 internal/leads     lead model, validation, scoring, Notion mapping, in-memory store
 internal/httpapi   routes, middleware, static files, handlers
 internal/auth      PBKDF2 passwords, signed session cookies
-internal/ai        Anthropic Messages API client
+internal/ai        Anthropic Messages API client (optional lead helpers)
+internal/skills    built-in skills and SKILL.md parsing
+internal/pptx      branded PowerPoint builder (standard library only)
+internal/google    Gmail, Calendar, Drive, Sheets
+internal/coll      simple Notion-backed collections
 web/site           public website
 web/studio         Studio app (vanilla JS, no build step)
 ```
 
 ## Security notes
 
-- Studio refuses to save anything that looks like a password. Ask clients for partner/agency access to their ad accounts instead.
+- Studio refuses to save anything that looks like a password.
+- Secret Manager: saving a new password or Google token destroys older versions (they can't be read back, and destroyed versions aren't billed). Ask clients for partner/agency access to their ad accounts instead.
 - Passwords: PBKDF2-HMAC-SHA256, 600,000 iterations. Sessions: HMAC-signed, HttpOnly, Secure, SameSite=Lax, 7 days.
 - Login and the public form are rate-limited per IP. Responses carry CSP, HSTS, nosniff and a strict referrer policy.
 
 ## Roadmap
 
-Next phases, in the order agreed for the Studio prototype: Clients + Invoices databases, content planner, testimonials/work/prices managed from Notion, Gmail/Calendar via Google OAuth, Canva deck builder, and an optional OpenAI model alongside Claude.
+Done: leads CRM, clients, campaigns, invoices, content planner, tasks, website content and prices from Notion, Google (Gmail, Calendar with Meet, Drive, Sheets), the Claude connector, skills, and the deck builder. Next: a custom domain, and an optional OpenAI model alongside Claude.

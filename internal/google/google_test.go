@@ -199,7 +199,7 @@ func (f *fakeSecrets) AddVersion(_ context.Context, _ string, v string) (string,
 	f.val = v
 	return "v", nil
 }
-func (f *fakeSecrets) DisableOthers(context.Context, string, string) error { return nil }
+func (f *fakeSecrets) DestroyOthers(context.Context, string, string) error { return nil }
 
 type notFound struct{}
 

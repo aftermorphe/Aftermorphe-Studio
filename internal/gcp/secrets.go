@@ -158,13 +158,14 @@ func (s *Secrets) AddVersion(ctx context.Context, name, value string) (string, e
 	return r.Name, nil
 }
 
-// DisableOthers disables every enabled version except keep (a full version
-// resource name), so an old password can't be read back from history.
-func (s *Secrets) DisableOthers(ctx context.Context, name, keep string) error {
+// DestroyOthers permanently destroys every version except keep (a full
+// version resource name). Old passwords and tokens can't be read back, and
+// destroyed versions aren't billed (disabled ones are).
+func (s *Secrets) DestroyOthers(ctx context.Context, name, keep string) error {
 	var r struct {
 		Versions []struct{ Name string } `json:"versions"`
 	}
-	q := "?filter=" + url.QueryEscape("state:ENABLED") + "&pageSize=100"
+	q := "?filter=" + url.QueryEscape("state:ENABLED OR state:DISABLED") + "&pageSize=100"
 	if err := s.call(ctx, http.MethodGet, "/secrets/"+url.PathEscape(name)+"/versions"+q, nil, &r); err != nil {
 		return err
 	}
@@ -174,7 +175,7 @@ func (s *Secrets) DisableOthers(ctx context.Context, name, keep string) error {
 			continue
 		}
 		id := v.Name[strings.LastIndex(v.Name, "/")+1:]
-		if err := s.call(ctx, http.MethodPost, "/secrets/"+url.PathEscape(name)+"/versions/"+url.PathEscape(id)+":disable", map[string]any{}, nil); err != nil {
+		if err := s.call(ctx, http.MethodPost, "/secrets/"+url.PathEscape(name)+"/versions/"+url.PathEscape(id)+":destroy", map[string]any{}, nil); err != nil {
 			errs = append(errs, err)
 		}
 	}

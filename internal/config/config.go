@@ -87,7 +87,7 @@ func Load() (Config, error) {
 		GoogleTokenSecret:   strings.TrimSpace(os.Getenv("GOOGLE_TOKEN_SECRET")),
 		SessionSecret:       []byte(os.Getenv("SESSION_SECRET")),
 		SecureCookies:       env("SECURE_COOKIES", "true") != "false",
-		AnthropicKey:        os.Getenv("ANTHROPIC_API_KEY"),
+		AnthropicKey:        strings.TrimSpace(os.Getenv("ANTHROPIC_API_KEY")),
 		AnthropicModel:      env("ANTHROPIC_MODEL", "claude-sonnet-5-5"),
 		AllowedOrigin:       strings.TrimRight(os.Getenv("ALLOWED_ORIGIN"), "/"),
 		TrustProxy:          env("TRUST_PROXY", "false") == "true",

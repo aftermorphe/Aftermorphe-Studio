@@ -29,7 +29,9 @@ func newJar() http.CookieJar { j, _ := cookiejar.New(nil); return j }
 
 func mailOf(t *testing.T, e env) *fakeMail { t.Helper(); return e.mail }
 
-func setup(t *testing.T) env {
+func setup(t *testing.T) env { t.Helper(); return setupWith(t, nil) }
+
+func setupWith(t *testing.T, opt func(*Deps)) env {
 	t.Helper()
 	pw, err := auth.NewStaticStore("a long test password")
 	if err != nil {
@@ -39,12 +41,16 @@ func setup(t *testing.T) env {
 	store := leads.NewStore(leads.NewMemRepo(), nil)
 	store.Sync(context.Background(), true)
 	page := strings.Repeat("<p>Aftermorphe</p>", 200)
-	h, err := New(Deps{
+	d := Deps{
 		Store: store, Coll: coll.NewStore(coll.NewMemBackend(), nil), Google: &google.Client{Store: &google.MemStore{}}, Sessions: auth.Sessions{Secret: []byte(strings.Repeat("s", 32))},
 		AdminEmail: "me@aftermorphe.com", Passwords: pw, Mailer: fm, PublicURL: "https://aftermorphe.test",
 		Site:   fstest.MapFS{"index.html": {Data: []byte("<!DOCTYPE html>" + page)}, "privacy.html": {Data: []byte("privacy")}},
 		Studio: fstest.MapFS{"index.html": {Data: []byte("studio")}, "login.html": {Data: []byte("login")}, "forgot.html": {Data: []byte("forgot")}, "reset.html": {Data: []byte("reset")}, "app.js": {Data: []byte("js")}},
-	})
+	}
+	if opt != nil {
+		opt(&d)
+	}
+	h, err := New(d)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,11 +11,12 @@ import (
 type SecretAPI interface {
 	Latest(ctx context.Context, name string) (string, error)
 	AddVersion(ctx context.Context, name, value string) (string, error)
-	DisableOthers(ctx context.Context, name, keep string) error
+	DestroyOthers(ctx context.Context, name, keep string) error
 }
 
 // SecretStore keeps the token in a Secret Manager secret; older versions are
-// disabled on every save. A value that isn't a token (e.g. "none") means
+// destroyed on every save (disabled versions would still be billed). A
+// value that isn't a token (e.g. "none") means
 // not connected.
 type SecretStore struct {
 	API  SecretAPI
@@ -47,7 +48,7 @@ func (s SecretStore) Save(ctx context.Context, t Token) error {
 	if err != nil {
 		return err
 	}
-	_ = s.API.DisableOthers(ctx, s.Name, v) // best effort: the new version is already the latest
+	_ = s.API.DestroyOthers(ctx, s.Name, v) // best effort: the new version is already the latest
 	return nil
 }
 

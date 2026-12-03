@@ -44,6 +44,9 @@ func (s Spec) field(key string) (Field, bool) {
 	return Field{}, false
 }
 
+// Has reports whether the collection has a field with this key.
+func (s Spec) Has(key string) (Field, bool) { return s.field(key) }
+
 func (s Spec) titleKey() string {
 	for _, f := range s.Fields {
 		if f.Kind == Title {
@@ -122,7 +125,21 @@ var Specs = []Spec{
 		{Key: "unit", Prop: "Billing", Kind: Select, Options: []string{"once", "/mo", "one-time"}},
 		{Key: "desc", Prop: "Description", Kind: Text, Max: 180}, {Key: "hidden", Prop: "Hidden", Kind: Checkbox},
 	}, Seed: seedPrices()},
+	{Key: "skills", Title: "Skills", Fields: []Field{
+		{Key: "name", Prop: "Name", Kind: Title, Max: 80}, {Key: "desc", Prop: "When to use it", Kind: Text, Max: 300},
+		{Key: "instructions", Prop: "Instructions for Claude", Kind: Text, Max: 20000},
+		{Key: "src", Prop: "Source", Kind: Select, Options: []string{"Custom", "Imported"}},
+	}},
+	{Key: "designs", Title: "Designs", Fields: []Field{
+		{Key: "title", Prop: "Title", Kind: Title, Max: 120}, {Key: "client", Prop: "Client", Kind: Text, Max: 120},
+		{Key: "type", Prop: "Type", Kind: Select, Options: DesignTypes},
+		{Key: "designId", Prop: "Canva design ID", Kind: Text, Max: 40}, {Key: "file", Prop: "Drive file", Kind: URL},
+		{Key: "slides", Prop: "Slides", Kind: Number}, {Key: "created", Prop: "Created", Kind: Date},
+	}},
 }
+
+// DesignTypes are the kinds of deck the deck builder makes.
+var DesignTypes = []string{"Proposal & deliverables", "Business plan deck", "Services overview deck", "Monthly report deck", "Instagram carousel"}
 
 // SpecFor returns the collection named key.
 func SpecFor(key string) (Spec, bool) {

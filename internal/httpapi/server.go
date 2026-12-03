@@ -52,6 +52,7 @@ type server struct {
 	aiLimit     *ratelimit.Limiter
 	forgotLimit *ratelimit.Limiter
 	resetLimit  *ratelimit.Limiter
+	mcpLimit    *ratelimit.Limiter
 	site        *static
 	studio      *static
 
@@ -65,6 +66,9 @@ func New(d Deps) (http.Handler, error) {
 	if d.Log == nil {
 		d.Log = slog.Default()
 	}
+	if d.Google == nil {
+		d.Google = &google.Client{}
+	}
 	if d.SyncEvery <= 0 {
 		d.SyncEvery = 30 * time.Second
 	}
@@ -75,6 +79,7 @@ func New(d Deps) (http.Handler, error) {
 		aiLimit:     ratelimit.New(20, 10*time.Second), // generous for one admin
 		forgotLimit: ratelimit.New(3, 10*time.Minute),  // reset emails: 3, then 1 every 10 minutes
 		resetLimit:  ratelimit.New(5, time.Minute),     // reset-link attempts
+		mcpLimit:    ratelimit.New(60, time.Second),    // Claude connector: bursts of tool calls
 	}
 	var err error
 	if s.site, err = loadStatic(d.Site, true); err != nil {
@@ -94,6 +99,8 @@ func New(d Deps) (http.Handler, error) {
 	mux.HandleFunc("POST /api/logout", s.logout)
 	mux.HandleFunc("POST /api/password/forgot", s.forgotPassword)
 	mux.HandleFunc("POST /api/password/reset", s.resetPassword)
+	mux.HandleFunc("/mcp", s.mcp) // Claude connector (own token auth, not the session)
+	mux.HandleFunc("/mcp/{token}", s.mcp)
 
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/me", s.me)
@@ -126,6 +133,11 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("POST /api/leads/{id}/activities", s.addActivity)
 	api.HandleFunc("POST /api/ai/qualify", s.aiQualify)
 	api.HandleFunc("POST /api/ai/extract", s.aiExtract)
+	api.HandleFunc("GET /api/connector", s.connectorInfo)
+	api.HandleFunc("GET /api/skills", s.skillsList)
+	api.HandleFunc("POST /api/skills/import", s.skillsImport)
+	api.HandleFunc("POST /api/decks/pptx", s.deckPPTX)
+	api.HandleFunc("POST /api/decks/drive", s.deckDrive)
 	mux.Handle("/api/", s.requireAuth(api))
 
 	mux.HandleFunc("GET /studio/login", func(w http.ResponseWriter, r *http.Request) {
@@ -285,7 +297,11 @@ func (s *server) logger(next http.Handler) http.Handler {
 		sw := &statusWriter{ResponseWriter: w, code: 200}
 		next.ServeHTTP(sw, r)
 		if strings.HasPrefix(r.URL.Path, "/api/") || sw.code >= 400 {
-			s.Log.Info("req", "method", r.Method, "path", r.URL.Path, "status", sw.code, "ms", time.Since(start).Milliseconds())
+			path := r.URL.Path
+			if strings.HasPrefix(path, "/mcp/") {
+				path = "/mcp/[token]" // never log the connector token
+			}
+			s.Log.Info("req", "method", r.Method, "path", path, "status", sw.code, "ms", time.Since(start).Milliseconds())
 		}
 	})
 }

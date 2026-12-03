@@ -82,7 +82,7 @@ func (s *StaticStore) Set(_ context.Context, hash string) error {
 type SecretAPI interface {
 	Latest(ctx context.Context, name string) (string, error)
 	AddVersion(ctx context.Context, name, value string) (string, error)
-	DisableOthers(ctx context.Context, name, keep string) error
+	DestroyOthers(ctx context.Context, name, keep string) error
 }
 
 // SecretStore keeps the password in a Secret Manager secret. It re-reads the
@@ -157,8 +157,8 @@ func (s *SecretStore) Set(ctx context.Context, hash string) error {
 	if err != nil {
 		return err
 	}
-	if err := s.API.DisableOthers(ctx, s.Name, version); err != nil && s.OnWarn != nil {
-		s.OnWarn("disabling older admin password versions (the new password is saved)", err)
+	if err := s.API.DestroyOthers(ctx, s.Name, version); err != nil && s.OnWarn != nil {
+		s.OnWarn("destroying older admin password versions (the new password is saved)", err)
 	}
 	s.mu.Lock()
 	s.raw, s.cur, s.at = hash, Current{Hash: hash, FP: fingerprint(hash)}, time.Now()
