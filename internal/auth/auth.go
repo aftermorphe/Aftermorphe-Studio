@@ -25,11 +25,16 @@ const (
 	sessionTTL = 7 * 24 * time.Hour
 )
 
-// HashPassword returns "pbkdf2-sha256$<iterations>$<salt>$<hash>".
+// HashPassword returns "pbkdf2-sha256$<iterations>$<salt>$<hash>" for a new
+// password of at least 12 characters.
 func HashPassword(pw string) (string, error) {
-	if len(pw) < 12 {
+	if len([]rune(pw)) < 12 {
 		return "", errors.New("use a password of at least 12 characters")
 	}
+	return hash(pw)
+}
+
+func hash(pw string) (string, error) {
 	salt := make([]byte, 16)
 	if _, err := rand.Read(salt); err != nil {
 		return "", err
@@ -73,6 +78,7 @@ type Sessions struct {
 
 type claims struct {
 	Sub string `json:"sub"`
+	FP  string `json:"fp"` // password fingerprint: changing the password signs out every session
 	Exp int64  `json:"exp"`
 }
 
@@ -82,9 +88,9 @@ func (s Sessions) sign(payload string) string {
 	return base64.RawURLEncoding.EncodeToString(m.Sum(nil))
 }
 
-// Issue sets the session cookie for user.
-func (s Sessions) Issue(w http.ResponseWriter, user string) {
-	b, _ := json.Marshal(claims{Sub: user, Exp: time.Now().Add(sessionTTL).Unix()})
+// Issue sets the session cookie for user, tied to the current password (fp).
+func (s Sessions) Issue(w http.ResponseWriter, user, fp string) {
+	b, _ := json.Marshal(claims{Sub: user, FP: fp, Exp: time.Now().Add(sessionTTL).Unix()})
 	payload := base64.RawURLEncoding.EncodeToString(b)
 	http.SetCookie(w, &http.Cookie{
 		Name: CookieName, Value: payload + "." + s.sign(payload), Path: "/",
@@ -97,23 +103,24 @@ func (s Sessions) Clear(w http.ResponseWriter) {
 	http.SetCookie(w, &http.Cookie{Name: CookieName, Value: "", Path: "/", HttpOnly: true, Secure: s.Secure, SameSite: http.SameSiteLaxMode, MaxAge: -1})
 }
 
-// User returns the signed-in user, or "" when the cookie is missing, forged or expired.
-func (s Sessions) User(r *http.Request) string {
+// User returns the signed-in user and the password fingerprint the session
+// was issued for, or "" when the cookie is missing, forged or expired.
+func (s Sessions) User(r *http.Request) (user, fp string) {
 	c, err := r.Cookie(CookieName)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	payload, sig, ok := strings.Cut(c.Value, ".")
 	if !ok || !hmac.Equal([]byte(sig), []byte(s.sign(payload))) {
-		return ""
+		return "", ""
 	}
 	b, err := base64.RawURLEncoding.DecodeString(payload)
 	if err != nil {
-		return ""
+		return "", ""
 	}
 	var cl claims
 	if json.Unmarshal(b, &cl) != nil || time.Now().Unix() > cl.Exp {
-		return ""
+		return "", ""
 	}
-	return cl.Sub
+	return cl.Sub, cl.FP
 }

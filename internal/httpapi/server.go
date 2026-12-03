@@ -28,7 +28,9 @@ type Deps struct {
 	Store         *leads.Store
 	Sessions      auth.Sessions
 	AdminEmail    string
-	AdminHash     string
+	Passwords     auth.PasswordStore
+	Mailer        Mailer // nil: no password-reset emails
+	PublicURL     string // base for emailed links
 	AI            *ai.Client
 	Site          fs.FS // public website files
 	Studio        fs.FS // Studio app files
@@ -40,11 +42,13 @@ type Deps struct {
 
 type server struct {
 	Deps
-	loginLimit *ratelimit.Limiter
-	formLimit  *ratelimit.Limiter
-	aiLimit    *ratelimit.Limiter
-	site       *static
-	studio     *static
+	loginLimit  *ratelimit.Limiter
+	formLimit   *ratelimit.Limiter
+	aiLimit     *ratelimit.Limiter
+	forgotLimit *ratelimit.Limiter
+	resetLimit  *ratelimit.Limiter
+	site        *static
+	studio      *static
 }
 
 // New returns the root handler.
@@ -56,10 +60,12 @@ func New(d Deps) (http.Handler, error) {
 		d.SyncEvery = 30 * time.Second
 	}
 	s := &server{
-		Deps:       d,
-		loginLimit: ratelimit.New(8, time.Minute),     // 8 attempts, then 1 a minute
-		formLimit:  ratelimit.New(5, 2*time.Minute),   // 5 submissions, then 1 every 2 minutes
-		aiLimit:    ratelimit.New(20, 10*time.Second), // generous for one admin
+		Deps:        d,
+		loginLimit:  ratelimit.New(8, time.Minute),     // 8 attempts, then 1 a minute
+		formLimit:   ratelimit.New(5, 2*time.Minute),   // 5 submissions, then 1 every 2 minutes
+		aiLimit:     ratelimit.New(20, 10*time.Second), // generous for one admin
+		forgotLimit: ratelimit.New(3, 10*time.Minute),  // reset emails: 3, then 1 every 10 minutes
+		resetLimit:  ratelimit.New(5, time.Minute),     // reset-link attempts
 	}
 	var err error
 	if s.site, err = loadStatic(d.Site, true); err != nil {
@@ -71,14 +77,18 @@ func New(d Deps) (http.Handler, error) {
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
+	mux.HandleFunc("GET /health", s.health) // Cloud Run reserves /healthz
 
 	mux.HandleFunc("POST /api/public/lead", s.publicLead)
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.logout)
+	mux.HandleFunc("POST /api/password/forgot", s.forgotPassword)
+	mux.HandleFunc("POST /api/password/reset", s.resetPassword)
 
 	api := http.NewServeMux()
 	api.HandleFunc("GET /api/me", s.me)
 	api.HandleFunc("GET /api/meta", s.meta)
+	api.HandleFunc("POST /api/password/change", s.changePassword)
 	api.HandleFunc("GET /api/leads", s.listLeads)
 	api.HandleFunc("POST /api/leads", s.createLead)
 	api.HandleFunc("POST /api/leads/import", s.importLeads)
@@ -92,16 +102,18 @@ func New(d Deps) (http.Handler, error) {
 	mux.Handle("/api/", s.requireAuth(api))
 
 	mux.HandleFunc("GET /studio/login", func(w http.ResponseWriter, r *http.Request) {
-		if s.Sessions.User(r) != "" {
+		if s.user(r) != "" {
 			http.Redirect(w, r, "/studio/", http.StatusSeeOther)
 			return
 		}
 		s.studio.serve(w, r, "login.html")
 	})
+	mux.HandleFunc("GET /studio/forgot", func(w http.ResponseWriter, r *http.Request) { s.studio.serve(w, r, "forgot.html") })
+	mux.HandleFunc("GET /studio/reset", func(w http.ResponseWriter, r *http.Request) { s.studio.serve(w, r, "reset.html") })
 	mux.HandleFunc("GET /studio/{file...}", func(w http.ResponseWriter, r *http.Request) {
 		f := r.PathValue("file")
 		if f == "" || f == "index.html" {
-			if s.Sessions.User(r) == "" {
+			if s.user(r) == "" {
 				http.Redirect(w, r, "/studio/login", http.StatusSeeOther)
 				return
 			}
@@ -142,9 +154,26 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// user returns the signed-in admin, or "" when there is no valid session or
+// the password has changed since the session was issued.
+func (s *server) user(r *http.Request) string {
+	u, fp := s.Sessions.User(r)
+	if u == "" {
+		return ""
+	}
+	cur, err := s.Passwords.Current(r.Context())
+	if err != nil {
+		return u // password store unreachable: keep existing sessions working
+	}
+	if fp != cur.FP {
+		return ""
+	}
+	return u
+}
+
 func (s *server) requireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.Sessions.User(r) == "" {
+		if s.user(r) == "" {
 			writeErr(w, http.StatusUnauthorized, "Please sign in again.")
 			return
 		}

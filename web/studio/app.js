@@ -291,6 +291,20 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { if (!$('#smodal').hidden) closeModal(); else if (!$('#ldr').hidden) closeLead(); }
 });
 $('#smodal').addEventListener('click', e => { if (e.target.id === 'smodal') closeModal(); });
+function pwModal() {
+  modal(`<h3>Change password</h3><label class="full">Current password<input id="pwc" type="password" autocomplete="current-password"></label><label>New password<input id="pwn" type="password" autocomplete="new-password" minlength="12"></label><label>Type it again<input id="pwn2" type="password" autocomplete="new-password" minlength="12"></label><p class="full note" style="margin:0">At least 12 characters. Saved to Google Cloud Secret Manager. Every other signed-in device is signed out.</p><p class="smsg" id="smsg"></p><div class="row"><button type="button" class="sbtn" data-a="pw-go">Save new password</button><button type="button" class="sbtn ghost" data-a="mclose">Cancel</button></div>`);
+  setTimeout(() => $('#pwc').focus(), 30);
+}
+async function pwGo() {
+  const c = $('#pwc').value, n = $('#pwn').value, n2 = $('#pwn2').value, msg = $('#smsg');
+  if ([...n].length < 12) { msg.textContent = 'Use at least 12 characters.'; return; }
+  if (n !== n2) { msg.textContent = 'The two new passwords don’t match.'; return; }
+  msg.textContent = 'Saving…';
+  try { await api('POST', '/api/password/change', { current: c, new: n }); closeModal(); toast('Password changed. Other devices are signed out.'); }
+  catch (e) { msg.textContent = e.message; }
+}
+$('#chpw').addEventListener('click', pwModal);
+document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-a="pw-go"]'); if (b) pwGo(); });
 $('#logout').addEventListener('click', async () => { try { await fetch('/api/logout', { method: 'POST' }); } catch (_) { } location.href = '/studio/login'; });
 
 // ---------- start ----------

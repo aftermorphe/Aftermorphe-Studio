@@ -73,6 +73,20 @@ fly deploy
 
 `fly.toml` keeps one machine always on, so the cache stays warm. Any Docker host works too.
 
+## Admin password: change, forgot, reset
+
+- **Change it in Studio:** sidebar → **Change password**. Every other signed-in device is signed out.
+- **Forgot it:** **Forgot password?** on the sign-in page emails a link to `ADMIN_EMAIL`. The link works once, for 30 minutes.
+- **Change it in Google Cloud:** Secret Manager → `ADMIN_PASSWORD` → **New version**, type the new password. With `ADMIN_PASSWORD_SECRET` set, Studio picks it up within 30 seconds; no redeploy.
+
+Setup (Cloud Run):
+
+1. Variables: `ADMIN_PASSWORD_SECRET=ADMIN_PASSWORD`, `PUBLIC_URL=https://<your site>`, `SMTP_USER=<gmail address>`.
+2. Secret: `SMTP_PASSWORD` = a Gmail **app password** (Google Account → Security → 2-Step Verification → App passwords), exposed to the service as `SMTP_PASSWORD`.
+3. Permission: give the service account **Secret Manager Secret Version Manager** on the `ADMIN_PASSWORD` secret, so Studio can save new versions and disable old ones.
+
+New passwords are stored as PBKDF2 hashes, never in plain text; older versions are disabled after each change. Cloud Run reserves `/healthz`, so use `/health` there.
+
 ## Configuration
 
 | Variable | Required | What it does |
@@ -81,7 +95,10 @@ fly deploy
 | `NOTION_PARENT_PAGE` | yes* | Link to the Notion page that holds (or will hold) the databases |
 | `NOTION_LEADS_DB`, `NOTION_ACTIVITIES_DB` | no | Fixed database IDs; take priority over the parent page |
 | `ADMIN_EMAIL` | yes | Studio login email |
-| `ADMIN_PASSWORD` or `ADMIN_PASSWORD_HASH` | yes | Studio password (12+ chars), or a hash from `go run ./cmd/hashpw` |
+| `ADMIN_PASSWORD` or `ADMIN_PASSWORD_HASH` | yes* | Studio password (12+ chars), or a hash from `go run ./cmd/hashpw` |
+| `ADMIN_PASSWORD_SECRET` | no | Secret Manager secret holding the password; enables saving changes there |
+| `PUBLIC_URL` | for resets | Site address used in reset emails |
+| `SMTP_USER`, `SMTP_PASSWORD` | for resets | Mail account for reset emails (Gmail + app password). `SMTP_HOST`/`SMTP_PORT` default to smtp.gmail.com:587 |
 | `SESSION_SECRET` | yes | 32+ random characters for signing the session cookie |
 | `ANTHROPIC_API_KEY` | no | Turns on the Claude features in Studio |
 | `ANTHROPIC_MODEL` | no | Defaults to `claude-sonnet-5-5` |

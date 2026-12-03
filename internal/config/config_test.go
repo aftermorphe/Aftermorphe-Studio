@@ -21,8 +21,11 @@ func TestLoadWithParentPageAndPlainPassword(t *testing.T) {
 	if c.NotionParentPage != "0123456789abcdef0123456789abcdef" || c.Addr != ":3000" || c.AdminEmail != "me@aftermorphe.com" {
 		t.Fatalf("unexpected %+v", c)
 	}
-	if !auth.CheckPassword("a long enough password", c.AdminPasswordHash) {
-		t.Fatal("ADMIN_PASSWORD should be hashed and usable")
+	if c.AdminPassword != "a long enough password" {
+		t.Fatal("ADMIN_PASSWORD should be read")
+	}
+	if _, err := auth.NewStaticStore(c.AdminPassword); err != nil {
+		t.Fatal(err)
 	}
 }
 

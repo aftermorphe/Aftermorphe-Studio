@@ -26,13 +26,19 @@ func (s *server) login(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	cur, err := s.Passwords.Current(r.Context())
+	if err != nil {
+		s.Log.Error("password store", "err", err)
+		writeErr(w, http.StatusServiceUnavailable, "Sign-in is unavailable for a moment. Try again shortly.")
+		return
+	}
 	emailOK := strings.EqualFold(strings.TrimSpace(in.Email), s.AdminEmail)
-	pwOK := auth.CheckPassword(in.Password, s.AdminHash) // always run, so timing doesn't reveal the email
+	pwOK := auth.CheckPassword(in.Password, cur.Hash) // always run, so timing doesn't reveal the email
 	if !emailOK || !pwOK {
 		writeErr(w, http.StatusUnauthorized, "That email and password don't match.")
 		return
 	}
-	s.Sessions.Issue(w, s.AdminEmail)
+	s.Sessions.Issue(w, s.AdminEmail, cur.FP)
 	writeJSON(w, http.StatusOK, map[string]string{"user": s.AdminEmail})
 }
 
@@ -42,7 +48,7 @@ func (s *server) logout(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) me(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"user": s.Sessions.User(r), "ai": s.AI.Enabled()})
+	writeJSON(w, http.StatusOK, map[string]any{"user": s.user(r), "ai": s.AI.Enabled()})
 }
 
 func (s *server) meta(w http.ResponseWriter, r *http.Request) {
