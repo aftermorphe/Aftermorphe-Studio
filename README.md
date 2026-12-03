@@ -73,6 +73,22 @@ fly deploy
 
 `fly.toml` keeps one machine always on, so the cache stays warm. Any Docker host works too.
 
+## Studio sections
+
+Leads live in their own Notion databases (Leads, Activities). Everything else is a simple collection, each its own database on the same Notion page, created automatically on first use:
+
+| Studio page | Notion database |
+|---|---|
+| Clients | Clients |
+| Campaigns | Campaigns |
+| Invoices | Invoices |
+| Content planner | Content |
+| Tasks | Tasks |
+| Website → Testimonials / Work | Testimonials, Work (tick **Visible** to show on the site) |
+| Website → Prices | Prices (seeded with the site's current packages and à la carte services) |
+
+The public site reads visible testimonials, projects and prices from `/api/public/site` (cached 30 seconds), so edits in Studio or Notion appear without a deploy.
+
 ## Admin password: change, forgot, reset
 
 - **Change it in Studio:** sidebar → **Change password**. Every other signed-in device is signed out.

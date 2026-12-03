@@ -15,10 +15,12 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aftermorphe/aftermorphe-studio/internal/ai"
 	"github.com/aftermorphe/aftermorphe-studio/internal/auth"
+	"github.com/aftermorphe/aftermorphe-studio/internal/coll"
 	"github.com/aftermorphe/aftermorphe-studio/internal/leads"
 	"github.com/aftermorphe/aftermorphe-studio/internal/ratelimit"
 )
@@ -26,6 +28,7 @@ import (
 // Deps are the server's collaborators.
 type Deps struct {
 	Store         *leads.Store
+	Coll          *coll.Store // clients, campaigns, invoices, content, tasks, website
 	Sessions      auth.Sessions
 	AdminEmail    string
 	Passwords     auth.PasswordStore
@@ -49,6 +52,10 @@ type server struct {
 	resetLimit  *ratelimit.Limiter
 	site        *static
 	studio      *static
+
+	siteMu   sync.Mutex
+	siteBody map[string]any
+	siteAt   time.Time
 }
 
 // New returns the root handler.
@@ -80,6 +87,7 @@ func New(d Deps) (http.Handler, error) {
 	mux.HandleFunc("GET /health", s.health) // Cloud Run reserves /healthz
 
 	mux.HandleFunc("POST /api/public/lead", s.publicLead)
+	mux.HandleFunc("GET /api/public/site", s.publicSite)
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.logout)
 	mux.HandleFunc("POST /api/password/forgot", s.forgotPassword)
@@ -89,6 +97,12 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("GET /api/me", s.me)
 	api.HandleFunc("GET /api/meta", s.meta)
 	api.HandleFunc("POST /api/password/change", s.changePassword)
+	api.HandleFunc("GET /api/specs", s.collSpecs)
+	api.HandleFunc("GET /api/c", s.collAll)
+	api.HandleFunc("GET /api/c/{key}", s.collList)
+	api.HandleFunc("POST /api/c/{key}", s.collCreate)
+	api.HandleFunc("PUT /api/c/{key}/{id}", s.collUpdate)
+	api.HandleFunc("DELETE /api/c/{key}/{id}", s.collDelete)
 	api.HandleFunc("GET /api/leads", s.listLeads)
 	api.HandleFunc("POST /api/leads", s.createLead)
 	api.HandleFunc("POST /api/leads/import", s.importLeads)

@@ -620,6 +620,24 @@ function setCur(c,save){
 document.querySelectorAll('.region').forEach(g=>g.addEventListener('click',e=>{const b=e.target.closest('button[data-cur]');if(b)setCur(b.dataset.cur,true)}));
 setCur(cur,false);
 
+/* live content from Studio: testimonials, work and prices */
+const safeUrl=u=>typeof u=='string'&&/^https:\/\/[^\s"'<>]+$/.test(u)?u:'';
+const TCOLS=['pink','lav','butter','peach','sky','sage'];
+const tcol=(c,i)=>'var(--'+(TCOLS.includes(c)?c:TCOLS[i%TCOLS.length])+')';
+function renderDyn(d){
+ const tv=Array.isArray(d.testimonials)?d.testimonials:[],wv=Array.isArray(d.work)?d.work:[];
+ $('#testimonials').hidden=!tv.length;$('#navTst').hidden=!tv.length;$('#tNav').hidden=tv.length<2;
+ $('#tGrid').innerHTML=tv.map((t,i)=>{const r=Math.max(0,Math.min(5,Math.round(+t.rating||0))),src=safeUrl(t.photo);
+  return `<figure class="tq" style="background:${tcol(t.colour,i)}">${r?`<div class="stars" aria-label="${r} out of 5">${'★'.repeat(r)}${'☆'.repeat(5-r)}</div>`:''}<blockquote>“${escH(t.quote)}”</blockquote><figcaption class="tby"><span class="av">${src?`<img src="${escH(src)}" alt="" loading="lazy">`:escH(String(t.name||'?').trim().charAt(0).toUpperCase())}</span><span><b>${escH(t.name)}</b><small>${escH([t.role,t.company].filter(Boolean).join(', '))}</small></span></figcaption></figure>`}).join('');
+ $('#work').hidden=!wv.length;$('#navWork').hidden=!wv.length;
+ $('#workGrid').innerHTML=wv.map((w,i)=>{const src=safeUrl(w.cover),u=safeUrl(w.link);
+  return `<article class="wk"><div class="cv" style="background:${tcol(w.colour,i)}">${src?`<img src="${escH(src)}" alt="${escH(w.title)}" loading="lazy">`:escH(w.category||w.client||'')}</div><div class="bd"><span class="tag" style="background:var(--bg);color:var(--ink);align-self:start">${escH(w.category||'Project')}</span><h3>${escH(w.title)}</h3>${w.client?`<small class="note">${escH(w.client)}</small>`:''}<p>${escH(w.summary)}</p>${w.metric?`<div class="met"><b>${escH(w.metric)}</b><span>${escH(w.metricLabel)}</span></div>`:''}${u?`<a class="more" href="${escH(u)}" target="_blank" rel="noopener">View project →</a>`:''}</div></article>`}).join('');
+}
+$('#tPrev').addEventListener('click',()=>$('#tGrid').scrollBy({left:-$('#tGrid').clientWidth*.8,behavior:RM?'auto':'smooth'}));
+$('#tNext').addEventListener('click',()=>$('#tGrid').scrollBy({left:$('#tGrid').clientWidth*.8,behavior:RM?'auto':'smooth'}));
+$('#tGrid').addEventListener('keydown',e=>{if(e.key=='ArrowRight')$('#tNext').click();if(e.key=='ArrowLeft')$('#tPrev').click()});
+fetch('/api/public/site').then(r=>r.ok?r.json():null).then(d=>{if(!d)return;renderDyn(d);if(d.pricing)applyPricing(d.pricing)}).catch(()=>{});
+
 /* menu */
 $('#menuBtn').addEventListener('click',()=>{const o=$('#nav').classList.toggle('open');$('#menuBtn').setAttribute('aria-expanded',o)});
 document.querySelectorAll('#navList a').forEach(a=>a.addEventListener('click',()=>{$('#nav').classList.remove('open');$('#menuBtn').setAttribute('aria-expanded','false')}));

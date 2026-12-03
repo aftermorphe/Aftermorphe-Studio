@@ -250,3 +250,19 @@ table{border-collapse:collapse}
 .llink:hover{opacity:1}
 .lbox .ok{margin:0;min-height:0;font-size:14px;color:#9fd8a8}
 .lbox .ok:empty{display:none}
+
+/* other Studio pages */
+.snav{display:flex;flex-direction:column;gap:2px}
+.sitecards{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:16px}
+.scard{color:#141210;border-radius:24px;padding:20px;display:grid;gap:10px;align-content:start}
+.scard h3{font-size:26px;margin:0}.scard p{margin:0;line-height:1.5}.scard small{font-weight:600;opacity:.75}
+.scard blockquote{margin:0;font-size:17px;line-height:1.5}.scard .stars{letter-spacing:2px}
+.scard .row{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px}
+.scard .lnk{color:inherit}
+.vis{display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600}
+.pin{width:110px;text-align:right;font:15px var(--tx);color:var(--ink);background:var(--bg);border:1.5px solid var(--line);border-radius:10px;padding:6px 8px}
+.sform .chk{display:flex;align-items:center;gap:8px;font-weight:600}
+.sform .chk input{width:auto;min-height:0}
+.adminnote{background:var(--butter);color:#141210;border-radius:14px;padding:10px 14px;margin:0 0 14px}
+@media(min-width:801px){.sside{overflow-y:auto;max-height:100vh;position:sticky;top:0}}
+.acts2 a.sbtn{text-decoration:none;display:inline-flex;align-items:center;justify-content:center}

@@ -13,6 +13,7 @@ import (
 
 	"github.com/aftermorphe/aftermorphe-studio/internal/ai"
 	"github.com/aftermorphe/aftermorphe-studio/internal/auth"
+	"github.com/aftermorphe/aftermorphe-studio/internal/coll"
 	"github.com/aftermorphe/aftermorphe-studio/internal/config"
 	"github.com/aftermorphe/aftermorphe-studio/internal/gcp"
 	"github.com/aftermorphe/aftermorphe-studio/internal/httpapi"
@@ -42,6 +43,13 @@ func main() {
 	} else {
 		repo = &leads.AutoNotionRepo{C: notion.New(cfg.NotionToken, ""), Parent: cfg.NotionParentPage}
 	}
+	var backend coll.Backend
+	if cfg.DevMemoryStore {
+		backend = coll.NewMemBackend()
+	} else {
+		backend = &coll.NotionBackend{C: notion.New(cfg.NotionToken, ""), Parent: cfg.NotionParentPage}
+	}
+	collections := coll.NewStore(backend, log)
 	store := leads.NewStore(repo, log)
 	go store.Start(ctx, cfg.SyncInterval) // first sync runs in the background; the site is up immediately
 
@@ -69,6 +77,7 @@ func main() {
 
 	handler, err := httpapi.New(httpapi.Deps{
 		Store:         store,
+		Coll:          collections,
 		Sessions:      auth.Sessions{Secret: cfg.SessionSecret, Secure: cfg.SecureCookies},
 		AdminEmail:    cfg.AdminEmail,
 		Passwords:     passwords,

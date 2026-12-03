@@ -13,6 +13,7 @@ import (
 	"testing/fstest"
 
 	"github.com/aftermorphe/aftermorphe-studio/internal/auth"
+	"github.com/aftermorphe/aftermorphe-studio/internal/coll"
 	"github.com/aftermorphe/aftermorphe-studio/internal/leads"
 )
 
@@ -38,7 +39,7 @@ func setup(t *testing.T) env {
 	store.Sync(context.Background(), true)
 	page := strings.Repeat("<p>Aftermorphe</p>", 200)
 	h, err := New(Deps{
-		Store: store, Sessions: auth.Sessions{Secret: []byte(strings.Repeat("s", 32))},
+		Store: store, Coll: coll.NewStore(coll.NewMemBackend(), nil), Sessions: auth.Sessions{Secret: []byte(strings.Repeat("s", 32))},
 		AdminEmail: "me@aftermorphe.com", Passwords: pw, Mailer: fm, PublicURL: "https://aftermorphe.test",
 		Site:   fstest.MapFS{"index.html": {Data: []byte("<!DOCTYPE html>" + page)}},
 		Studio: fstest.MapFS{"index.html": {Data: []byte("studio")}, "login.html": {Data: []byte("login")}, "forgot.html": {Data: []byte("forgot")}, "reset.html": {Data: []byte("reset")}, "app.js": {Data: []byte("js")}},

@@ -1,0 +1,338 @@
+// Aftermorphe Studio — every page except Leads (which lives in app.js).
+// Data comes from /api/c (Notion databases, cached by the Go server).
+'use strict';
+{
+const $ = s => document.querySelector(s);
+const A = () => window.AM; // helpers and leads from app.js
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const ymd = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const today = () => ymd(new Date());
+const addD = (s, n) => { const d = pd(s) || new Date(); d.setDate(d.getDate() + n); return ymd(d); };
+const pd = s => { const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || ''); return m ? new Date(+m[1], m[2] - 1, +m[3]) : null; };
+const fdt = s => { const d = pd(s); return d ? d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) : '—'; };
+const mny = (v, c) => (c === 'USD' ? '$' : '₹') + Math.round(+v || 0).toLocaleString(c === 'USD' ? 'en-US' : 'en-IN');
+const sumc = (a, f) => a.reduce((o, x) => { const c = x.cur === 'USD' ? 'USD' : 'INR'; o[c] += +x[f] || 0; return o; }, { INR: 0, USD: 0 });
+const pair = o => { const p = ['INR', 'USD'].filter(c => o[c]).map(c => mny(o[c], c)); return p.length ? p.join(' + ') : '₹0'; };
+const pill = (t, c) => `<span class="pill" style="background:var(--${c || 'bg'})">${esc(t)}</span>`;
+const tile = (lab, val, sub, c) => `<div class="stile" style="background:var(--${c})"><small>${lab}</small><b>${val}</b><span>${sub || ''}</span></div>`;
+const hd = (a, b, sub, btn) => `<div class="shd"><div><h1>${a} <span>${b}</span></h1>${sub ? `<p>${sub}</p>` : ''}</div><div class="acts2">${btn || ''}</div></div>`;
+const toast = t => A() ? A().toast(t) : alert(t);
+const COLS = ['pink', 'lav', 'butter', 'sage', 'peach', 'sky'];
+const FCOL = { Carousel: 'peach', Reel: 'pink', Story: 'lav', Static: 'butter', UGC: 'sage', Blog: 'sky' };
+const ICOL = { Draft: 'sky', Sent: 'lav', Paid: 'sage', Overdue: 'pink' };
+const ONE = { clients: 'client', camps: 'campaign', inv: 'invoice', posts: 'post', tasks: 'task', testimonials: 'testimonial', work: 'project', prices: 'price' };
+const invStatus = x => x.status === 'Paid' ? 'Paid' : (x.status === 'Sent' && x.due && x.due < today()) ? 'Overdue' : (x.status || 'Draft');
+
+const NAV = [
+  [null, [['Home', 'home']]],
+  ['Plan', [['Content planner', 'plan'], ['Tasks', 'tasks']]],
+  ['Clients', [['Leads', 'leads'], ['Clients', 'clients'], ['Campaigns', 'camps']]],
+  ['Money', [['Numbers', 'numbers'], ['Invoices', 'inv']]],
+  ['Website', [['Testimonials', 'site-t'], ['Work', 'site-w'], ['Prices', 'site-p']]],
+  ['Create', [['Decks & carousels', 'decks'], ['Files', 'files'], ['Skills', 'skills']]],
+  ['Connect', [['Connections', 'conn'], ['Ask Claude', 'ai']]],
+];
+const PAGES = NAV.flatMap(g => g[1].map(x => x[1]));
+
+let SPECS = {};          // key -> spec from /api/specs
+let D = { clients: [], camps: [], inv: [], posts: [], tasks: [], testimonials: [], work: [], prices: [] };
+let loaded = false, loadErr = '';
+let page = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home';
+let sview = 'week', sweek = 0, smon = 0, smod = null, busy = false;
+let scur = (() => { try { return localStorage.getItem('am-cur') || 'INR'; } catch (_) { return 'INR'; } })();
+
+async function api(method, path, body) {
+  const r = await fetch(path, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Studio': '1' }, body: body === undefined ? undefined : JSON.stringify(body) });
+  if (r.status === 401) { location.href = '/studio/login'; throw new Error('signed out'); }
+  let data = {}; try { data = await r.json(); } catch (_) { }
+  if (!r.ok) throw new Error(data.error || 'Request failed (' + r.status + ')');
+  return data;
+}
+
+async function load(quiet) {
+  try {
+    if (!Object.keys(SPECS).length) (await api('GET', '/api/specs')).forEach(s => SPECS[s.key] = s);
+    const all = await api('GET', '/api/c');
+    for (const k in D) if (Array.isArray(all[k])) D[k] = all[k];
+    loadErr = all._errors ? 'Some sections couldn’t load from Notion: ' + Object.keys(all._errors).join(', ') + '. Retrying…' : '';
+    loaded = true;
+  } catch (e) { loadErr = e.message; if (!quiet) toast(e.message); }
+  if (page !== 'leads') safeRender();
+}
+
+// Re-render without stealing focus from a field the user is typing in.
+function safeRender() {
+  const a = document.activeElement;
+  if (a && $('#smain').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.id !== 'qaddIn') return;
+  render();
+}
+
+function renderNav() {
+  $('#snav').innerHTML = NAV.map(([g, items]) => (g ? `<div class="sgrp">${g}</div>` : '') + items.map(([l, p]) => `<button type="button" class="nv" data-pa="go" data-p="${p}"${p === page ? ' aria-current="page"' : ''}>${l}</button>`).join('')).join('');
+}
+
+function go(p) {
+  page = PAGES.includes(p) ? p : 'home';
+  try { history.replaceState(null, '', '#' + page); } catch (_) { }
+  if (A()) A().closeLead();
+  renderNav(); render();
+  $('#smain').scrollTop = 0; window.scrollTo(0, 0);
+}
+
+function render() {
+  renderNav();
+  if (page === 'leads') { if (A()) A().render(); return; }
+  if (!loaded) { $('#smain').innerHTML = `<p class="sempty">${loadErr ? esc(loadErr) : 'Loading from Notion…'}</p>`; return; }
+  const fn = { home: pHome, plan: pPlan, tasks: pTasks, clients: pClients, camps: pCamps, numbers: pNumbers, inv: pInv, 'site-t': pSiteT, 'site-w': pSiteW, 'site-p': pSiteP, decks: pSoon, files: pSoon, skills: pSoon, conn: pSoon, ai: pSoon }[page] || pHome;
+  $('#smain').innerHTML = (loadErr ? `<p class="adminnote">${esc(loadErr)}</p>` : '') + fn();
+}
+
+const leads = () => (A() ? A().leads() : []);
+const newBtn = (k, lab, pre) => `<button type="button" class="sbtn" data-pa="new" data-k="${k}"${pre ? ` data-pre="${esc(JSON.stringify(pre))}"` : ''}>+ ${lab || 'New ' + ONE[k]}</button>`;
+const editLink = (k, x, txt) => `<button type="button" class="lnk" data-pa="edit" data-k="${k}" data-id="${esc(x._id)}">${esc(txt || '(untitled)')}</button>`;
+
+// ---------- pages ----------
+function taskRows(list) {
+  return list.length ? `<div class="slist">${list.map(t => `<div class="sitem${t.done ? ' done' : ''}"><input type="checkbox" data-pa="tick" data-id="${esc(t._id)}" aria-label="Done: ${esc(t.title)}"${t.done ? ' checked' : ''}>${editLink('tasks', t, t.title)}${t.priority === 'High' ? pill('High', 'pink') : ''}<small>${t.due ? fdt(t.due) : ''}${t.client ? ' · ' + esc(t.client) : ''}</small></div>`).join('')}</div>` : '<p class="sempty">Nothing here.</p>';
+}
+
+function pHome() {
+  const h = new Date().getHours(), g = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  const act = D.clients.filter(c => c.status !== 'Paused' && c.status !== 'Ended');
+  const L = leads(), open = L.filter(l => l.status !== 'Won' && l.status !== 'Lost');
+  const owed = D.inv.filter(x => x.status === 'Sent'), wk = addD(today(), 7);
+  const posts = D.posts.filter(p => p.date && p.date >= today() && p.date <= wk).sort((a, b) => a.date < b.date ? -1 : 1);
+  const tasks = D.tasks.filter(t => !t.done && (!t.due || t.due <= wk)).sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : 1).slice(0, 8);
+  const fu = open.filter(l => l.next && l.next <= addD(today(), 3)).sort((a, b) => a.next < b.next ? -1 : 1);
+  return hd(esc(g) + ',', 'Sagnik.', new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' }), newBtn('tasks', 'Add task')) +
+    `<div class="stiles">${tile('Monthly retainers', pair(sumc(act, 'retainer')), act.length + ' active client' + (act.length === 1 ? '' : 's'), 'pink')}${tile('Open leads', open.length, 'Pipeline ' + pair(sumc(open, 'budget')), 'lav')}${tile('Waiting to be paid', pair(sumc(owed, 'amount')), owed.filter(x => invStatus(x) === 'Overdue').length + ' overdue', 'butter')}${tile('Posts this week', posts.length, 'Next 7 days', 'sage')}</div>
+ <div class="sgrid2"><div class="spanel"><h2>To do this week</h2>${taskRows(tasks)}</div>
+ <div class="spanel"><h2>Quick links</h2><div class="quick"><button type="button" style="background:var(--sky)" data-pa="new-lead">+ New lead</button><button type="button" style="background:var(--butter)" data-pa="new" data-k="inv">+ New invoice</button><button type="button" style="background:var(--peach)" data-pa="new" data-k="posts">+ Plan a post</button><button type="button" style="background:var(--sage)" data-pa="new" data-k="clients">+ Add client</button></div></div></div>
+ <div class="sgrid2"><div class="spanel"><h2>Coming up on the calendar</h2>${posts.length ? `<div class="slist">${posts.map(p => `<div class="sitem">${pill(p.format || 'Post', FCOL[p.format])}${editLink('posts', p, p.title)}<small>${fdt(p.date)} · ${esc(p.platform || '')}</small></div>`).join('')}</div>` : '<p class="sempty">No posts scheduled in the next 7 days.</p>'}</div>
+ <div class="spanel"><h2>Follow-ups due</h2>${fu.length ? `<div class="slist">${fu.map(l => `<div class="sitem">${pill(l.status || 'New', 'sky')}<button type="button" class="lnk" data-pa="open-lead" data-id="${esc(l.id)}">${esc(l.name + (l.company ? ' · ' + l.company : ''))}</button><small>${fdt(l.next)}</small></div>`).join('')}</div>` : '<p class="sempty">No follow-ups due.</p>'}</div></div>`;
+}
+
+function pNumbers() {
+  const c = scur, inC = x => (x.cur === 'USD' ? 'USD' : 'INR') === c;
+  const now = new Date(), months = [];
+  for (let i = 5; i >= 0; i--) { const d = new Date(now.getFullYear(), now.getMonth() - i, 1); months.push([d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0'), d.toLocaleDateString('en-IN', { month: 'short' })]); }
+  const paid = D.inv.filter(x => x.status === 'Paid' && inC(x));
+  const rev = months.map(([k]) => paid.filter(x => (x.paidOn || x.issued || '').startsWith(k)).reduce((a, x) => a + (+x.amount || 0), 0));
+  const max = Math.max(1, ...rev);
+  const mrr = D.clients.filter(x => x.status !== 'Paused' && x.status !== 'Ended' && inC(x)).reduce((a, x) => a + (+x.retainer || 0), 0);
+  const L = leads(), won = L.filter(l => l.status === 'Won').length, lost = L.filter(l => l.status === 'Lost').length;
+  const cm = D.camps.filter(inC), sp = cm.reduce((a, x) => a + (+x.spend || 0), 0), rv = cm.reduce((a, x) => a + (+x.revenue || 0), 0);
+  const mk = months[5][0], newL = L.filter(l => (l.createdAt || '').startsWith(mk)).length;
+  const srcs = [...new Set(L.map(l => l.source).filter(Boolean))];
+  const src = srcs.map(s => [s, L.filter(l => l.source === s).length]).sort((a, b) => b[1] - a[1]), smax = Math.max(1, ...src.map(x => x[1]));
+  return hd('Your monthly', 'numbers', 'Totals for one currency at a time: rupee and dollar work is never mixed.', `<div class="sseg" role="group" aria-label="Currency"><button type="button" data-pa="cur" data-c="INR" aria-pressed="${c === 'INR'}">₹ INR</button><button type="button" data-pa="cur" data-c="USD" aria-pressed="${c === 'USD'}">$ USD</button></div>`) +
+    `<div class="stiles">${tile('Paid this month', mny(rev[5], c), 'From invoices marked paid', 'pink')}${tile('Monthly retainers', mny(mrr, c), 'Active clients', 'lav')}${tile('Win rate', won + lost ? Math.round(won / (won + lost) * 100) + '%' : '—', won + ' won · ' + lost + ' lost (all currencies)', 'butter')}${tile('Blended ROAS', sp ? (rv / sp).toFixed(1) + 'x' : '—', mny(sp, c) + ' spend → ' + mny(rv, c), 'sage')}</div>
+ <div class="sgrid2"><div class="spanel"><h2>Revenue tracker</h2><p class="note" style="margin:-6px 0 12px">Paid invoices, last 6 months</p><div class="vbars">${months.map(([, l], i) => `<div><em>${rev[i] ? mny(rev[i], c) : ''}</em><i style="height:${Math.round(rev[i] / max * 170)}px"></i>${l}</div>`).join('')}</div></div>
+ <div class="spanel"><h2>Where leads come from</h2>${src.length ? `<div class="hbars">${src.map(([s, n]) => `<div class="hbar"><span>${esc(s)}</span><i style="width:${Math.round(n / smax * 100)}%"></i><span>${n}</span></div>`).join('')}</div>` : '<p class="sempty">Add leads with a source to see this.</p>'}<p class="note" style="margin-top:14px">${newL} new lead${newL === 1 ? '' : 's'} added this month.</p></div></div>`;
+}
+
+function pClients() {
+  const C = [...D.clients].sort((a, b) => (a.status === 'Ended') - (b.status === 'Ended') || String(a.name).localeCompare(String(b.name)));
+  const won = leads().filter(l => l.status === 'Won' && !D.clients.some(c => String(c.name || '').toLowerCase() === String(l.company || l.name || '').toLowerCase()));
+  return hd('Your', 'clients', C.length + ' client' + (C.length === 1 ? '' : 's'), newBtn('clients')) +
+    (won.length ? `<div class="spanel"><h2>Won leads not added yet</h2><div class="slist">${won.map(l => `<div class="sitem">${pill('Won', 'sage')}<span>${esc(l.company || l.name)}</span><button type="button" class="sm" data-pa="won-client" data-id="${esc(l.id)}">Add as client</button></div>`).join('')}</div></div>` : '') +
+    `<div class="spanel">${C.length ? `<table class="stbl stack"><thead><tr><th>Client</th><th>Services</th><th class="n">Retainer</th><th>Status</th><th>Since</th></tr></thead><tbody>${C.map(x => `<tr><td>${editLink('clients', x, x.name)}</td><td>${esc(x.services || '—')}</td><td class="n">${x.retainer ? mny(x.retainer, x.cur) + '/mo' : '—'}</td><td>${pill(x.status || 'Active', { Active: 'sage', Paused: 'butter', Ended: 'pink' }[x.status || 'Active'])}</td><td>${fdt(x.start)}</td></tr>`).join('')}</tbody></table>` : '<p class="sempty">No clients yet. When a lead is won, add them here.</p>'}</div>`;
+}
+
+function pCamps() {
+  const C = [...D.camps].sort((a, b) => (a.status !== 'Live') - (b.status !== 'Live'));
+  const live = C.filter(x => x.status === 'Live'), spent = C.filter(x => +x.spend);
+  return hd('Your', 'campaigns', 'Spend vs return, per campaign.', newBtn('camps')) + `<div class="stiles">${tile('Live now', live.length, C.length + ' in total', 'pink')}${tile('Ad spend tracked', pair(sumc(C, 'spend')), 'All campaigns', 'lav')}${tile('Revenue attributed', pair(sumc(C, 'revenue')), 'All campaigns', 'butter')}${tile('Best ROAS', spent.length ? Math.max(...spent.map(x => (+x.revenue || 0) / x.spend)).toFixed(1) + 'x' : '—', 'Revenue ÷ spend', 'sage')}</div>
+ <div class="spanel">${C.length ? `<table class="stbl stack"><thead><tr><th>Campaign</th><th>Client</th><th>Platform</th><th class="n">Spend</th><th class="n">Revenue</th><th class="n">ROAS</th><th>Status</th></tr></thead><tbody>${C.map(x => `<tr><td>${editLink('camps', x, x.name)}</td><td>${esc(x.client || '—')}</td><td>${esc(x.platform || '—')}</td><td class="n">${mny(x.spend, x.cur)}</td><td class="n">${mny(x.revenue, x.cur)}</td><td class="n"><b>${+x.spend ? ((+x.revenue || 0) / x.spend).toFixed(1) + 'x' : '—'}</b></td><td>${pill(x.status || 'Planned', { Live: 'sage', Planned: 'sky', Paused: 'butter', Ended: 'bg' }[x.status || 'Planned'])}</td></tr>`).join('')}</tbody></table>` : '<p class="sempty">No campaigns yet.</p>'}</div>`;
+}
+
+function pInv() {
+  const I = [...D.inv].sort((a, b) => (b.issued || '') < (a.issued || '') ? -1 : 1);
+  const owed = I.filter(x => x.status === 'Sent'), od = owed.filter(x => invStatus(x) === 'Overdue');
+  const mk = today().slice(0, 7), pm = I.filter(x => x.status === 'Paid' && (x.paidOn || '').startsWith(mk));
+  return hd('Your', 'invoices', 'Overdue is worked out from the due date.', newBtn('inv')) + `<div class="stiles">${tile('Waiting to be paid', pair(sumc(owed, 'amount')), owed.length + ' sent', 'lav')}${tile('Overdue', pair(sumc(od, 'amount')), od.length + ' invoice' + (od.length === 1 ? '' : 's'), 'pink')}${tile('Paid this month', pair(sumc(pm, 'amount')), pm.length + ' invoice' + (pm.length === 1 ? '' : 's'), 'sage')}${tile('Drafts', I.filter(x => (x.status || 'Draft') === 'Draft').length, 'Not sent yet', 'butter')}</div>
+ <div class="spanel">${I.length ? `<table class="stbl stack"><thead><tr><th>No.</th><th>Client</th><th class="n">Amount</th><th>Issued</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>${I.map(x => { const s = invStatus(x); return `<tr><td>${editLink('inv', x, x.number)}</td><td>${esc(x.client || '—')}</td><td class="n">${mny(x.amount, x.cur)}</td><td>${fdt(x.issued)}</td><td>${fdt(x.due)}</td><td>${pill(s, ICOL[s])}</td><td>${s !== 'Paid' ? `<button type="button" class="sm" data-pa="paid" data-id="${esc(x._id)}">Mark paid</button>` : ''}</td></tr>`; }).join('')}</tbody></table>` : '<p class="sempty">No invoices yet.</p>'}</div>`;
+}
+
+function pPlan() {
+  const seg = `<div class="sseg" role="group" aria-label="View">${[['week', 'Week'], ['month', 'Calendar'], ['ideas', 'Content ideas']].map(([v, l]) => `<button type="button" data-pa="view" data-v="${v}" aria-pressed="${sview === v}">${l}</button>`).join('')}</div>`;
+  const pcard = p => `<button type="button" class="pc" data-pa="edit" data-k="posts" data-id="${esc(p._id)}">${esc(p.title)}<small>${esc([p.format, p.platform, p.status].filter(Boolean).join(' · '))}</small></button>`;
+  if (sview === 'ideas') {
+    const I = D.posts.filter(p => !p.date);
+    return hd('Content', 'ideas', I.length + ' saved · give one a date to schedule it', seg + newBtn('posts', 'New idea', { status: 'Idea' })) + (I.length ? `<div class="ideas">${I.map((p, i) => `<button type="button" class="idea" style="background:var(--${FCOL[p.format] || COLS[i % COLS.length]})" data-pa="edit" data-k="posts" data-id="${esc(p._id)}"><b>${esc(p.title)}</b><span style="font-size:14px;opacity:.8">${esc(p.brand || '')}</span><span class="tagrow">${p.format ? `<span class="tag">${esc(p.format)}</span>` : ''}${p.platform ? `<span class="tag">${esc(p.platform)}</span>` : ''}</span></button>`).join('')}</div>` : '<div class="spanel"><p class="sempty">No ideas yet. Jot hooks and topics here, then schedule them.</p></div>');
+  }
+  if (sview === 'month') {
+    const base = new Date(); base.setDate(1); base.setMonth(base.getMonth() + smon);
+    const startDow = (base.getDay() + 6) % 7, start = new Date(base); start.setDate(1 - startDow);
+    const cells = []; for (let i = 0; i < 42; i++) { const d = new Date(start); d.setDate(start.getDate() + i); cells.push(d); }
+    const nav = `<button type="button" class="sbtn ghost" data-pa="mon" data-d="-1" aria-label="Previous month">←</button><button type="button" class="sbtn ghost" data-pa="mon" data-d="0">Today</button><button type="button" class="sbtn ghost" data-pa="mon" data-d="1" aria-label="Next month">→</button>`;
+    return hd(esc(base.toLocaleDateString('en-IN', { month: 'long' })), String(base.getFullYear()), '', seg + nav) + `<div class="mon">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(d => `<span class="dh">${d}</span>`).join('')}${cells.map(d => { const k = ymd(d), P = D.posts.filter(p => p.date === k); return `<div class="mcell${d.getMonth() !== base.getMonth() ? ' out' : ''}${k === today() ? ' today' : ''}"><b>${d.getDate()}</b>${P.map(p => `<button type="button" class="pc" style="background:var(--${FCOL[p.format] || 'bg'})" data-pa="edit" data-k="posts" data-id="${esc(p._id)}">${esc(p.title)}</button>`).join('')}</div>`; }).join('')}</div>`;
+  }
+  const mon = new Date(); mon.setDate(mon.getDate() - ((mon.getDay() + 6) % 7) + sweek * 7);
+  const days = [...Array(7)].map((_, i) => { const d = new Date(mon); d.setDate(mon.getDate() + i); return d; });
+  const nav = `<button type="button" class="sbtn ghost" data-pa="wk" data-d="-1" aria-label="Previous week">←</button><button type="button" class="sbtn ghost" data-pa="wk" data-d="0">This week</button><button type="button" class="sbtn ghost" data-pa="wk" data-d="1" aria-label="Next week">→</button>`;
+  const dc = ['pink', 'peach', 'butter', 'sage', 'lav', 'sky', 'pink'];
+  return hd(fdt(ymd(days[0])) + ' –', fdt(ymd(days[6])) + ' ' + days[6].getFullYear(), D.posts.filter(p => p.date >= ymd(days[0]) && p.date <= ymd(days[6])).length + ' posts planned this week', seg + nav) +
+    `<div class="wk7">${days.map((d, i) => { const k = ymd(d); return `<section class="wday${k === today() ? ' today' : ''}" style="background:var(--${dc[i]})"><h3>${d.toLocaleDateString('en-IN', { weekday: 'long' })}<small>${fdt(k)}</small></h3>${D.posts.filter(p => p.date === k).map(pcard).join('')}<button type="button" class="add" data-pa="new" data-k="posts" data-pre="${esc(JSON.stringify({ date: k, status: 'Scheduled' }))}" aria-label="Add post on ${fdt(k)}">+ Add</button></section>`; }).join('')}</div>`;
+}
+
+function pTasks() {
+  const T = D.tasks, t0 = today(), wk = addD(t0, 7), open = T.filter(t => !t.done);
+  const by = (a, b) => (a.due || '9') < (b.due || '9') ? -1 : 1;
+  const grp = [['Overdue', open.filter(t => t.due && t.due < t0)], ['Today', open.filter(t => t.due === t0)], ['This week', open.filter(t => t.due > t0 && t.due <= wk)], ['Later', open.filter(t => t.due > wk)], ['No date', open.filter(t => !t.due)], ['Done', T.filter(t => t.done).slice(0, 15)]];
+  return hd('To do', 'this week', open.length + ' open task' + (open.length === 1 ? '' : 's'), newBtn('tasks')) +
+    `<form class="qadd" id="qadd"><input id="qaddIn" placeholder="Quick add a task for today, then press Enter" aria-label="Quick add task" maxlength="200"><button class="sbtn" type="submit">Add</button></form>` +
+    grp.filter(g => g[1].length || g[0] === 'Today').map(([g, L]) => `<div class="spanel"><h2>${g} <span style="color:var(--mute);font-size:20px">${L.length}</span></h2>${taskRows(L.sort(by))}</div>`).join('');
+}
+
+// ---------- website ----------
+const visToggle = (k, x) => `<label class="vis"><input type="checkbox" data-pa="vis" data-k="${k}" data-id="${esc(x._id)}"${x.visible ? ' checked' : ''}> Visible on site</label>`;
+const byOrder = (a, b) => (+a.order || 0) - (+b.order || 0);
+
+function pSiteT() {
+  const T = [...D.testimonials].sort(byOrder), shown = T.filter(t => t.visible).length;
+  return hd('Site', 'testimonials', `${shown} visible on the website. The section stays hidden until at least one is visible.`, `<a class="sbtn ghost" href="/#testimonials" target="_blank" rel="noopener">View site ↗</a>` + newBtn('testimonials', 'New testimonial', { rating: 5, visible: true, colour: 'pink', order: T.length + 1 })) +
+    (T.length ? `<div class="sitecards">${T.map((t, i) => `<article class="scard" style="background:var(--${t.colour || COLS[i % COLS.length]})"><div class="stars">${'★'.repeat(Math.max(0, Math.min(5, Math.round(+t.rating || 0))))}</div><blockquote>“${esc(t.quote)}”</blockquote><p><b>${esc(t.name)}</b>${t.role || t.company ? ' · ' + esc([t.role, t.company].filter(Boolean).join(', ')) : ''}</p><div class="row">${visToggle('testimonials', t)}${editLink('testimonials', t, 'Edit')}</div></article>`).join('')}</div>` : '<div class="spanel"><p class="sempty">No testimonials yet. Add your first one; it appears on the site when Visible is ticked.</p></div>');
+}
+
+function pSiteW() {
+  const W = [...D.work].sort(byOrder), shown = W.filter(w => w.visible).length;
+  return hd('Site', 'work', `${shown} project${shown === 1 ? '' : 's'} visible on the website.`, `<a class="sbtn ghost" href="/#work" target="_blank" rel="noopener">View site ↗</a>` + newBtn('work', 'New project', { visible: true, colour: 'lav', order: W.length + 1 })) +
+    (W.length ? `<div class="sitecards">${W.map((w, i) => `<article class="scard" style="background:var(--${w.colour || COLS[i % COLS.length]})"><small>${esc(w.category || 'Project')}${w.client ? ' · ' + esc(w.client) : ''}</small><h3>${esc(w.title)}</h3><p>${esc(w.summary || '')}</p>${w.metric ? `<p><b style="font-size:28px">${esc(w.metric)}</b> ${esc(w.metricLabel || '')}</p>` : ''}<div class="row">${visToggle('work', w)}${editLink('work', w, 'Edit')}</div></article>`).join('')}</div>` : '<div class="spanel"><p class="sempty">No projects yet. Add case studies here; they show on the site when Visible is ticked.</p></div>');
+}
+
+function pSiteP() {
+  const P = D.prices, pk = P.filter(p => p.kind === 'Package').sort((a, b) => ['launch', 'grow', 'site', 'ad'].indexOf(a.id) - ['launch', 'grow', 'site', 'ad'].indexOf(b.id)), of = P.filter(p => p.kind !== 'Package').sort((a, b) => String(a.category).localeCompare(String(b.category)) || String(a.name).localeCompare(String(b.name)));
+  const num = (p, f) => `<input class="pin" type="number" min="0" step="1" inputmode="numeric" value="${p[f] ?? ''}" data-pa="price" data-id="${esc(p._id)}" data-f="${f}" aria-label="${esc(p.name)} ${f.toUpperCase()}">`;
+  return hd('Site', 'prices', 'Changes save as you type and show on the website within a minute. India sees INR; everywhere else sees USD.', `<a class="sbtn ghost" href="/#pricing" target="_blank" rel="noopener">View site ↗</a>`) +
+    `<div class="spanel"><h2>Packages</h2><table class="stbl"><thead><tr><th>Package</th><th class="n">₹ INR</th><th class="n">$ USD</th></tr></thead><tbody>${pk.map(p => `<tr><td>${editLink('prices', p, p.name)}</td><td class="n">${num(p, 'inr')}</td><td class="n">${num(p, 'usd')}</td></tr>`).join('')}</tbody></table></div>
+ <div class="spanel"><h2>À la carte</h2><table class="stbl stack"><thead><tr><th>Service</th><th>Category</th><th class="n">₹ INR</th><th class="n">$ USD</th><th>Billing</th><th>Show</th></tr></thead><tbody>${of.map(p => `<tr><td>${editLink('prices', p, p.name)}</td><td>${esc(p.category || '—')}</td><td class="n">${num(p, 'inr')}</td><td class="n">${num(p, 'usd')}</td><td>${esc(p.unit === '/mo' ? 'Monthly' : p.unit === 'one-time' ? 'One-time' : 'Once')}</td><td><input type="checkbox" data-pa="price-show" data-id="${esc(p._id)}"${p.hidden ? '' : ' checked'} aria-label="Show ${esc(p.name)} on site"></td></tr>`).join('')}</tbody></table>
+ <p class="note" style="margin-top:12px">To add a new service, add a row to the Prices database in Notion with a short unique Key. The site picks up services it already knows about.</p></div>`;
+}
+
+const SOON = {
+  decks: ['Decks & carousels', 'Make client decks, carousels and proposals in Canva from a brief, then save them to Drive.', 'Phase 3: connect Canva.'],
+  files: ['Studio files', 'Upload images, PDFs and briefs, and attach them to clients, posts and Claude chats. Stored in your Google Drive.', 'Phase 2: connect Google Drive.'],
+  skills: ['Skills', 'Saved instructions Claude follows for repeat work: carousel copy, audits, proposals, reports.', 'Phase 3: add your Claude API key.'],
+  conn: ['Connections', 'Send email from Gmail, schedule Meet calls in Calendar, keep files in Drive and export tables to Sheets, all from Studio.', 'Phase 2: one-time Google sign-in.'],
+  ai: ['Ask Claude', 'Chat with Claude about your leads, clients and numbers, and have it draft emails, plans and captions.', 'Phase 3: add your Claude API key.'],
+};
+function pSoon() {
+  const [t, d, n] = SOON[page];
+  return hd(esc(t.split(' ')[0]), esc(t.split(' ').slice(1).join(' ') || ''), '') + `<div class="spanel"><p style="font-size:18px;max-width:60ch">${esc(d)}</p><p class="note">${esc(n)} Coming next.</p></div>`;
+}
+
+// ---------- forms ----------
+const clientNames = () => [...new Set(D.clients.map(c => String(c.name || '')).filter(Boolean))];
+function defaults(k) {
+  const t = today(), yr = t.slice(0, 4);
+  return {
+    clients: { status: 'Active', cur: scur, start: t }, camps: { status: 'Planned', platform: 'Meta', cur: scur, start: t },
+    inv: { number: 'INV-' + yr + '-' + String(D.inv.filter(x => String(x.number || '').startsWith('INV-' + yr)).length + 1).padStart(3, '0'), issued: t, due: addD(t, 15), status: 'Draft', cur: scur },
+    posts: { brand: 'Aftermorphe', platform: 'Instagram', format: 'Carousel', status: 'Idea' }, tasks: { due: t, priority: 'Normal' },
+  }[k] || {};
+}
+function openForm(k, id, pre) {
+  const x = id ? D[k].find(y => y._id === id) : null; if (id && !x) return;
+  smod = { k, id: id || null, v: {}, del: false };
+  SPECS[k].fields.forEach(f => smod.v[f.key] = x ? (x[f.key] ?? '') : '');
+  if (!x) Object.assign(smod.v, defaults(k), pre || {});
+  renderForm(); $('#smodal').hidden = false;
+  setTimeout(() => { const f = $('#sform input:not([type=checkbox]),#sform select,#sform textarea'); f && f.focus(); }, 30);
+}
+const LONG = new Set(['notes', 'items', 'quote', 'summary', 'desc']);
+function field(f) {
+  const v = smod.v[f.key] ?? '', id = 'pf-' + f.key, req = f.kind === 'title' ? ' *' : '';
+  if (f.kind === 'checkbox') return `<label class="full chk" for="${id}"><input id="${id}" type="checkbox" data-pf="${f.key}"${v ? ' checked' : ''}> ${esc(f.label)}</label>`;
+  if (f.key === 'client' && smod.k !== 'work') { let o = ['', ...clientNames()]; if (v && !o.includes(v)) o.push(v); return `<label for="${id}">${esc(f.label)}<select id="${id}" data-pf="${f.key}">${o.map(op => `<option value="${esc(op)}"${op === v ? ' selected' : ''}>${esc(op || '— none —')}</option>`).join('')}</select></label>`; }
+  if (f.kind === 'select') { const o = ['', ...f.options]; return `<label for="${id}">${esc(f.label)}<select id="${id}" data-pf="${f.key}">${o.map(op => `<option value="${esc(op)}"${op === v ? ' selected' : ''}>${esc(op || '—')}</option>`).join('')}</select></label>`; }
+  if (f.kind === 'text' && LONG.has(f.key)) return `<label class="full" for="${id}">${esc(f.label)}<textarea id="${id}" data-pf="${f.key}">${esc(v)}</textarea></label>`;
+  const type = { number: 'number', date: 'date', email: 'email', url: 'url' }[f.kind] || 'text';
+  return `<label for="${id}">${esc(f.label)}${req}<input id="${id}" data-pf="${f.key}" type="${type}"${type === 'number' ? ' min="0" step="any" inputmode="decimal"' : ''}${f.kind === 'url' ? ' placeholder="https://…"' : ''} value="${esc(v)}"></label>`;
+}
+function renderForm() {
+  const s = SPECS[smod.k];
+  $('#sform').innerHTML = `<h3>${smod.id ? 'Edit' : 'New'} ${ONE[smod.k]}</h3>${s.fields.filter(f => !(smod.k === 'prices' && ['id', 'kind'].includes(f.key))).map(field).join('')}<p class="smsg" id="smsg"></p><div class="row"><button type="button" class="sbtn" data-pa="save">${smod.id ? 'Save changes' : 'Add ' + ONE[smod.k]}</button><button type="button" class="sbtn ghost" data-pa="mclose">Cancel</button>${smod.id && smod.k !== 'prices' ? `<button type="button" class="sbtn warn sp" data-pa="mdel">${smod.del ? 'Confirm delete' : 'Delete'}</button>` : ''}</div>`;
+}
+function readForm() {
+  const v = Object.assign({}, smod.v);
+  document.querySelectorAll('#sform [data-pf]').forEach(el => {
+    const f = SPECS[smod.k].fields.find(x => x.key === el.dataset.pf); if (!f) return;
+    if (f.kind === 'checkbox') v[f.key] = el.checked;
+    else if (f.kind === 'number') v[f.key] = el.value === '' ? '' : +el.value;
+    else v[f.key] = el.value;
+  });
+  return v;
+}
+const strip = x => { const o = {}; for (const k in x) if (k[0] !== '_') o[k] = x[k]; return o; };
+function upsert(k, rec) { const i = D[k].findIndex(x => x._id === rec._id); if (i >= 0) D[k][i] = rec; else D[k].unshift(rec); }
+
+async function save() {
+  if (busy) return; busy = true; const m = $('#smsg'); if (m) m.textContent = 'Saving to Notion…';
+  try {
+    const body = readForm(), k = smod.k;
+    const rec = smod.id ? await api('PUT', `/api/c/${k}/${encodeURIComponent(smod.id)}`, body) : await api('POST', `/api/c/${k}`, body);
+    upsert(k, rec); A().closeModal(); smod = null; render();
+  } catch (e) { if (m) m.textContent = e.message; }
+  busy = false;
+}
+async function del() {
+  if (!smod.del) { smod.del = true; return renderForm(); }
+  if (busy) return; busy = true;
+  try { await api('DELETE', `/api/c/${smod.k}/${encodeURIComponent(smod.id)}`); D[smod.k] = D[smod.k].filter(x => x._id !== smod.id); A().closeModal(); smod = null; render(); toast('Deleted. You can restore it from Notion’s trash.'); }
+  catch (e) { const m = $('#smsg'); if (m) m.textContent = e.message; }
+  busy = false;
+}
+// patch saves one change to a record, keeping its other fields.
+async function patch(k, id, change, quiet) {
+  const x = D[k].find(y => y._id === id); if (!x) return;
+  const prev = Object.assign({}, x); Object.assign(x, change); if (!quiet) render();
+  try { upsert(k, await api('PUT', `/api/c/${k}/${encodeURIComponent(id)}`, strip(x))); if (!quiet) render(); }
+  catch (e) { upsert(k, prev); render(); toast('Couldn’t save: ' + e.message); }
+}
+
+// ---------- events ----------
+const priceTimers = {};
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-pa]'); if (!b) return; const a = b.dataset.pa;
+  if (a === 'go') return go(b.dataset.p);
+  if (a === 'new') return openForm(b.dataset.k, null, b.dataset.pre ? JSON.parse(b.dataset.pre) : null);
+  if (a === 'edit') return openForm(b.dataset.k, b.dataset.id);
+  if (a === 'save') return save();
+  if (a === 'mdel') return del();
+  if (a === 'mclose') { smod = null; return A().closeModal(); }
+  if (a === 'new-lead') { go('leads'); return A().openLead(null); }
+  if (a === 'open-lead') { go('leads'); return A().openLead(b.dataset.id); }
+  if (a === 'won-client') { const l = leads().find(x => x.id === b.dataset.id); if (l) openForm('clients', null, { name: l.company || l.name, contact: l.company ? l.name : '', email: l.email || '', phone: l.phone || '', services: l.service || '', retainer: l.budget || '', cur: l.cur || scur, notes: 'From lead: ' + (l.name || '') }); return; }
+  if (a === 'paid') return patch('inv', b.dataset.id, { status: 'Paid', paidOn: today() });
+  if (a === 'view') { sview = b.dataset.v; return render(); }
+  if (a === 'wk') { sweek = +b.dataset.d === 0 ? 0 : sweek + +b.dataset.d; return render(); }
+  if (a === 'mon') { smon = +b.dataset.d === 0 ? 0 : smon + +b.dataset.d; return render(); }
+  if (a === 'cur') { scur = b.dataset.c; try { localStorage.setItem('am-cur', scur); } catch (_) { } return render(); }
+});
+document.addEventListener('change', e => {
+  const t = e.target; if (!t.dataset || !t.dataset.pa) return; const a = t.dataset.pa;
+  if (a === 'tick') return patch('tasks', t.dataset.id, { done: t.checked });
+  if (a === 'vis') return patch(t.dataset.k, t.dataset.id, { visible: t.checked });
+  if (a === 'price-show') return patch('prices', t.dataset.id, { hidden: !t.checked }, true);
+});
+document.addEventListener('input', e => {
+  const t = e.target; if (t.dataset.pa !== 'price') return;
+  const id = t.dataset.id, f = t.dataset.f, v = t.value === '' ? '' : Math.max(0, Math.round(+t.value));
+  clearTimeout(priceTimers[id + f]);
+  priceTimers[id + f] = setTimeout(() => patch('prices', id, { [f]: v }, true), 700); // save after a pause in typing
+});
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'qadd') return; e.preventDefault();
+  const i = $('#qaddIn'), title = i.value.trim(); if (!title) return; i.value = '';
+  try { upsert('tasks', await api('POST', '/api/c/tasks', { title, due: today(), priority: 'Normal' })); render(); $('#qaddIn').focus(); }
+  catch (err) { toast(err.message); i.value = title; }
+});
+window.addEventListener('hashchange', () => { const p = location.hash.slice(1); if (PAGES.includes(p) && p !== page) go(p); });
+
+window.AMP = { page: () => page, render, refresh: () => { if (page !== 'leads') safeRender(); } };
+renderNav();
+load();
+setInterval(() => { if (!document.hidden) load(true); }, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(true); });
+}
