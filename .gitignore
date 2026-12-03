@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+/server
+/aftermorphe-studio
+*.test
+*.out
+coverage.*
+.DS_Store
+.idea/
+.vscode/

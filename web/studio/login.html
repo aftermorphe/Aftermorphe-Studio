@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Sign in — Aftermorphe Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=Inter:wght@400;500;600&family=Jost:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/studio/app.css">
+</head>
+<body>
+<main class="login">
+<form class="lbox" id="f" novalidate>
+<span class="wm"><svg viewBox="0 0 10 10" aria-hidden="true"><polyline points="0.4,10 5,0.4 9.6,10" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>FTERMORPHE</span>
+<h1>Studio <span>sign in</span></h1>
+<label>Email<input id="e" type="email" autocomplete="username" required autofocus></label>
+<label>Password<input id="p" type="password" autocomplete="current-password" required></label>
+<p class="err" id="err" role="alert"></p>
+<button class="btn solid" type="submit" id="b">Sign in</button>
+</form>
+</main>
+<script>
+document.getElementById('f').addEventListener('submit',async e=>{
+ e.preventDefault();const b=document.getElementById('b'),err=document.getElementById('err');
+ b.disabled=true;b.textContent='Signing in…';err.textContent='';
+ try{const r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email:document.getElementById('e').value,password:document.getElementById('p').value})});
+  if(r.ok){location.href='/studio/';return}
+  err.textContent=(await r.json().catch(()=>({}))).error||'Couldn’t sign in.';
+ }catch(_){err.textContent='No connection. Try again.'}
+ b.disabled=false;b.textContent='Sign in';
+});
+</script>
+</body>
+</html>
