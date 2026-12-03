@@ -24,7 +24,7 @@ func TestSecrets(t *testing.T) {
 	}))
 	defer meta.Close()
 	var added string
-	var disabled []string
+	var disabled, destroyed []string
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer tok" {
 			t.Error("missing token")
@@ -40,10 +40,13 @@ func TestSecrets(t *testing.T) {
 			added = string(v)
 			w.Write([]byte(`{"name":"projects/1/secrets/ADMIN_PASSWORD/versions/3"}`))
 		case p == "/projects/aftermorphe/secrets/ADMIN_PASSWORD/versions":
-			if r.URL.Query().Get("filter") != "state:ENABLED" {
+			if f := r.URL.Query().Get("filter"); f != "state:ENABLED" && f != "state:ENABLED OR state:DISABLED" {
 				t.Error("filter missing")
 			}
 			w.Write([]byte(`{"versions":[{"name":"projects/1/secrets/ADMIN_PASSWORD/versions/3"},{"name":"projects/1/secrets/ADMIN_PASSWORD/versions/1"}]}`))
+		case strings.HasSuffix(p, ":destroy"):
+			destroyed = append(destroyed, p)
+			w.Write([]byte(`{}`))
 		case strings.HasSuffix(p, ":disable"):
 			disabled = append(disabled, p)
 			w.Write([]byte(`{}`))
@@ -63,5 +66,8 @@ func TestSecrets(t *testing.T) {
 	}
 	if err := s.DisableOthers(ctx, "ADMIN_PASSWORD", ver); err != nil || len(disabled) != 1 || !strings.HasSuffix(disabled[0], "/versions/1:disable") {
 		t.Fatalf("disable: %v %v", err, disabled)
+	}
+	if err := s.DestroyOthers(ctx, "ADMIN_PASSWORD", ver); err != nil || len(destroyed) != 1 || !strings.HasSuffix(destroyed[0], "/versions/1:destroy") {
+		t.Fatalf("destroy: %v %v", err, destroyed)
 	}
 }

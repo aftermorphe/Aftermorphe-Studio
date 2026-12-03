@@ -20,7 +20,7 @@ const toast = t => A() ? A().toast(t) : alert(t);
 const COLS = ['pink', 'lav', 'butter', 'sage', 'peach', 'sky'];
 const FCOL = { Carousel: 'peach', Reel: 'pink', Story: 'lav', Static: 'butter', UGC: 'sage', Blog: 'sky' };
 const ICOL = { Draft: 'sky', Sent: 'lav', Paid: 'sage', Overdue: 'pink' };
-const ONE = { clients: 'client', camps: 'campaign', inv: 'invoice', posts: 'post', tasks: 'task', testimonials: 'testimonial', work: 'project', prices: 'price' };
+const ONE = { clients: 'client', camps: 'campaign', inv: 'invoice', posts: 'post', tasks: 'task', testimonials: 'testimonial', work: 'project', prices: 'price', skills: 'skill', designs: 'design' };
 const invStatus = x => x.status === 'Paid' ? 'Paid' : (x.status === 'Sent' && x.due && x.due < today()) ? 'Overdue' : (x.status || 'Draft');
 
 const NAV = [
@@ -35,7 +35,7 @@ const NAV = [
 const PAGES = NAV.flatMap(g => g[1].map(x => x[1]));
 
 let SPECS = {};          // key -> spec from /api/specs
-let D = { clients: [], camps: [], inv: [], posts: [], tasks: [], testimonials: [], work: [], prices: [] };
+let D = { clients: [], camps: [], inv: [], posts: [], tasks: [], testimonials: [], work: [], prices: [], skills: [], designs: [] };
 let loaded = false, loadErr = '';
 let page = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home';
 let sview = 'week', sweek = 0, smon = 0, smod = null, busy = false;
@@ -83,7 +83,7 @@ function render() {
   renderNav();
   if (page === 'leads') { if (A()) A().render(); return; }
   if (!loaded) { $('#smain').innerHTML = `<p class="sempty">${loadErr ? esc(loadErr) : 'Loading from Notion…'}</p>`; return; }
-  const fn = { home: pHome, plan: pPlan, tasks: pTasks, clients: pClients, camps: pCamps, numbers: pNumbers, inv: pInv, 'site-t': pSiteT, 'site-w': pSiteW, 'site-p': pSiteP, decks: pSoon, files: pFiles, skills: pSoon, conn: pConn, ai: pSoon }[page] || pHome;
+  const fn = { home: pHome, plan: pPlan, tasks: pTasks, clients: pClients, camps: pCamps, numbers: pNumbers, inv: pInv, 'site-t': pSiteT, 'site-w': pSiteW, 'site-p': pSiteP, files: pFiles, conn: pConn }[page] || (window.AMC && window.AMC.pages[page]) || pHome;
   $('#smain').innerHTML = (loadErr ? `<p class="adminnote">${esc(loadErr)}</p>` : '') + fn();
 }
 
@@ -210,18 +210,6 @@ function pSiteP() {
  <p class="note" style="margin-top:12px">To add a new service, add a row to the Prices database in Notion with a short unique Key. The site picks up services it already knows about.</p></div>`;
 }
 
-const SOON = {
-  decks: ['Decks & carousels', 'Make client decks, carousels and proposals in Canva from a brief, then save them to Drive.', 'Phase 3: connect Canva.'],
-  files: ['Studio files', 'Upload images, PDFs and briefs, and attach them to clients, posts and Claude chats. Stored in your Google Drive.', 'Phase 2: connect Google Drive.'],
-  skills: ['Skills', 'Saved instructions Claude follows for repeat work: carousel copy, audits, proposals, reports.', 'Phase 3: add your Claude API key.'],
-  conn: ['Connections', 'Send email from Gmail, schedule Meet calls in Calendar, keep files in Drive and export tables to Sheets, all from Studio.', 'Phase 2: one-time Google sign-in.'],
-  ai: ['Ask Claude', 'Chat with Claude about your leads, clients and numbers, and have it draft emails, plans and captions.', 'Phase 3: add your Claude API key.'],
-};
-function pSoon() {
-  const [t, d, n] = SOON[page];
-  return hd(esc(t.split(' ')[0]), esc(t.split(' ').slice(1).join(' ') || ''), '') + `<div class="spanel"><p style="font-size:18px;max-width:60ch">${esc(d)}</p><p class="note">${esc(n)} Coming next.</p></div>`;
-}
-
 // ---------- Google (Gmail, Calendar & Meet, Drive, Sheets) ----------
 const G = { configured: false, connected: false, email: '', since: '', files: null, events: null, disc: false, delId: '', uploading: false };
 async function loadGoogle() {
@@ -241,7 +229,7 @@ function pConn() {
   return hd('Your', 'connections', 'Apps Studio works with.') +
     `<div class="spanel"><h2>Google</h2>${google}</div>
  <div class="spanel"><h2>Export to Google Sheets</h2>${G.connected ? `<div class="quick">${ex.map(([k, l], i) => `<button type="button" style="background:var(--${COLS[i % COLS.length]})" data-pa="export" data-k="${k}">${l} → Sheets</button>`).join('')}</div><p class="note" style="margin-top:10px">Each export makes a new sheet in the Aftermorphe Studio folder on Drive.</p>` : '<p class="note">Connect Google first.</p>'}</div>
- <div class="sgrid2"><div class="spanel"><h2>Claude</h2><p class="note">Ask Claude about your pipeline and draft emails, captions and plans. Coming in phase 3: needs a Claude API key.</p></div><div class="spanel"><h2>Canva</h2><p class="note">Make decks and carousels from a brief. Coming in phase 3.</p></div></div>`;
+ ${window.AMC ? window.AMC.connCards() : ''}`;
 }
 
 const fsize = b => { b = +b || 0; return b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b > 1024 ? Math.round(b / 1024) + ' KB' : b ? b + ' B' : ''; };
@@ -252,7 +240,7 @@ function pFiles() {
   const up = `<label class="sbtn${G.uploading ? ' busy' : ''}">${G.uploading ? 'Uploading…' : '+ Upload files'}<input type="file" multiple hidden data-pa="upload"${G.uploading ? ' disabled' : ''}></label>`;
   return hd('Studio', 'files', `${G.files.length} file${G.files.length === 1 ? '' : 's'} in the “Aftermorphe Studio” folder on Drive. Up to 25 MB each.`, `<button type="button" class="sbtn ghost" data-pa="files-refresh">Refresh</button>` + up) +
     `<div class="drop" id="drop">Drop files here to upload</div>` +
-    (G.files.length ? `<div class="spanel"><table class="stbl stack"><thead><tr><th>Name</th><th>Modified</th><th class="n">Size</th><th></th></tr></thead><tbody>${G.files.map(f => `<tr><td>${f.iconLink ? `<img src="${esc(f.iconLink)}" alt="" width="16" height="16" style="vertical-align:-3px;margin-right:6px">` : ''}<a href="${esc(f.webViewLink)}" target="_blank" rel="noopener">${esc(f.name)}</a></td><td>${esc(new Date(f.modifiedTime).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}</td><td class="n">${fsize(f.size)}</td><td class="n"><button type="button" class="sm" data-pa="file-del" data-id="${esc(f.id)}">${G.delId === f.id ? 'Confirm' : 'Delete'}</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="spanel"><p class="sempty">No files yet. Upload briefs, logos, photos and reports here.</p></div>');
+    (G.files.length ? `<div class="spanel"><table class="stbl stack"><thead><tr><th>Name</th><th>Modified</th><th class="n">Size</th><th></th></tr></thead><tbody>${G.files.map(f => `<tr><td>${f.iconLink ? `<img src="${esc(f.iconLink)}" alt="" width="16" height="16" style="vertical-align:-3px;margin-right:6px">` : ''}<a href="${esc(f.webViewLink)}" target="_blank" rel="noopener">${esc(f.name)}</a></td><td>${esc(new Date(f.modifiedTime).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}</td><td class="n">${fsize(f.size)}</td><td class="n"><button type="button" class="sm" data-ca="file-ai" data-id="${esc(f.id)}" data-n="${esc(f.name)}" data-m="${esc(f.mimeType)}">Ask Claude</button> <button type="button" class="sm" data-pa="file-del" data-id="${esc(f.id)}">${G.delId === f.id ? 'Confirm' : 'Delete'}</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="spanel"><p class="sempty">No files yet. Upload briefs, logos, photos and reports here.</p></div>');
 }
 async function uploadFiles(list) {
   if (!list || !list.length || G.uploading) return;
@@ -364,7 +352,7 @@ function openForm(k, id, pre) {
   renderForm(); $('#smodal').hidden = false;
   setTimeout(() => { const f = $('#sform input:not([type=checkbox]),#sform select,#sform textarea'); f && f.focus(); }, 30);
 }
-const LONG = new Set(['notes', 'items', 'quote', 'summary', 'desc']);
+const LONG = new Set(['notes', 'items', 'quote', 'summary', 'desc', 'instructions']);
 function field(f) {
   const v = smod.v[f.key] ?? '', id = 'pf-' + f.key, req = f.kind === 'title' ? ' *' : '';
   if (f.kind === 'checkbox') return `<label class="full chk" for="${id}"><input id="${id}" type="checkbox" data-pf="${f.key}"${v ? ' checked' : ''}> ${esc(f.label)}</label>`;
@@ -481,7 +469,11 @@ document.addEventListener('submit', async e => {
 document.addEventListener('dragleave', e => { const dz = $('#drop'); if (dz && e.target === dz) dz.classList.remove('on'); });
 window.addEventListener('hashchange', () => { const p = location.hash.slice(1); if (PAGES.includes(p) && p !== page) go(p); });
 
-window.AMP = { page: () => page, render, refresh: () => { if (page !== 'leads') safeRender(); }, google: () => G.connected };
+window.AMP = {
+  page: () => page, render, refresh: () => { if (page !== 'leads') safeRender(); }, google: () => G.connected,
+  // helpers for create.js (Ask Claude, Skills, Decks)
+  esc, hd, api, toast, go, safeRender, load, openEmail, openMeet, upsert, newBtn, clientNames, pill, fdt, fsize, COLS, D: () => D, G,
+};
 { // result of the Google sign-in redirect
   const q = new URLSearchParams(location.search).get('google');
   if (q) { setTimeout(() => toast(q === 'ok' ? 'Google connected.' : q), 400); try { history.replaceState(null, '', '/studio/#conn'); } catch (_) { } page = 'conn'; }

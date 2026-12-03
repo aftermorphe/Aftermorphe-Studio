@@ -86,6 +86,8 @@ Leads live in their own Notion databases (Leads, Activities). Everything else is
 | Tasks | Tasks |
 | Website → Testimonials / Work | Testimonials, Work (tick **Visible** to show on the site) |
 | Website → Prices | Prices (seeded with the site's current packages and à la carte services) |
+| Skills | Skills (your own and imported SKILL.md files; six built-in skills ship with Studio) |
+| Decks & carousels → Your designs | Designs (decks saved to Drive or created in Canva) |
 
 The public site reads visible testimonials, projects and prices from `/api/public/site` (cached 30 seconds), so edits in Studio or Notion appear without a deploy.
 
@@ -98,6 +100,26 @@ What it does: send email from Gmail (lead drawer, client and invoice forms, with
 Scopes: `gmail.send`, `calendar.events`, `drive.file` (only files Studio created), plus `openid email`.
 
 Setup (Google Cloud project): enable the Gmail, Calendar, Drive and Sheets APIs; configure the OAuth consent screen (External, In production); create an OAuth client of type Web application with redirect URI `<PUBLIC_URL>/api/google/callback`. Then set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (secret) and `GOOGLE_TOKEN_SECRET=GOOGLE_TOKEN`, create that secret with any placeholder value, and give the service account Secret Version Manager on it.
+
+## Claude: Ask Claude, skills, deck outlines
+
+With `ANTHROPIC_API_KEY` set, Studio calls the Claude API from the server (the key never reaches the browser):
+
+- **Ask Claude** is a chat that reads Studio data through tools (`get_records` for leads, clients, campaigns, invoices, tasks, content, designs, prices and Drive files), can add tasks and content ideas, and opens drafts the admin reviews: an email (sent from Gmail only when the admin clicks Send), a meeting, or a deck outline for the deck builder. Files can be attached from the computer or Drive: PDFs, images and text/CSV (up to 10 MB each, 20 MB in total). Google Docs and Sheets are read as text and CSV.
+- **Skills** are instructions Claude follows. Pick one in Ask Claude; the deck builder uses the matching built-in skill. Import `SKILL.md` files (front matter `name` and `description`, then instructions); scripts in a skill don't run.
+- **Lead helpers**: "Qualify with Claude" and "Paste a DM" in the lead drawer.
+
+Usage is billed to the Anthropic account that owns the key; set a monthly spend limit in the Anthropic Console. `ANTHROPIC_MODEL` picks the model.
+
+## Decks & carousels: PowerPoint, Drive and Canva
+
+The deck builder takes a brief (client, deck type, slide count, style, attached files), has Claude draft an outline, and lets the admin edit it. Studio then builds a branded `.pptx` itself (16:9 decks with a cover, or 1080×1350 Instagram carousels; three styles) that can be:
+
+- downloaded (opens in PowerPoint, Keynote, Google Slides),
+- saved to the Drive folder, or
+- imported into **Canva** as an editable design, then exported from "Your designs" as PDF, PowerPoint or PNG (download links, or saved straight to Drive).
+
+Canva setup: create an integration at canva.com/developers (Your integrations → Create an integration). Tick the scopes `design:content:read`, `design:content:write`, `design:meta:read` and `profile:read`, and add the redirect URL `<PUBLIC_URL>/api/canva/callback`. Then set `CANVA_CLIENT_ID`, `CANVA_CLIENT_SECRET` (secret) and `CANVA_TOKEN_SECRET=CANVA_TOKEN`, create that secret with the value `none`, and give the service account Secret Version Manager on it. Canva rotates its refresh token on every refresh, so Studio stores each new one and destroys older versions. Design imports and exports don't use Canva API credits.
 
 ## Admin password: change, forgot, reset
 
@@ -126,8 +148,11 @@ New passwords are stored as PBKDF2 hashes, never in plain text; older versions a
 | `PUBLIC_URL` | for resets | Site address used in reset emails |
 | `SMTP_USER`, `SMTP_PASSWORD` | for resets | Mail account for reset emails (Gmail + app password). `SMTP_HOST`/`SMTP_PORT` default to smtp.gmail.com:587 |
 | `SESSION_SECRET` | yes | 32+ random characters for signing the session cookie |
-| `ANTHROPIC_API_KEY` | no | Turns on the Claude features in Studio |
+| `ANTHROPIC_API_KEY` | no | Turns on Ask Claude, deck outlines and the lead helpers |
 | `ANTHROPIC_MODEL` | no | Defaults to `claude-sonnet-5-5` |
+| `ANTHROPIC_BASE_URL` | no | A proxy or test server instead of api.anthropic.com |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_TOKEN_SECRET` | no | Google connection (see above) |
+| `CANVA_CLIENT_ID`, `CANVA_CLIENT_SECRET`, `CANVA_TOKEN_SECRET` | no | Canva connection (see above) |
 | `SYNC_INTERVAL_SECONDS` | no | How often to pull Notion edits (default 30, min 5) |
 | `TRUST_PROXY` | no | `true` behind Fly or another proxy (correct client IPs for rate limits) |
 | `ALLOWED_ORIGIN` | no | Extra origin allowed to post the public form |
@@ -148,7 +173,13 @@ All `/api/*` routes except the ones marked public need the Studio session cookie
 | `PATCH /api/leads/{id}/stage` | `{stage, lostReason}`, logs the change on the timeline |
 | `GET`/`POST /api/leads/{id}/activities` | timeline |
 | `POST /api/leads/import` | up to 200 rows, skips duplicates |
-| `POST /api/ai/qualify` · `POST /api/ai/extract` | Claude features |
+| `POST /api/ai/qualify` · `POST /api/ai/extract` | lead helpers |
+| `POST /api/ai/chat` | Ask Claude: `{messages:[{role,text}], skill, files:[{name,type,data}\|{drive}]}` → `{text, actions, changed, skipped}` |
+| `GET /api/skills` · `POST /api/skills/import` | built-in and saved skills · import SKILL.md files |
+| `POST /api/decks/outline` | Claude drafts an outline `{type, client, brief, count, files}` |
+| `POST /api/decks/pptx` · `/drive` · `/canva` | build the deck: download, save to Drive, import into Canva |
+| `GET /api/canva/status` · `/start` · `/callback` · `POST /api/canva/disconnect` | Canva connection |
+| `GET /api/canva/import/{job}` · `GET /api/canva/open/{designId}` · `POST /api/canva/export` | import status, open with a fresh link, export |
 | `GET /healthz` | health and Notion sync status |
 
 ## Project layout
@@ -161,7 +192,12 @@ internal/notion    tiny Notion REST client (rate limit, retries, pagination)
 internal/leads     lead model, validation, scoring, Notion mapping, in-memory store
 internal/httpapi   routes, middleware, static files, handlers
 internal/auth      PBKDF2 passwords, signed session cookies
-internal/ai        Anthropic Messages API client
+internal/ai        Anthropic Messages API client (tools, file attachments)
+internal/skills    built-in skills and SKILL.md parsing
+internal/pptx      branded PowerPoint builder (standard library only)
+internal/canva     Canva Connect client (OAuth with PKCE, imports, exports)
+internal/google    Gmail, Calendar, Drive, Sheets
+internal/coll      simple Notion-backed collections
 web/site           public website
 web/studio         Studio app (vanilla JS, no build step)
 ```
@@ -174,4 +210,4 @@ web/studio         Studio app (vanilla JS, no build step)
 
 ## Roadmap
 
-Next phases, in the order agreed for the Studio prototype: Clients + Invoices databases, content planner, testimonials/work/prices managed from Notion, Gmail/Calendar via Google OAuth, Canva deck builder, and an optional OpenAI model alongside Claude.
+Done: leads CRM, clients, campaigns, invoices, content planner, tasks, website content and prices from Notion, Google (Gmail, Calendar with Meet, Drive, Sheets), Ask Claude with skills, and the deck builder with Canva. Next: a custom domain, and an optional OpenAI model alongside Claude.

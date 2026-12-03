@@ -245,14 +245,26 @@ type APIError struct {
 func (e *APIError) Error() string { return fmt.Sprintf("Google said: %s", e.Message) }
 
 func (c *Client) call(ctx context.Context, method, u string, body io.Reader, ctype string, out any) error {
-	c.init()
-	tok, _, err := c.accessToken(ctx)
+	b, err := c.callRaw(ctx, method, u, body, ctype, 8<<20)
 	if err != nil {
 		return err
 	}
+	if out != nil && len(b) > 0 {
+		return json.Unmarshal(b, out)
+	}
+	return nil
+}
+
+// callRaw makes an authorised request and returns up to max bytes of the body.
+func (c *Client) callRaw(ctx context.Context, method, u string, body io.Reader, ctype string, max int64) ([]byte, error) {
+	c.init()
+	tok, _, err := c.accessToken(ctx)
+	if err != nil {
+		return nil, err
+	}
 	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	req.Header.Set("Authorization", "Bearer "+tok)
 	if ctype != "" {
@@ -260,10 +272,10 @@ func (c *Client) call(ctx context.Context, method, u string, body io.Reader, cty
 	}
 	res, err := c.HTTP.Do(req)
 	if err != nil {
-		return fmt.Errorf("google: %w", err)
+		return nil, fmt.Errorf("google: %w", err)
 	}
 	defer res.Body.Close()
-	b, _ := io.ReadAll(io.LimitReader(res.Body, 8<<20))
+	b, _ := io.ReadAll(io.LimitReader(res.Body, max+1))
 	if res.StatusCode/100 != 2 {
 		var e struct {
 			Error struct{ Message string } `json:"error"`
@@ -276,13 +288,16 @@ func (c *Client) call(ctx context.Context, method, u string, body io.Reader, cty
 		if res.StatusCode == 403 && strings.Contains(msg, "has not been used") {
 			msg = "this Google API isn't enabled in the Cloud project yet"
 		}
-		return &APIError{Status: res.StatusCode, Message: msg}
+		return nil, &APIError{Status: res.StatusCode, Message: msg}
 	}
-	if out != nil && len(b) > 0 {
-		return json.Unmarshal(b, out)
+	if int64(len(b)) > max {
+		return nil, ErrTooBig
 	}
-	return nil
+	return b, nil
 }
+
+// ErrTooBig means a download was over the size limit.
+var ErrTooBig = errors.New("that file is too big")
 
 func (c *Client) callJSON(ctx context.Context, method, u string, in, out any) error {
 	var body io.Reader
@@ -584,4 +599,26 @@ func (c *Client) ExportSheet(ctx context.Context, title string, rows [][]any) (F
 	}
 	err = c.callJSON(ctx, http.MethodPut, c.SheetsURL+"/spreadsheets/"+url.PathEscape(f.ID)+"/values/A1?valueInputOption=USER_ENTERED", map[string]any{"values": rows}, nil)
 	return f, err
+}
+
+// Download returns a Studio Drive file's contents, up to max bytes. Google
+// Docs and Sheets are exported as plain text and CSV.
+func (c *Client) Download(ctx context.Context, id string, max int64) (File, []byte, error) {
+	var f File
+	if err := c.callJSON(ctx, http.MethodGet, c.DriveURL+"/files/"+url.PathEscape(id)+"?fields="+fileFields, nil, &f); err != nil {
+		return f, nil, err
+	}
+	u := c.DriveURL + "/files/" + url.PathEscape(id) + "?alt=media"
+	switch f.MimeType {
+	case "application/vnd.google-apps.document", "application/vnd.google-apps.presentation":
+		u, f.MimeType, f.Name = c.DriveURL+"/files/"+url.PathEscape(id)+"/export?mimeType=text/plain", "text/plain", f.Name+".txt"
+	case "application/vnd.google-apps.spreadsheet":
+		u, f.MimeType, f.Name = c.DriveURL+"/files/"+url.PathEscape(id)+"/export?mimeType=text/csv", "text/csv", f.Name+".csv"
+	default:
+		if strings.HasPrefix(f.MimeType, "application/vnd.google-apps.") {
+			return f, nil, errors.New(f.Name + " is a Google file type Claude can't read")
+		}
+	}
+	b, err := c.callRaw(ctx, http.MethodGet, u, nil, "", max)
+	return f, b, err
 }

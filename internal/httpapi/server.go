@@ -20,6 +20,7 @@ import (
 
 	"github.com/aftermorphe/aftermorphe-studio/internal/ai"
 	"github.com/aftermorphe/aftermorphe-studio/internal/auth"
+	"github.com/aftermorphe/aftermorphe-studio/internal/canva"
 	"github.com/aftermorphe/aftermorphe-studio/internal/coll"
 	"github.com/aftermorphe/aftermorphe-studio/internal/google"
 	"github.com/aftermorphe/aftermorphe-studio/internal/leads"
@@ -31,6 +32,7 @@ type Deps struct {
 	Store         *leads.Store
 	Coll          *coll.Store // clients, campaigns, invoices, content, tasks, website
 	Google        *google.Client
+	Canva         *canva.Client
 	Sessions      auth.Sessions
 	AdminEmail    string
 	Passwords     auth.PasswordStore
@@ -64,6 +66,12 @@ type server struct {
 func New(d Deps) (http.Handler, error) {
 	if d.Log == nil {
 		d.Log = slog.Default()
+	}
+	if d.Canva == nil {
+		d.Canva = &canva.Client{}
+	}
+	if d.Google == nil {
+		d.Google = &google.Client{}
 	}
 	if d.SyncEvery <= 0 {
 		d.SyncEvery = 30 * time.Second
@@ -126,6 +134,20 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("POST /api/leads/{id}/activities", s.addActivity)
 	api.HandleFunc("POST /api/ai/qualify", s.aiQualify)
 	api.HandleFunc("POST /api/ai/extract", s.aiExtract)
+	api.HandleFunc("POST /api/ai/chat", s.aiChat)
+	api.HandleFunc("GET /api/skills", s.skillsList)
+	api.HandleFunc("POST /api/skills/import", s.skillsImport)
+	api.HandleFunc("POST /api/decks/outline", s.deckOutline)
+	api.HandleFunc("POST /api/decks/pptx", s.deckPPTX)
+	api.HandleFunc("POST /api/decks/drive", s.deckDrive)
+	api.HandleFunc("POST /api/decks/canva", s.deckCanva)
+	api.HandleFunc("GET /api/canva/status", s.canvaStatus)
+	api.HandleFunc("GET /api/canva/start", s.canvaStart)
+	api.HandleFunc("GET /api/canva/callback", s.canvaCallback)
+	api.HandleFunc("POST /api/canva/disconnect", s.canvaDisconnect)
+	api.HandleFunc("GET /api/canva/import/{id}", s.canvaImportJob)
+	api.HandleFunc("GET /api/canva/open/{id}", s.canvaOpen)
+	api.HandleFunc("POST /api/canva/export", s.canvaExport)
 	mux.Handle("/api/", s.requireAuth(api))
 
 	mux.HandleFunc("GET /studio/login", func(w http.ResponseWriter, r *http.Request) {

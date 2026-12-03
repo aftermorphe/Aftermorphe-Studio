@@ -180,3 +180,26 @@ func (s *Secrets) DisableOthers(ctx context.Context, name, keep string) error {
 	}
 	return errors.Join(errs...)
 }
+
+// DestroyOthers permanently destroys every version except keep. It's for
+// tokens that rotate often (Canva), where old versions only cost money.
+func (s *Secrets) DestroyOthers(ctx context.Context, name, keep string) error {
+	var r struct {
+		Versions []struct{ Name string } `json:"versions"`
+	}
+	q := "?filter=" + url.QueryEscape("state:ENABLED OR state:DISABLED") + "&pageSize=100"
+	if err := s.call(ctx, http.MethodGet, "/secrets/"+url.PathEscape(name)+"/versions"+q, nil, &r); err != nil {
+		return err
+	}
+	var errs []error
+	for _, v := range r.Versions {
+		if v.Name == keep {
+			continue
+		}
+		id := v.Name[strings.LastIndex(v.Name, "/")+1:]
+		if err := s.call(ctx, http.MethodPost, "/secrets/"+url.PathEscape(name)+"/versions/"+url.PathEscape(id)+":destroy", map[string]any{}, nil); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}

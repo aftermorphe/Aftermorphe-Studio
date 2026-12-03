@@ -13,6 +13,7 @@ import (
 
 	"github.com/aftermorphe/aftermorphe-studio/internal/ai"
 	"github.com/aftermorphe/aftermorphe-studio/internal/auth"
+	"github.com/aftermorphe/aftermorphe-studio/internal/canva"
 	"github.com/aftermorphe/aftermorphe-studio/internal/coll"
 	"github.com/aftermorphe/aftermorphe-studio/internal/config"
 	"github.com/aftermorphe/aftermorphe-studio/internal/gcp"
@@ -86,16 +87,27 @@ func main() {
 		}
 	}
 
+	cc := &canva.Client{ClientID: cfg.CanvaClientID, ClientSecret: cfg.CanvaClientSecret, RedirectURL: cfg.PublicURL + "/api/canva/callback"}
+	if cfg.CanvaTokenSecret != "" {
+		cc.Store = canva.SecretStore{API: &gcp.Secrets{Project: cfg.GCPProject}, Name: cfg.CanvaTokenSecret}
+	} else {
+		cc.Store = &canva.MemStore{}
+		if cc.Configured() {
+			log.Warn("CANVA_TOKEN_SECRET not set: the Canva connection is lost on restart")
+		}
+	}
+
 	handler, err := httpapi.New(httpapi.Deps{
 		Store:         store,
 		Coll:          collections,
 		Google:        gc,
+		Canva:         cc,
 		Sessions:      auth.Sessions{Secret: cfg.SessionSecret, Secure: cfg.SecureCookies},
 		AdminEmail:    cfg.AdminEmail,
 		Passwords:     passwords,
 		Mailer:        mailer,
 		PublicURL:     cfg.PublicURL,
-		AI:            &ai.Client{Key: cfg.AnthropicKey, Model: cfg.AnthropicModel},
+		AI:            &ai.Client{Key: cfg.AnthropicKey, Model: cfg.AnthropicModel, Base: cfg.AnthropicBase},
 		Site:          web.Site(),
 		Studio:        web.Studio(),
 		AllowedOrigin: cfg.AllowedOrigin,
@@ -112,7 +124,7 @@ func main() {
 		Addr:              cfg.Addr,
 		Handler:           handler,
 		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       30 * time.Second,
+		ReadTimeout:       2 * time.Minute, // file attachments for Claude can be ~25 MB
 		WriteTimeout:      4 * time.Minute, // CSV imports wait on Notion's rate limit
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    1 << 16,

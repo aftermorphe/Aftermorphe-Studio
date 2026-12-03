@@ -57,7 +57,7 @@ func (s *server) meta(w http.ResponseWriter, r *http.Request) {
 		"services": leads.Services, "interests": leads.Interests, "industries": leads.Industries,
 		"sizes": leads.TeamSizes, "timelines": leads.Timelines, "decisions": leads.Decisions,
 		"temps": leads.Temps, "lostReasons": leads.LostReasons, "actTypes": leads.ActTypes[:6],
-		"ai": s.AI.Enabled(),
+		"ai": s.AI.Enabled(), "aiModel": s.aiModel(), "canva": s.Canva.Configured(),
 	})
 }
 
@@ -324,4 +324,11 @@ func firstNonEmpty(v ...string) string {
 		}
 	}
 	return ""
+}
+
+func (s *server) aiModel() string {
+	if s.AI == nil {
+		return ""
+	}
+	return s.AI.Model
 }

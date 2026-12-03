@@ -43,6 +43,10 @@ type Config struct {
 	// the Secret Manager secret that stores the refresh token.
 	GoogleClientID, GoogleClientSecret, GoogleTokenSecret string
 
+	// Canva connection (decks and carousels): a Canva Connect integration and
+	// the Secret Manager secret that keeps its (rotating) refresh token.
+	CanvaClientID, CanvaClientSecret, CanvaTokenSecret string
+
 	// PublicURL is the site's address, used in emailed links, e.g. https://aftermorphe.in
 	PublicURL     string
 	SessionSecret []byte
@@ -51,6 +55,7 @@ type Config struct {
 	// Optional: enables "Qualify with Claude" and "Paste a DM" in Studio.
 	AnthropicKey   string
 	AnthropicModel string
+	AnthropicBase  string // optional: a proxy or test server instead of api.anthropic.com
 
 	// TrustProxy uses the proxy's client-IP header (Fly-Client-IP or the first
 	// X-Forwarded-For entry) for rate limiting. Turn on only behind a proxy.
@@ -87,7 +92,11 @@ func Load() (Config, error) {
 		GoogleTokenSecret:   strings.TrimSpace(os.Getenv("GOOGLE_TOKEN_SECRET")),
 		SessionSecret:       []byte(os.Getenv("SESSION_SECRET")),
 		SecureCookies:       env("SECURE_COOKIES", "true") != "false",
-		AnthropicKey:        os.Getenv("ANTHROPIC_API_KEY"),
+		CanvaClientID:       strings.TrimSpace(os.Getenv("CANVA_CLIENT_ID")),
+		CanvaClientSecret:   strings.TrimSpace(os.Getenv("CANVA_CLIENT_SECRET")),
+		CanvaTokenSecret:    strings.TrimSpace(os.Getenv("CANVA_TOKEN_SECRET")),
+		AnthropicKey:        strings.TrimSpace(os.Getenv("ANTHROPIC_API_KEY")),
+		AnthropicBase:       strings.TrimRight(strings.TrimSpace(os.Getenv("ANTHROPIC_BASE_URL")), "/"),
 		AnthropicModel:      env("ANTHROPIC_MODEL", "claude-sonnet-5-5"),
 		AllowedOrigin:       strings.TrimRight(os.Getenv("ALLOWED_ORIGIN"), "/"),
 		TrustProxy:          env("TRUST_PROXY", "false") == "true",
