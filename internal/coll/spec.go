@@ -1,0 +1,171 @@
+// Package coll stores Studio's simple record types (clients, campaigns,
+// invoices, content, tasks, website content and prices) in Notion databases,
+// one database per collection, with an in-memory copy for fast reads.
+package coll
+
+// Kind is a field's Notion property type.
+type Kind string
+
+const (
+	Title    Kind = "title"
+	Text     Kind = "text"
+	Number   Kind = "number"
+	Select   Kind = "select"
+	Date     Kind = "date"
+	Email    Kind = "email"
+	URL      Kind = "url"
+	Checkbox Kind = "checkbox"
+)
+
+// Field maps a JSON key to a Notion property.
+type Field struct {
+	Key     string   `json:"key"`
+	Prop    string   `json:"label"` // Notion property name, also the form label
+	Kind    Kind     `json:"kind"`
+	Options []string `json:"options,omitempty"`
+	Max     int      `json:"-"` // max characters for text (0 = 10,000)
+}
+
+// Spec describes one collection.
+type Spec struct {
+	Key    string  `json:"key"`   // URL name, e.g. "clients"
+	Title  string  `json:"title"` // Notion database title
+	Fields []Field `json:"fields"`
+	Public bool    `json:"-"` // readable on the public website
+	Seed   []Rec   `json:"-"` // rows added when the database is first created
+}
+
+func (s Spec) field(key string) (Field, bool) {
+	for _, f := range s.Fields {
+		if f.Key == key {
+			return f, true
+		}
+	}
+	return Field{}, false
+}
+
+func (s Spec) titleKey() string {
+	for _, f := range s.Fields {
+		if f.Kind == Title {
+			return f.Key
+		}
+	}
+	return ""
+}
+
+var (
+	currencies = []string{"INR", "USD"}
+	colours    = []string{"pink", "lav", "butter", "peach", "sky", "sage"}
+	workCats   = []string{"AI Ads", "SEO", "Website", "Content", "UGC ads", "Branding", "Automation"}
+	offerCats  = []string{"Content", "Ads", "SEO", "Web & brand"}
+)
+
+// Specs is every collection Studio knows.
+var Specs = []Spec{
+	{Key: "clients", Title: "Clients", Fields: []Field{
+		{Key: "name", Prop: "Name", Kind: Title}, {Key: "contact", Prop: "Contact person", Kind: Text},
+		{Key: "email", Prop: "Email", Kind: Email}, {Key: "phone", Prop: "Phone", Kind: Text},
+		{Key: "services", Prop: "Services", Kind: Text}, {Key: "retainer", Prop: "Monthly retainer", Kind: Number},
+		{Key: "cur", Prop: "Currency", Kind: Select, Options: currencies},
+		{Key: "status", Prop: "Status", Kind: Select, Options: []string{"Active", "Paused", "Ended"}},
+		{Key: "start", Prop: "Started", Kind: Date}, {Key: "notes", Prop: "Notes", Kind: Text},
+	}},
+	{Key: "camps", Title: "Campaigns", Fields: []Field{
+		{Key: "name", Prop: "Name", Kind: Title}, {Key: "client", Prop: "Client", Kind: Text},
+		{Key: "platform", Prop: "Platform", Kind: Select, Options: []string{"Meta", "Google", "YouTube", "LinkedIn", "TikTok", "Other"}},
+		{Key: "status", Prop: "Status", Kind: Select, Options: []string{"Planned", "Live", "Paused", "Ended"}},
+		{Key: "spend", Prop: "Ad spend", Kind: Number}, {Key: "revenue", Prop: "Revenue", Kind: Number},
+		{Key: "cur", Prop: "Currency", Kind: Select, Options: currencies},
+		{Key: "start", Prop: "Start", Kind: Date}, {Key: "end", Prop: "End", Kind: Date}, {Key: "notes", Prop: "Notes", Kind: Text},
+	}},
+	{Key: "inv", Title: "Invoices", Fields: []Field{
+		{Key: "number", Prop: "Invoice no.", Kind: Title}, {Key: "client", Prop: "Client", Kind: Text},
+		{Key: "amount", Prop: "Amount", Kind: Number}, {Key: "cur", Prop: "Currency", Kind: Select, Options: currencies},
+		{Key: "issued", Prop: "Issued", Kind: Date}, {Key: "due", Prop: "Due", Kind: Date},
+		{Key: "status", Prop: "Status", Kind: Select, Options: []string{"Draft", "Sent", "Paid"}},
+		{Key: "paidOn", Prop: "Paid on", Kind: Date}, {Key: "items", Prop: "Line items", Kind: Text},
+	}},
+	{Key: "posts", Title: "Content", Fields: []Field{
+		{Key: "title", Prop: "Title", Kind: Title}, {Key: "brand", Prop: "Brand", Kind: Text},
+		{Key: "platform", Prop: "Platform", Kind: Select, Options: []string{"Instagram", "LinkedIn", "YouTube", "Facebook", "Blog", "Ads"}},
+		{Key: "format", Prop: "Format", Kind: Select, Options: []string{"Carousel", "Reel", "Story", "Static", "UGC", "Blog"}},
+		{Key: "date", Prop: "Publish date", Kind: Date},
+		{Key: "status", Prop: "Status", Kind: Select, Options: []string{"Idea", "Drafting", "Ready", "Scheduled", "Posted"}},
+		{Key: "notes", Prop: "Caption / notes", Kind: Text},
+	}},
+	{Key: "tasks", Title: "Tasks", Fields: []Field{
+		{Key: "title", Prop: "Task", Kind: Title}, {Key: "due", Prop: "Due", Kind: Date},
+		{Key: "client", Prop: "Client", Kind: Text},
+		{Key: "priority", Prop: "Priority", Kind: Select, Options: []string{"Normal", "High", "Low"}},
+		{Key: "done", Prop: "Done", Kind: Checkbox}, {Key: "notes", Prop: "Notes", Kind: Text},
+	}},
+	{Key: "testimonials", Title: "Testimonials", Public: true, Fields: []Field{
+		{Key: "name", Prop: "Client name", Kind: Title, Max: 80}, {Key: "role", Prop: "Role", Kind: Text, Max: 80},
+		{Key: "company", Prop: "Company", Kind: Text, Max: 80}, {Key: "quote", Prop: "Quote", Kind: Text, Max: 600},
+		{Key: "rating", Prop: "Rating", Kind: Number}, {Key: "colour", Prop: "Card colour", Kind: Select, Options: colours},
+		{Key: "photo", Prop: "Photo URL", Kind: URL}, {Key: "visible", Prop: "Visible", Kind: Checkbox},
+		{Key: "order", Prop: "Order", Kind: Number},
+	}},
+	{Key: "work", Title: "Work", Public: true, Fields: []Field{
+		{Key: "title", Prop: "Project title", Kind: Title, Max: 100}, {Key: "client", Prop: "Client", Kind: Text, Max: 80},
+		{Key: "category", Prop: "Category", Kind: Select, Options: workCats}, {Key: "summary", Prop: "What we did", Kind: Text, Max: 400},
+		{Key: "metric", Prop: "Headline result", Kind: Text, Max: 20}, {Key: "metricLabel", Prop: "Result label", Kind: Text, Max: 60},
+		{Key: "link", Prop: "Link", Kind: URL}, {Key: "colour", Prop: "Card colour", Kind: Select, Options: colours},
+		{Key: "cover", Prop: "Cover image URL", Kind: URL}, {Key: "visible", Prop: "Visible", Kind: Checkbox},
+		{Key: "order", Prop: "Order", Kind: Number},
+	}},
+	{Key: "prices", Title: "Prices", Public: true, Fields: []Field{
+		{Key: "name", Prop: "Name", Kind: Title, Max: 60}, {Key: "id", Prop: "Key", Kind: Text, Max: 20},
+		{Key: "kind", Prop: "Kind", Kind: Select, Options: []string{"Package", "À la carte"}},
+		{Key: "category", Prop: "Category", Kind: Select, Options: offerCats},
+		{Key: "inr", Prop: "Price INR", Kind: Number}, {Key: "usd", Prop: "Price USD", Kind: Number},
+		{Key: "unit", Prop: "Billing", Kind: Select, Options: []string{"once", "/mo", "one-time"}},
+		{Key: "desc", Prop: "Description", Kind: Text, Max: 180}, {Key: "hidden", Prop: "Hidden", Kind: Checkbox},
+	}, Seed: seedPrices()},
+}
+
+// SpecFor returns the collection named key.
+func SpecFor(key string) (Spec, bool) {
+	for _, s := range Specs {
+		if s.Key == key {
+			return s, true
+		}
+	}
+	return Spec{}, false
+}
+
+func seedPrices() []Rec {
+	pk := []struct {
+		id, name string
+		inr, usd float64
+	}{{"launch", "Launch", 35000, 899}, {"grow", "Grow", 75000, 1799}, {"site", "Website build", 60000, 1500}, {"ad", "Minimum ad spend", 30000, 500}}
+	var out []Rec
+	for _, p := range pk {
+		out = append(out, Rec{"name": p.name, "id": p.id, "kind": "Package", "inr": p.inr, "usd": p.usd})
+	}
+	of := []struct {
+		id, cat, name string
+		inr, usd      float64
+		unit, desc    string
+	}{
+		{"car1", "Content", "Single carousel post", 1499, 79, "once", "Researched, written and designed — 6 to 10 slides, ready to post."},
+		{"car4", "Content", "Carousel pack ×4", 4999, 249, "/mo", "One carousel a week in your brand style, captions included."},
+		{"reel", "Content", "Reels edit pack ×4", 5999, 299, "once", "Your raw footage cut into reels with hooks, captions and music."},
+		{"cal", "Content", "30-day content calendar", 2499, 129, "once", "Post ideas, hooks and captions planned for a whole month."},
+		{"ugc", "Ads", "UGC ad video", 6999, 349, "once", "One creator, one 30-second ad, two hook variations to test."},
+		{"aipk", "Ads", "AI ad creative pack", 3999, 199, "once", "10 static ads and 3 short videos, made for A/B testing."},
+		{"aud", "Ads", "Monthly ads audit", 2999, 149, "/mo", "Spend vs return report every month: what to cut, what to scale."},
+		{"roas", "Ads", "Spend vs returns dashboard", 7999, 399, "one-time", "A live ROAS dashboard connected to your Meta and Google accounts."},
+		{"setup", "Ads", "Ad account & pixel setup", 3499, 179, "once", "Business Manager, pixel, Conversions API and events, done right."},
+		{"tear", "Ads", "Competitor ad teardown", 1999, 99, "once", "Your competitors’ top ads, why they work and what to borrow."},
+		{"seoa", "SEO", "SEO health audit", 3499, 179, "once", "Technical, on-page and speed report with fixes ranked by impact."},
+		{"gbp", "SEO", "Google Business Profile setup", 2999, 149, "once", "An optimised Maps listing: categories, photos and a review plan."},
+		{"lp", "Web & brand", "Landing page", 12999, 649, "once", "One page built to convert, live within a week."},
+		{"cro", "Web & brand", "Website conversion check", 2499, 129, "once", "A recorded walkthrough of what on your site is losing you leads."},
+		{"kit", "Web & brand", "Brand kit lite", 4999, 249, "once", "Logo clean-up, colours, fonts and 5 social templates."},
+	}
+	for _, o := range of {
+		out = append(out, Rec{"name": o.name, "id": o.id, "kind": "À la carte", "category": o.cat, "inr": o.inr, "usd": o.usd, "unit": o.unit, "desc": o.desc})
+	}
+	return out
+}

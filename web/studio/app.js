@@ -79,6 +79,7 @@ function card(l) {
  ${(l.tags || []).length ? `<div class="ltags">${l.tags.slice(0, 4).map(g => `<span>#${esc(g)}</span>`).join('')}</div>` : ''}</article>`;
 }
 function render() {
+  if (window.AMP && AMP.page() !== 'leads') { AMP.refresh(); return; } // another Studio page is showing
   if (!M) return;
   const A = leadList(), open = LEADS.filter(l => !['Won', 'Lost'].includes(stOf(l)));
   const won = LEADS.filter(l => stOf(l) === 'Won'), lost = LEADS.filter(l => stOf(l) === 'Lost');
@@ -306,6 +307,9 @@ async function pwGo() {
 $('#chpw').addEventListener('click', pwModal);
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('[data-a="pw-go"]'); if (b) pwGo(); });
 $('#logout').addEventListener('click', async () => { try { await fetch('/api/logout', { method: 'POST' }); } catch (_) { } location.href = '/studio/login'; });
+
+// Shared with pages.js (the other Studio pages).
+window.AM = { toast, render, closeLead, closeModal, openLead, leads: () => LEADS };
 
 // ---------- start ----------
 (async () => {
