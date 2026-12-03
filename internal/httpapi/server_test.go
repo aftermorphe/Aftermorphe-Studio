@@ -42,7 +42,7 @@ func setup(t *testing.T) env {
 	h, err := New(Deps{
 		Store: store, Coll: coll.NewStore(coll.NewMemBackend(), nil), Google: &google.Client{Store: &google.MemStore{}}, Sessions: auth.Sessions{Secret: []byte(strings.Repeat("s", 32))},
 		AdminEmail: "me@aftermorphe.com", Passwords: pw, Mailer: fm, PublicURL: "https://aftermorphe.test",
-		Site:   fstest.MapFS{"index.html": {Data: []byte("<!DOCTYPE html>" + page)}},
+		Site:   fstest.MapFS{"index.html": {Data: []byte("<!DOCTYPE html>" + page)}, "privacy.html": {Data: []byte("privacy")}},
 		Studio: fstest.MapFS{"index.html": {Data: []byte("studio")}, "login.html": {Data: []byte("login")}, "forgot.html": {Data: []byte("forgot")}, "reset.html": {Data: []byte("reset")}, "app.js": {Data: []byte("js")}},
 	})
 	if err != nil {
@@ -202,5 +202,19 @@ func TestStaticGzipETagAndHeaders(t *testing.T) {
 	}
 	if resp, d := e.do(t, "GET", "/healthz", nil, false); resp.StatusCode != 200 || d["notionReady"] != true {
 		t.Fatal("health")
+	}
+}
+
+func TestCleanURLs(t *testing.T) {
+	e := setup(t)
+	for path, want := range map[string]int{"/privacy": 200, "/privacy.html": 200, "/nope": 404} {
+		resp, err := e.c.Get(e.srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != want {
+			t.Errorf("%s: got %d, want %d", path, resp.StatusCode, want)
+		}
 	}
 }

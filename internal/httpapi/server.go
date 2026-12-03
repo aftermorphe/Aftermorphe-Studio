@@ -157,6 +157,8 @@ func New(d Deps) (http.Handler, error) {
 		f := strings.TrimPrefix(r.URL.Path, "/")
 		if f == "" {
 			f = "index.html"
+		} else if path.Ext(f) == "" && s.site.has(f+".html") {
+			f += ".html" // clean URLs: /privacy serves privacy.html
 		}
 		s.site.serve(w, r, f)
 	})
@@ -377,6 +379,11 @@ func loadStatic(fsys fs.FS, public bool) (*static, error) {
 		return nil
 	})
 	return st, err
+}
+
+func (st *static) has(name string) bool {
+	_, ok := st.files[path.Clean(name)]
+	return ok
 }
 
 func (st *static) serve(w http.ResponseWriter, r *http.Request, name string) {
