@@ -25,7 +25,7 @@ A single **Go** service (standard library only) that:
 3. **Writes through** to Notion immediately on every change, then updates the cache from Notion's response.
 4. Exposes a small authenticated JSON API to Studio plus one public endpoint for the website form.
 
-Deployed on **Vercel** (Go server preset, Mumbai `bom1`), with Fly.io as an always-on alternative. Because Vercel may pause or start instances at any time, each request also checks the cache's age and syncs if it's stale, and public pages are cached on Vercel's edge.
+Deployed on **Google Cloud Run** (Mumbai, scale to zero, inside the always-free allowance; Vercel's free plan forbids commercial use). Vercel Pro and Fly.io remain alternatives. Because the host may pause or start instances at any time, each request also checks the cache's age and syncs if it's stale, and public pages are cached on Vercel's edge.
 
 ## Options considered
 

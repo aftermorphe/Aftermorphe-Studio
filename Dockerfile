@@ -8,7 +8,7 @@ RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/server ./cmd/serve
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/server /server
-ENV ADDR=:8080
+# Listens on $PORT (Cloud Run, Render) or :8080 by default.
 EXPOSE 8080
 USER nonroot:nonroot
 ENTRYPOINT ["/server"]
