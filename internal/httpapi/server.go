@@ -1,0 +1,345 @@
+// Package httpapi wires the HTTP routes: the public site, the Studio app,
+// the authenticated CRM API and the public lead form endpoint.
+package httpapi
+
+import (
+	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"log/slog"
+	"mime"
+	"net"
+	"net/http"
+	"path"
+	"strings"
+	"time"
+
+	"github.com/aftermorphe/aftermorphe-studio/internal/ai"
+	"github.com/aftermorphe/aftermorphe-studio/internal/auth"
+	"github.com/aftermorphe/aftermorphe-studio/internal/leads"
+	"github.com/aftermorphe/aftermorphe-studio/internal/ratelimit"
+)
+
+// Deps are the server's collaborators.
+type Deps struct {
+	Store         *leads.Store
+	Sessions      auth.Sessions
+	AdminEmail    string
+	AdminHash     string
+	AI            *ai.Client
+	Site          fs.FS // public website files
+	Studio        fs.FS // Studio app files
+	AllowedOrigin string
+	TrustProxy    bool
+	Log           *slog.Logger
+}
+
+type server struct {
+	Deps
+	loginLimit *ratelimit.Limiter
+	formLimit  *ratelimit.Limiter
+	aiLimit    *ratelimit.Limiter
+	site       *static
+	studio     *static
+}
+
+// New returns the root handler.
+func New(d Deps) (http.Handler, error) {
+	if d.Log == nil {
+		d.Log = slog.Default()
+	}
+	s := &server{
+		Deps:       d,
+		loginLimit: ratelimit.New(8, time.Minute),     // 8 attempts, then 1 a minute
+		formLimit:  ratelimit.New(5, 2*time.Minute),   // 5 submissions, then 1 every 2 minutes
+		aiLimit:    ratelimit.New(20, 10*time.Second), // generous for one admin
+	}
+	var err error
+	if s.site, err = loadStatic(d.Site); err != nil {
+		return nil, err
+	}
+	if s.studio, err = loadStatic(d.Studio); err != nil {
+		return nil, err
+	}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /healthz", s.health)
+
+	mux.HandleFunc("POST /api/public/lead", s.publicLead)
+	mux.HandleFunc("POST /api/login", s.login)
+	mux.HandleFunc("POST /api/logout", s.logout)
+
+	api := http.NewServeMux()
+	api.HandleFunc("GET /api/me", s.me)
+	api.HandleFunc("GET /api/meta", s.meta)
+	api.HandleFunc("GET /api/leads", s.listLeads)
+	api.HandleFunc("POST /api/leads", s.createLead)
+	api.HandleFunc("POST /api/leads/import", s.importLeads)
+	api.HandleFunc("PUT /api/leads/{id}", s.updateLead)
+	api.HandleFunc("PATCH /api/leads/{id}/stage", s.moveLead)
+	api.HandleFunc("DELETE /api/leads/{id}", s.deleteLead)
+	api.HandleFunc("GET /api/leads/{id}/activities", s.listActivities)
+	api.HandleFunc("POST /api/leads/{id}/activities", s.addActivity)
+	api.HandleFunc("POST /api/ai/qualify", s.aiQualify)
+	api.HandleFunc("POST /api/ai/extract", s.aiExtract)
+	mux.Handle("/api/", s.requireAuth(api))
+
+	mux.HandleFunc("GET /studio/login", func(w http.ResponseWriter, r *http.Request) {
+		if s.Sessions.User(r) != "" {
+			http.Redirect(w, r, "/studio/", http.StatusSeeOther)
+			return
+		}
+		s.studio.serve(w, r, "login.html")
+	})
+	mux.HandleFunc("GET /studio/{file...}", func(w http.ResponseWriter, r *http.Request) {
+		f := r.PathValue("file")
+		if f == "" || f == "index.html" {
+			if s.Sessions.User(r) == "" {
+				http.Redirect(w, r, "/studio/login", http.StatusSeeOther)
+				return
+			}
+			f = "index.html"
+		}
+		s.studio.serve(w, r, f)
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			w.Header().Set("Allow", "GET, HEAD")
+			writeErr(w, http.StatusMethodNotAllowed, "Method not allowed.")
+			return
+		}
+		f := strings.TrimPrefix(r.URL.Path, "/")
+		if f == "" {
+			f = "index.html"
+		}
+		s.site.serve(w, r, f)
+	})
+
+	return chain(mux, s.recoverer, s.logger, securityHeaders, gzipper), nil
+}
+
+func chain(h http.Handler, mws ...func(http.Handler) http.Handler) http.Handler {
+	for i := len(mws) - 1; i >= 0; i-- {
+		h = mws[i](h)
+	}
+	return h
+}
+
+func (s *server) health(w http.ResponseWriter, r *http.Request) {
+	ready, synced, err := s.Store.Status()
+	out := map[string]any{"ok": true, "notionReady": ready, "syncedAt": synced}
+	if err != nil {
+		out["notionError"] = err.Error()
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+func (s *server) requireAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.Sessions.User(r) == "" {
+			writeErr(w, http.StatusUnauthorized, "Please sign in again.")
+			return
+		}
+		// CSRF guard: browsers can't add custom headers to cross-site form posts.
+		if r.Method != http.MethodGet && r.Header.Get("X-Studio") != "1" {
+			writeErr(w, http.StatusForbidden, "Missing request header.")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *server) clientIP(r *http.Request) string {
+	if s.TrustProxy {
+		if ip := r.Header.Get("Fly-Client-IP"); ip != "" {
+			return ip
+		}
+		if xf := r.Header.Get("X-Forwarded-For"); xf != "" {
+			ip, _, _ := strings.Cut(xf, ",")
+			return strings.TrimSpace(ip)
+		}
+	}
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return host
+}
+
+// ---- JSON helpers ----
+
+func writeJSON(w http.ResponseWriter, code int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func writeErr(w http.ResponseWriter, code int, msg string) {
+	writeJSON(w, code, map[string]string{"error": msg})
+}
+
+func readJSON(w http.ResponseWriter, r *http.Request, v any, limit int64) error {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	dec := json.NewDecoder(r.Body)
+	if err := dec.Decode(v); err != nil {
+		return errors.New("the request body isn't valid JSON")
+	}
+	return nil
+}
+
+// ---- middleware ----
+
+func (s *server) recoverer(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer func() {
+			if v := recover(); v != nil {
+				s.Log.Error("panic", "err", v, "path", r.URL.Path)
+				writeErr(w, http.StatusInternalServerError, "Something went wrong.")
+			}
+		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+type statusWriter struct {
+	http.ResponseWriter
+	code int
+}
+
+func (w *statusWriter) WriteHeader(c int) { w.code = c; w.ResponseWriter.WriteHeader(c) }
+
+func (s *server) logger(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		sw := &statusWriter{ResponseWriter: w, code: 200}
+		next.ServeHTTP(sw, r)
+		if strings.HasPrefix(r.URL.Path, "/api/") || sw.code >= 400 {
+			s.Log.Info("req", "method", r.Method, "path", r.URL.Path, "status", sw.code, "ms", time.Since(start).Milliseconds())
+		}
+	})
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	csp := strings.Join([]string{
+		"default-src 'self'",
+		"script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com",
+		"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+		"font-src 'self' https://fonts.gstatic.com",
+		"img-src 'self' data: blob: https:",
+		"connect-src 'self'",
+		"frame-ancestors 'none'",
+		"base-uri 'self'",
+		"form-action 'self'",
+	}, "; ")
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", csp)
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		h.Set("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+		h.Set("Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+		next.ServeHTTP(w, r)
+	})
+}
+
+type gzipWriter struct {
+	http.ResponseWriter
+	gz *gzip.Writer
+}
+
+func (g gzipWriter) Write(b []byte) (int, error) { return g.gz.Write(b) }
+
+// gzipper compresses API JSON. Static files are pre-compressed at startup.
+func gzipper(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasPrefix(r.URL.Path, "/api/") || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			next.ServeHTTP(w, r)
+			return
+		}
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Add("Vary", "Accept-Encoding")
+		gz, _ := gzip.NewWriterLevel(w, gzip.BestSpeed)
+		defer gz.Close()
+		next.ServeHTTP(gzipWriter{w, gz}, r)
+	})
+}
+
+// ---- static files: loaded once, pre-gzipped, ETagged ----
+
+type file struct {
+	data, gz []byte
+	etag     string
+	ctype    string
+}
+
+type static struct{ files map[string]file }
+
+func loadStatic(fsys fs.FS) (*static, error) {
+	st := &static{files: map[string]file{}}
+	if fsys == nil {
+		return st, nil
+	}
+	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := fs.ReadFile(fsys, p)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(data)
+		f := file{data: data, etag: `"` + hex.EncodeToString(sum[:8]) + `"`, ctype: mime.TypeByExtension(path.Ext(p))}
+		if f.ctype == "" {
+			f.ctype = "application/octet-stream"
+		}
+		if strings.HasPrefix(f.ctype, "text/") || strings.Contains(f.ctype, "javascript") || strings.Contains(f.ctype, "json") || strings.Contains(f.ctype, "svg") {
+			var b strings.Builder
+			gz, _ := gzip.NewWriterLevel(&b, gzip.BestCompression)
+			_, _ = gz.Write(data)
+			_ = gz.Close()
+			if b.Len() < len(data) {
+				f.gz = []byte(b.String())
+			}
+		}
+		st.files[p] = f
+		return nil
+	})
+	return st, err
+}
+
+func (st *static) serve(w http.ResponseWriter, r *http.Request, name string) {
+	f, ok := st.files[path.Clean(name)]
+	if !ok {
+		if nf, ok := st.files["404.html"]; ok {
+			w.Header().Set("Content-Type", nf.ctype)
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write(nf.data)
+			return
+		}
+		http.NotFound(w, r)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", f.ctype)
+	h.Set("ETag", f.etag)
+	h.Add("Vary", "Accept-Encoding")
+	if strings.HasSuffix(name, ".html") {
+		h.Set("Cache-Control", "no-cache") // always revalidate pages (cheap 304 via ETag)
+	} else {
+		h.Set("Cache-Control", "public, max-age=86400, stale-while-revalidate=604800")
+	}
+	if r.Header.Get("If-None-Match") == f.etag {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	body := f.data
+	if f.gz != nil && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		h.Set("Content-Encoding", "gzip")
+		body = f.gz
+	}
+	_, _ = w.Write(body)
+}

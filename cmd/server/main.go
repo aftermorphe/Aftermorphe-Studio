@@ -1,0 +1,82 @@
+// Command server runs the Aftermorphe website and Studio CRM.
+package main
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/aftermorphe/aftermorphe-studio/internal/ai"
+	"github.com/aftermorphe/aftermorphe-studio/internal/auth"
+	"github.com/aftermorphe/aftermorphe-studio/internal/config"
+	"github.com/aftermorphe/aftermorphe-studio/internal/httpapi"
+	"github.com/aftermorphe/aftermorphe-studio/internal/leads"
+	"github.com/aftermorphe/aftermorphe-studio/internal/notion"
+	"github.com/aftermorphe/aftermorphe-studio/web"
+)
+
+func main() {
+	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	cfg, err := config.Load()
+	if err != nil {
+		log.Error("config", "err", err)
+		os.Exit(1)
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	var repo leads.Repo
+	if cfg.DevMemoryStore {
+		log.Warn("DEV_MEMORY_STORE is on: leads live in memory and vanish on restart")
+		repo = leads.NewMemRepo()
+	} else {
+		repo = leads.NotionRepo{C: notion.New(cfg.NotionToken, ""), LeadsDB: cfg.NotionLeadsDB, ActivityDB: cfg.NotionActivitiesDB}
+	}
+	store := leads.NewStore(repo, log)
+	go store.Start(ctx, cfg.SyncInterval) // first sync runs in the background; the site is up immediately
+
+	handler, err := httpapi.New(httpapi.Deps{
+		Store:         store,
+		Sessions:      auth.Sessions{Secret: cfg.SessionSecret, Secure: cfg.SecureCookies},
+		AdminEmail:    cfg.AdminEmail,
+		AdminHash:     cfg.AdminPasswordHash,
+		AI:            &ai.Client{Key: cfg.AnthropicKey, Model: cfg.AnthropicModel},
+		Site:          web.Site(),
+		Studio:        web.Studio(),
+		AllowedOrigin: cfg.AllowedOrigin,
+		TrustProxy:    cfg.TrustProxy,
+		Log:           log,
+	})
+	if err != nil {
+		log.Error("static files", "err", err)
+		os.Exit(1)
+	}
+
+	srv := &http.Server{
+		Addr:              cfg.Addr,
+		Handler:           handler,
+		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      4 * time.Minute, // CSV imports wait on Notion's rate limit
+		IdleTimeout:       120 * time.Second,
+		MaxHeaderBytes:    1 << 16,
+	}
+	go func() {
+		log.Info("listening", "addr", cfg.Addr)
+		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("server", "err", err)
+			stop()
+		}
+	}()
+	<-ctx.Done()
+	shutdown, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	_ = srv.Shutdown(shutdown)
+	log.Info("stopped")
+}

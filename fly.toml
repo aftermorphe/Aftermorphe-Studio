@@ -1,0 +1,30 @@
+# Fly.io config. Mumbai (bom) is the closest region to Kolkata.
+# First deploy: fly launch --no-deploy --copy-config, set secrets (see README), then fly deploy.
+app = "aftermorphe-studio"
+primary_region = "bom"
+
+[build]
+
+[env]
+  TRUST_PROXY = "true"
+  SYNC_INTERVAL_SECONDS = "30"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Keep one machine always running: the in-memory lead cache is what makes
+  # Studio instant, and a cold start would have to re-read Notion first.
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    method = "GET"
+    path = "/healthz"
+    timeout = "5s"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
