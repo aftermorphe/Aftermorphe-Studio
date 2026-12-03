@@ -20,22 +20,28 @@ type env struct {
 	srv   *httptest.Server
 	c     *http.Client
 	store *leads.Store
+	mail  *fakeMail
 }
+
+func newJar() http.CookieJar { j, _ := cookiejar.New(nil); return j }
+
+func mailOf(t *testing.T, e env) *fakeMail { t.Helper(); return e.mail }
 
 func setup(t *testing.T) env {
 	t.Helper()
-	hash, err := auth.HashPassword("a long test password")
+	pw, err := auth.NewStaticStore("a long test password")
 	if err != nil {
 		t.Fatal(err)
 	}
+	fm := &fakeMail{}
 	store := leads.NewStore(leads.NewMemRepo(), nil)
 	store.Sync(context.Background(), true)
 	page := strings.Repeat("<p>Aftermorphe</p>", 200)
 	h, err := New(Deps{
 		Store: store, Sessions: auth.Sessions{Secret: []byte(strings.Repeat("s", 32))},
-		AdminEmail: "me@aftermorphe.com", AdminHash: hash,
+		AdminEmail: "me@aftermorphe.com", Passwords: pw, Mailer: fm, PublicURL: "https://aftermorphe.test",
 		Site:   fstest.MapFS{"index.html": {Data: []byte("<!DOCTYPE html>" + page)}},
-		Studio: fstest.MapFS{"index.html": {Data: []byte("studio")}, "login.html": {Data: []byte("login")}, "app.js": {Data: []byte("js")}},
+		Studio: fstest.MapFS{"index.html": {Data: []byte("studio")}, "login.html": {Data: []byte("login")}, "forgot.html": {Data: []byte("forgot")}, "reset.html": {Data: []byte("reset")}, "app.js": {Data: []byte("js")}},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +49,7 @@ func setup(t *testing.T) env {
 	srv := httptest.NewServer(h)
 	t.Cleanup(srv.Close)
 	jar, _ := cookiejar.New(nil)
-	return env{srv, &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, store}
+	return env{srv, &http.Client{Jar: jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}, store, fm}
 }
 
 func (e env) do(t *testing.T, method, path string, body any, studio bool) (*http.Response, map[string]any) {

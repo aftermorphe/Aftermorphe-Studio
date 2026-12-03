@@ -28,9 +28,21 @@ type Config struct {
 
 	// Studio login. AdminPasswordHash is produced by `go run ./cmd/hashpw`.
 	AdminEmail        string
-	AdminPasswordHash string // or set ADMIN_PASSWORD and it is hashed at start-up
-	SessionSecret     []byte
-	SecureCookies     bool // false only for plain-http local development
+	AdminPasswordHash string // kept for older deploys
+	AdminPassword     string // plain password or PBKDF2 hash, from ADMIN_PASSWORD or ADMIN_PASSWORD_HASH
+	// AdminPasswordSecret names a Secret Manager secret (e.g. ADMIN_PASSWORD)
+	// that holds the password. When set, Studio reads it live and saves
+	// password changes and resets to it.
+	AdminPasswordSecret string
+	GCPProject          string // optional; found automatically on Cloud Run
+
+	// Email for password-reset links (Gmail: smtp.gmail.com + an app password).
+	SMTPHost, SMTPUser, SMTPPass, MailFrom string
+	SMTPPort                               int
+	// PublicURL is the site's address, used in emailed links, e.g. https://aftermorphe.in
+	PublicURL     string
+	SessionSecret []byte
+	SecureCookies bool // false only for plain-http local development
 
 	// Optional: enables "Qualify with Claude" and "Paste a DM" in Studio.
 	AnthropicKey   string
@@ -53,20 +65,26 @@ type Config struct {
 // required variable at once, so a misconfigured deploy fails fast and clearly.
 func Load() (Config, error) {
 	c := Config{
-		Addr:               env("ADDR", ":8080"),
-		NotionToken:        os.Getenv("NOTION_TOKEN"),
-		NotionLeadsDB:      normalizeID(os.Getenv("NOTION_LEADS_DB")),
-		NotionActivitiesDB: normalizeID(os.Getenv("NOTION_ACTIVITIES_DB")),
-		NotionParentPage:   normalizeID(os.Getenv("NOTION_PARENT_PAGE")),
-		AdminEmail:         strings.ToLower(strings.TrimSpace(os.Getenv("ADMIN_EMAIL"))),
-		AdminPasswordHash:  os.Getenv("ADMIN_PASSWORD_HASH"),
-		SessionSecret:      []byte(os.Getenv("SESSION_SECRET")),
-		SecureCookies:      env("SECURE_COOKIES", "true") != "false",
-		AnthropicKey:       os.Getenv("ANTHROPIC_API_KEY"),
-		AnthropicModel:     env("ANTHROPIC_MODEL", "claude-sonnet-5-5"),
-		AllowedOrigin:      strings.TrimRight(os.Getenv("ALLOWED_ORIGIN"), "/"),
-		TrustProxy:         env("TRUST_PROXY", "false") == "true",
-		DevMemoryStore:     env("DEV_MEMORY_STORE", "false") == "true",
+		Addr:                env("ADDR", ":8080"),
+		NotionToken:         os.Getenv("NOTION_TOKEN"),
+		NotionLeadsDB:       normalizeID(os.Getenv("NOTION_LEADS_DB")),
+		NotionActivitiesDB:  normalizeID(os.Getenv("NOTION_ACTIVITIES_DB")),
+		NotionParentPage:    normalizeID(os.Getenv("NOTION_PARENT_PAGE")),
+		AdminEmail:          strings.ToLower(strings.TrimSpace(os.Getenv("ADMIN_EMAIL"))),
+		AdminPasswordHash:   os.Getenv("ADMIN_PASSWORD_HASH"),
+		AdminPasswordSecret: strings.TrimSpace(os.Getenv("ADMIN_PASSWORD_SECRET")),
+		GCPProject:          strings.TrimSpace(os.Getenv("GCP_PROJECT")),
+		SMTPUser:            strings.TrimSpace(os.Getenv("SMTP_USER")),
+		SMTPPass:            strings.ReplaceAll(strings.TrimSpace(os.Getenv("SMTP_PASSWORD")), " ", ""), // Gmail shows app passwords in groups of 4
+		MailFrom:            strings.TrimSpace(os.Getenv("MAIL_FROM")),
+		PublicURL:           strings.TrimRight(strings.TrimSpace(os.Getenv("PUBLIC_URL")), "/"),
+		SessionSecret:       []byte(os.Getenv("SESSION_SECRET")),
+		SecureCookies:       env("SECURE_COOKIES", "true") != "false",
+		AnthropicKey:        os.Getenv("ANTHROPIC_API_KEY"),
+		AnthropicModel:      env("ANTHROPIC_MODEL", "claude-sonnet-5-5"),
+		AllowedOrigin:       strings.TrimRight(os.Getenv("ALLOWED_ORIGIN"), "/"),
+		TrustProxy:          env("TRUST_PROXY", "false") == "true",
+		DevMemoryStore:      env("DEV_MEMORY_STORE", "false") == "true",
 	}
 	secs, err := strconv.Atoi(env("SYNC_INTERVAL_SECONDS", "30"))
 	if err != nil || secs < 5 {
@@ -77,16 +95,26 @@ func Load() (Config, error) {
 	if p := os.Getenv("PORT"); p != "" && os.Getenv("ADDR") == "" { // Vercel, Render, Cloud Run
 		c.Addr = ":" + p
 	}
-	if c.AdminPasswordHash == "" && os.Getenv("ADMIN_PASSWORD") != "" {
-		h, err := auth.HashPassword(os.Getenv("ADMIN_PASSWORD"))
+	c.AdminPassword = strings.TrimSpace(os.Getenv("ADMIN_PASSWORD"))
+	if c.AdminPassword == "" {
+		c.AdminPassword = strings.TrimSpace(c.AdminPasswordHash)
+	}
+	if c.AdminPassword != "" && !auth.IsHash(c.AdminPassword) && len([]rune(c.AdminPassword)) < 12 {
+		return c, errors.New("ADMIN_PASSWORD: use a password of at least 12 characters")
+	}
+	if c.SMTPUser != "" {
+		c.SMTPHost = env("SMTP_HOST", "smtp.gmail.com")
+		port, err := strconv.Atoi(env("SMTP_PORT", "587"))
 		if err != nil {
-			return c, fmt.Errorf("ADMIN_PASSWORD: %w", err)
+			return c, errors.New("SMTP_PORT must be a number")
 		}
-		c.AdminPasswordHash = h
+		c.SMTPPort = port
 	}
 	required := map[string]string{
 		"ADMIN_EMAIL": c.AdminEmail,
-		"ADMIN_PASSWORD (or ADMIN_PASSWORD_HASH)": c.AdminPasswordHash,
+	}
+	if c.AdminPasswordSecret == "" {
+		required["ADMIN_PASSWORD (or ADMIN_PASSWORD_SECRET)"] = c.AdminPassword
 	}
 	if !c.DevMemoryStore {
 		required["NOTION_TOKEN"] = c.NotionToken

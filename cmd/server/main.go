@@ -14,8 +14,10 @@ import (
 	"github.com/aftermorphe/aftermorphe-studio/internal/ai"
 	"github.com/aftermorphe/aftermorphe-studio/internal/auth"
 	"github.com/aftermorphe/aftermorphe-studio/internal/config"
+	"github.com/aftermorphe/aftermorphe-studio/internal/gcp"
 	"github.com/aftermorphe/aftermorphe-studio/internal/httpapi"
 	"github.com/aftermorphe/aftermorphe-studio/internal/leads"
+	"github.com/aftermorphe/aftermorphe-studio/internal/mail"
 	"github.com/aftermorphe/aftermorphe-studio/internal/notion"
 	"github.com/aftermorphe/aftermorphe-studio/web"
 )
@@ -43,11 +45,35 @@ func main() {
 	store := leads.NewStore(repo, log)
 	go store.Start(ctx, cfg.SyncInterval) // first sync runs in the background; the site is up immediately
 
+	var passwords auth.PasswordStore
+	if cfg.AdminPasswordSecret != "" {
+		passwords = &auth.SecretStore{
+			API:      &gcp.Secrets{Project: cfg.GCPProject},
+			Name:     cfg.AdminPasswordSecret,
+			Fallback: cfg.AdminPassword,
+			OnWarn:   func(msg string, err error) { log.Warn(msg, "err", err) },
+		}
+	} else {
+		ps, err := auth.NewStaticStore(cfg.AdminPassword)
+		if err != nil {
+			log.Error("admin password", "err", err)
+			os.Exit(1)
+		}
+		passwords = ps
+		log.Info("ADMIN_PASSWORD_SECRET not set: password changes last until the next restart")
+	}
+	var mailer httpapi.Mailer
+	if cfg.SMTPUser != "" && cfg.SMTPPass != "" {
+		mailer = mail.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Pass: cfg.SMTPPass, From: cfg.MailFrom}
+	}
+
 	handler, err := httpapi.New(httpapi.Deps{
 		Store:         store,
 		Sessions:      auth.Sessions{Secret: cfg.SessionSecret, Secure: cfg.SecureCookies},
 		AdminEmail:    cfg.AdminEmail,
-		AdminHash:     cfg.AdminPasswordHash,
+		Passwords:     passwords,
+		Mailer:        mailer,
+		PublicURL:     cfg.PublicURL,
 		AI:            &ai.Client{Key: cfg.AnthropicKey, Model: cfg.AnthropicModel},
 		Site:          web.Site(),
 		Studio:        web.Studio(),

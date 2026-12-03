@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>Choose a new password — Aftermorphe Studio</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=Inter:wght@400;500;600&family=Jost:wght@400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/studio/app.css">
+</head>
+<body>
+<main class="login">
+<form class="lbox" id="f" novalidate>
+<span class="wm"><svg viewBox="0 0 10 10" aria-hidden="true"><polyline points="0.4,10 5,0.4 9.6,10" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>FTERMORPHE</span>
+<h1>New <span>password</span></h1>
+<p class="lnote">At least 12 characters. A short sentence is easy to remember and hard to guess.</p>
+<label>New password<input id="p1" type="password" autocomplete="new-password" minlength="12" required autofocus></label>
+<label>Type it again<input id="p2" type="password" autocomplete="new-password" minlength="12" required></label>
+<p class="err" id="err" role="alert"></p>
+<button class="btn solid" type="submit" id="b">Save and sign in</button>
+<a class="llink" href="/studio/forgot">Need a new link?</a>
+</form>
+</main>
+<script>
+const tok=new URLSearchParams(location.hash.slice(1)).get('t')||'';
+history.replaceState(null,'',location.pathname); // keep the token out of history
+const err=document.getElementById('err');
+if(!tok){err.textContent='This page needs the link from your reset email.';document.getElementById('b').disabled=true}
+document.getElementById('f').addEventListener('submit',async e=>{
+ e.preventDefault();const b=document.getElementById('b'),p1=document.getElementById('p1').value,p2=document.getElementById('p2').value;
+ err.textContent='';
+ if([...p1].length<12){err.textContent='Use at least 12 characters.';return}
+ if(p1!==p2){err.textContent='The two passwords don’t match.';return}
+ b.disabled=true;b.textContent='Saving…';
+ try{const r=await fetch('/api/password/reset',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({token:tok,password:p1})});
+  if(r.ok){location.href='/studio/';return}
+  err.textContent=(await r.json().catch(()=>({}))).error||'Couldn’t save the password.';
+ }catch(_){err.textContent='No connection. Try again.'}
+ b.disabled=false;b.textContent='Save and sign in';
+});
+</script>
+</body>
+</html>
