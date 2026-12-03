@@ -39,6 +39,10 @@ type Config struct {
 	// Email for password-reset links (Gmail: smtp.gmail.com + an app password).
 	SMTPHost, SMTPUser, SMTPPass, MailFrom string
 	SMTPPort                               int
+	// Google connection (Gmail, Calendar, Drive, Sheets): an OAuth client and
+	// the Secret Manager secret that stores the refresh token.
+	GoogleClientID, GoogleClientSecret, GoogleTokenSecret string
+
 	// PublicURL is the site's address, used in emailed links, e.g. https://aftermorphe.in
 	PublicURL     string
 	SessionSecret []byte
@@ -78,6 +82,9 @@ func Load() (Config, error) {
 		SMTPPass:            strings.ReplaceAll(strings.TrimSpace(os.Getenv("SMTP_PASSWORD")), " ", ""), // Gmail shows app passwords in groups of 4
 		MailFrom:            strings.TrimSpace(os.Getenv("MAIL_FROM")),
 		PublicURL:           strings.TrimRight(strings.TrimSpace(os.Getenv("PUBLIC_URL")), "/"),
+		GoogleClientID:      strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID")),
+		GoogleClientSecret:  strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_SECRET")),
+		GoogleTokenSecret:   strings.TrimSpace(os.Getenv("GOOGLE_TOKEN_SECRET")),
 		SessionSecret:       []byte(os.Getenv("SESSION_SECRET")),
 		SecureCookies:       env("SECURE_COOKIES", "true") != "false",
 		AnthropicKey:        os.Getenv("ANTHROPIC_API_KEY"),

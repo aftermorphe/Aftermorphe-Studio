@@ -83,7 +83,7 @@ function render() {
   renderNav();
   if (page === 'leads') { if (A()) A().render(); return; }
   if (!loaded) { $('#smain').innerHTML = `<p class="sempty">${loadErr ? esc(loadErr) : 'Loading from Notion…'}</p>`; return; }
-  const fn = { home: pHome, plan: pPlan, tasks: pTasks, clients: pClients, camps: pCamps, numbers: pNumbers, inv: pInv, 'site-t': pSiteT, 'site-w': pSiteW, 'site-p': pSiteP, decks: pSoon, files: pSoon, skills: pSoon, conn: pSoon, ai: pSoon }[page] || pHome;
+  const fn = { home: pHome, plan: pPlan, tasks: pTasks, clients: pClients, camps: pCamps, numbers: pNumbers, inv: pInv, 'site-t': pSiteT, 'site-w': pSiteW, 'site-p': pSiteP, decks: pSoon, files: pFiles, skills: pSoon, conn: pConn, ai: pSoon }[page] || pHome;
   $('#smain').innerHTML = (loadErr ? `<p class="adminnote">${esc(loadErr)}</p>` : '') + fn();
 }
 
@@ -109,7 +109,7 @@ function pHome() {
  <div class="sgrid2"><div class="spanel"><h2>To do this week</h2>${taskRows(tasks)}</div>
  <div class="spanel"><h2>Quick links</h2><div class="quick"><button type="button" style="background:var(--sky)" data-pa="new-lead">+ New lead</button><button type="button" style="background:var(--butter)" data-pa="new" data-k="inv">+ New invoice</button><button type="button" style="background:var(--peach)" data-pa="new" data-k="posts">+ Plan a post</button><button type="button" style="background:var(--sage)" data-pa="new" data-k="clients">+ Add client</button></div></div></div>
  <div class="sgrid2"><div class="spanel"><h2>Coming up on the calendar</h2>${posts.length ? `<div class="slist">${posts.map(p => `<div class="sitem">${pill(p.format || 'Post', FCOL[p.format])}${editLink('posts', p, p.title)}<small>${fdt(p.date)} · ${esc(p.platform || '')}</small></div>`).join('')}</div>` : '<p class="sempty">No posts scheduled in the next 7 days.</p>'}</div>
- <div class="spanel"><h2>Follow-ups due</h2>${fu.length ? `<div class="slist">${fu.map(l => `<div class="sitem">${pill(l.status || 'New', 'sky')}<button type="button" class="lnk" data-pa="open-lead" data-id="${esc(l.id)}">${esc(l.name + (l.company ? ' · ' + l.company : ''))}</button><small>${fdt(l.next)}</small></div>`).join('')}</div>` : '<p class="sempty">No follow-ups due.</p>'}</div></div>`;
+ ${G.connected && G.events ? `<div class="spanel"><h2>Meetings, next 14 days</h2>${G.events.length ? `<div class="slist">${G.events.slice(0, 8).map(ev => `<div class="sitem">${pill(ev.allDay ? 'All day' : new Date(ev.start).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }), 'sky')}<a href="${esc(ev.link)}" target="_blank" rel="noopener">${esc(ev.title || '(no title)')}</a><small>${esc(fdt(ev.start))}${ev.meetLink ? ` · <a href="${esc(ev.meetLink)}" target="_blank" rel="noopener">Meet</a>` : ''}</small></div>`).join('')}</div>` : '<p class="sempty">Nothing on the calendar.</p>'}</div>` : ''}<div class="spanel"><h2>Follow-ups due</h2>${fu.length ? `<div class="slist">${fu.map(l => `<div class="sitem">${pill(l.status || 'New', 'sky')}<button type="button" class="lnk" data-pa="open-lead" data-id="${esc(l.id)}">${esc(l.name + (l.company ? ' · ' + l.company : ''))}</button><small>${fdt(l.next)}</small></div>`).join('')}</div>` : '<p class="sempty">No follow-ups due.</p>'}</div></div>`;
 }
 
 function pNumbers() {
@@ -222,6 +222,130 @@ function pSoon() {
   return hd(esc(t.split(' ')[0]), esc(t.split(' ').slice(1).join(' ') || ''), '') + `<div class="spanel"><p style="font-size:18px;max-width:60ch">${esc(d)}</p><p class="note">${esc(n)} Coming next.</p></div>`;
 }
 
+// ---------- Google (Gmail, Calendar & Meet, Drive, Sheets) ----------
+const G = { configured: false, connected: false, email: '', since: '', files: null, events: null, disc: false, delId: '', uploading: false };
+async function loadGoogle() {
+  try { const s = await api('GET', '/api/google/status'); Object.assign(G, { configured: s.configured, connected: s.connected, email: s.email || '', since: s.connectedAt || '' }); }
+  catch (_) { }
+  if (G.connected) { try { G.events = await api('GET', '/api/google/events'); } catch (_) { G.events = null; } }
+  if (page !== 'leads') safeRender(); else if (A()) A().render();
+}
+const gNeed = what => `<div class="spanel"><p style="font-size:18px">${what} uses your Google account.</p>${G.configured ? `<button type="button" class="sbtn" data-pa="g-connect">Connect Google</button>` : '<p class="note">Google sign-in isn’t set up on the server yet.</p>'}</div>`;
+
+function pConn() {
+  const tick = t => `<li><span class="ok">✓</span> ${t}</li>`;
+  const google = !G.configured ? '<p class="note">Google sign-in isn’t set up on the server yet.</p>'
+    : !G.connected ? `<p style="max-width:62ch">Sign in once with the agency’s Google account. Studio can then send email from Gmail, put calls with Meet links in your Calendar, keep files in a Drive folder and export tables to Sheets. It can only see Drive files it created itself.</p><button type="button" class="sbtn" data-pa="g-connect">Connect Google</button><p class="note" style="margin-top:10px">Google may warn that the app isn’t verified: it’s your own app, so choose <b>Advanced → Go to Aftermorphe Studio</b>.</p>`
+    : `<p>Connected as <b>${esc(G.email || 'your Google account')}</b>${G.since ? ' since ' + esc(new Date(G.since).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })) : ''}.</p><ul class="conn">${tick('Gmail: send emails to leads and clients')}${tick('Calendar: schedule calls with Google Meet links')}${tick('Drive: files in the “Aftermorphe Studio” folder')}${tick('Sheets: export any table')}</ul><button type="button" class="sbtn ghost warn" data-pa="g-disc">${G.disc ? 'Confirm disconnect' : 'Disconnect Google'}</button>`;
+  const ex = [['leads', 'Leads'], ['clients', 'Clients'], ['camps', 'Campaigns'], ['inv', 'Invoices'], ['tasks', 'Tasks'], ['posts', 'Content plan']];
+  return hd('Your', 'connections', 'Apps Studio works with.') +
+    `<div class="spanel"><h2>Google</h2>${google}</div>
+ <div class="spanel"><h2>Export to Google Sheets</h2>${G.connected ? `<div class="quick">${ex.map(([k, l], i) => `<button type="button" style="background:var(--${COLS[i % COLS.length]})" data-pa="export" data-k="${k}">${l} → Sheets</button>`).join('')}</div><p class="note" style="margin-top:10px">Each export makes a new sheet in the Aftermorphe Studio folder on Drive.</p>` : '<p class="note">Connect Google first.</p>'}</div>
+ <div class="sgrid2"><div class="spanel"><h2>Claude</h2><p class="note">Ask Claude about your pipeline and draft emails, captions and plans. Coming in phase 3: needs a Claude API key.</p></div><div class="spanel"><h2>Canva</h2><p class="note">Make decks and carousels from a brief. Coming in phase 3.</p></div></div>`;
+}
+
+const fsize = b => { b = +b || 0; return b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b > 1024 ? Math.round(b / 1024) + ' KB' : b ? b + ' B' : ''; };
+async function loadFiles() { try { G.files = await api('GET', '/api/google/files'); } catch (e) { G.files = []; toast(e.message); } if (page === 'files') render(); }
+function pFiles() {
+  if (!G.connected) return hd('Studio', 'files', '') + gNeed('Files');
+  if (G.files === null) { loadFiles(); return hd('Studio', 'files', 'Loading from Drive…'); }
+  const up = `<label class="sbtn${G.uploading ? ' busy' : ''}">${G.uploading ? 'Uploading…' : '+ Upload files'}<input type="file" multiple hidden data-pa="upload"${G.uploading ? ' disabled' : ''}></label>`;
+  return hd('Studio', 'files', `${G.files.length} file${G.files.length === 1 ? '' : 's'} in the “Aftermorphe Studio” folder on Drive. Up to 25 MB each.`, `<button type="button" class="sbtn ghost" data-pa="files-refresh">Refresh</button>` + up) +
+    `<div class="drop" id="drop">Drop files here to upload</div>` +
+    (G.files.length ? `<div class="spanel"><table class="stbl stack"><thead><tr><th>Name</th><th>Modified</th><th class="n">Size</th><th></th></tr></thead><tbody>${G.files.map(f => `<tr><td>${f.iconLink ? `<img src="${esc(f.iconLink)}" alt="" width="16" height="16" style="vertical-align:-3px;margin-right:6px">` : ''}<a href="${esc(f.webViewLink)}" target="_blank" rel="noopener">${esc(f.name)}</a></td><td>${esc(new Date(f.modifiedTime).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}</td><td class="n">${fsize(f.size)}</td><td class="n"><button type="button" class="sm" data-pa="file-del" data-id="${esc(f.id)}">${G.delId === f.id ? 'Confirm' : 'Delete'}</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="spanel"><p class="sempty">No files yet. Upload briefs, logos, photos and reports here.</p></div>');
+}
+async function uploadFiles(list) {
+  if (!list || !list.length || G.uploading) return;
+  const fd = new FormData(); let big = '';
+  [...list].forEach(f => { if (f.size > 25 * 1048576) big = f.name; else fd.append('file', f, f.name); });
+  if (big) return toast(big + ' is over 25 MB.');
+  G.uploading = true; render();
+  try {
+    const r = await fetch('/api/google/files', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Studio': '1' } });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Upload failed');
+    toast(`Uploaded ${d.length} file${d.length === 1 ? '' : 's'} to Drive.`);
+    G.files = [...d, ...(G.files || [])];
+  } catch (e) { toast(e.message); }
+  G.uploading = false; render();
+}
+
+// Email and meeting windows (also used from the lead drawer).
+const TPL = {
+  'Blank': ['', ''],
+  'Follow-up': ['Following up', 'Hi {first},\n\nJust following up on our chat. Would you like to set up a quick call this week to go through the plan?\n\nThanks,\nSagnik\nAftermorphe'],
+  'Proposal': ['Your growth plan from Aftermorphe', 'Hi {first},\n\nThanks for your time. Here is a summary of what we discussed and what we recommend.\n\n• \n• \n• \n\nHappy to walk you through it on a call.\n\nThanks,\nSagnik\nAftermorphe'],
+  'Invoice reminder': ['Invoice {inv} is due', 'Hi {first},\n\nA quick reminder that invoice {inv} for {amt} is due on {due}. Let me know if you need anything from us.\n\nThanks,\nSagnik\nAftermorphe'],
+};
+function fillTpl(t, ctx) { return t.replace(/\{(\w+)\}/g, (_, k) => ctx[k] || ''); }
+function openEmail(o) {
+  if (!G.connected) { go('conn'); return toast('Connect Google to send email from Studio.'); }
+  const ctx = Object.assign({ first: String(o.name || '').split(' ')[0] || 'there' }, o.ctx || {});
+  const t = o.tpl || 'Blank';
+  smod = { mode: 'email', lead: o.lead || '', ctx };
+  $('#sform').innerHTML = `<h3>New email</h3><p class="full note" style="margin:0">From ${esc(G.email)}</p>
+  <label>To<input id="emTo" type="email" multiple value="${esc(o.to || '')}" placeholder="name@company.com"></label><label>Cc<input id="emCc" type="email" multiple placeholder="optional"></label>
+  <label class="full">Template<select id="emTpl">${Object.keys(TPL).map(k => `<option${k === t ? ' selected' : ''}>${k}</option>`).join('')}</select></label>
+  <label class="full">Subject<input id="emSub" maxlength="200" value="${esc(fillTpl(TPL[t][0], ctx))}"></label>
+  <label class="full">Message<textarea id="emBody" style="min-height:220px">${esc(fillTpl(TPL[t][1], ctx))}</textarea></label>
+  <p class="smsg" id="smsg"></p><div class="row"><button type="button" class="sbtn" data-pa="email-send">Send email</button><button type="button" class="sbtn ghost" data-pa="mclose">Cancel</button></div>`;
+  $('#smodal').hidden = false; setTimeout(() => $(o.to ? '#emSub' : '#emTo').focus(), 30);
+}
+async function sendEmail() {
+  if (busy) return; const m = $('#smsg');
+  const split = v => v.split(/[,;\s]+/).filter(Boolean);
+  const body = { to: split($('#emTo').value), cc: split($('#emCc').value), subject: $('#emSub').value.trim(), body: $('#emBody').value };
+  if (!body.to.length) return m.textContent = 'Add who it’s to.';
+  if (!body.subject || !body.body.trim()) return m.textContent = 'Add a subject and a message.';
+  busy = true; m.textContent = 'Sending…';
+  try {
+    await api('POST', '/api/google/email', body);
+    if (smod.lead) api('POST', `/api/leads/${encodeURIComponent(smod.lead)}/activities`, { type: 'Email', text: 'Sent: ' + body.subject }).catch(() => { });
+    A().closeModal(); smod = null; toast('Email sent from ' + G.email + '.');
+  } catch (e) { m.textContent = e.message; }
+  busy = false;
+}
+function openMeet(o) {
+  if (!G.connected) { go('conn'); return toast('Connect Google to schedule calls from Studio.'); }
+  smod = { mode: 'meet', lead: o.lead || '' };
+  const d = new Date(); d.setDate(d.getDate() + 1);
+  $('#sform').innerHTML = `<h3>Schedule a call</h3>
+  <label class="full">Title<input id="mtTitle" maxlength="150" value="${esc(o.name ? 'Aftermorphe × ' + o.name : 'Call with Aftermorphe')}"></label>
+  <label>Date<input id="mtDate" type="date" value="${ymd(d)}"></label><label>Time<input id="mtTime" type="time" value="11:00" step="900"></label>
+  <label>Length<select id="mtMin">${[15, 30, 45, 60, 90].map(n => `<option value="${n}"${n === 30 ? ' selected' : ''}>${n} minutes</option>`).join('')}</select></label>
+  <label>Guests<input id="mtWho" value="${esc(o.to || '')}" placeholder="emails, separated by commas"></label>
+  <label class="full">Agenda<textarea id="mtDesc" placeholder="What you’ll cover">Intro call: goals, current marketing, budget and next steps.</textarea></label>
+  <label class="full chk"><input type="checkbox" id="mtMeet" checked> Add a Google Meet link</label>
+  <p class="smsg" id="smsg"></p><div class="row"><button type="button" class="sbtn" data-pa="meet-go">Create and invite</button><button type="button" class="sbtn ghost" data-pa="mclose">Cancel</button></div>`;
+  $('#smodal').hidden = false; setTimeout(() => $('#mtTitle').focus(), 30);
+}
+async function createMeet() {
+  if (busy) return; const m = $('#smsg'); busy = true; m.textContent = 'Creating the event…';
+  let tz = 'Asia/Kolkata'; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || tz; } catch (_) { }
+  const body = { title: $('#mtTitle').value.trim(), date: $('#mtDate').value, time: $('#mtTime').value, minutes: +$('#mtMin').value, timeZone: tz, attendees: $('#mtWho').value.split(/[,;\s]+/).filter(Boolean), description: $('#mtDesc').value, meet: $('#mtMeet').checked };
+  try {
+    const ev = await api('POST', '/api/google/meet', body);
+    if (smod.lead) api('POST', `/api/leads/${encodeURIComponent(smod.lead)}/activities`, { type: 'Meeting', text: `Booked ${body.title} on ${fdt(body.date)} at ${body.time}${ev.meetLink ? ' · ' + ev.meetLink : ''}` }).catch(() => { });
+    $('#sform').innerHTML = `<h3>Call booked</h3><p class="full">${esc(body.title)}<br>${esc(fdt(body.date))} at ${esc(body.time)} · ${body.minutes} minutes${body.attendees.length ? '<br>Invites sent to ' + esc(body.attendees.join(', ')) : ''}</p>${ev.meetLink ? `<p class="full"><a href="${esc(ev.meetLink)}" target="_blank" rel="noopener">${esc(ev.meetLink)}</a></p>` : ''}<div class="row">${ev.meetLink ? `<button type="button" class="sbtn" data-pa="copy" data-v="${esc(ev.meetLink)}">Copy Meet link</button>` : ''}${ev.link ? `<a class="sbtn ghost" href="${esc(ev.link)}" target="_blank" rel="noopener">Open in Calendar</a>` : ''}<button type="button" class="sbtn ghost" data-pa="mclose">Done</button></div>`;
+    smod = null; loadGoogle();
+  } catch (e) { m.textContent = e.message; }
+  busy = false;
+}
+
+async function exportSheet(k) {
+  let rows, title;
+  if (k === 'leads') {
+    const cols = [['name', 'Name'], ['company', 'Company'], ['email', 'Email'], ['phone', 'Phone'], ['status', 'Stage'], ['source', 'Source'], ['service', 'Interested in'], ['budget', 'Monthly budget'], ['cur', 'Currency'], ['next', 'Follow up'], ['score', 'Score'], ['createdAt', 'Added']];
+    rows = [cols.map(c => c[1]), ...leads().map(l => cols.map(([f]) => l[f] ?? ''))]; title = 'Leads';
+  } else {
+    const F = SPECS[k].fields; rows = [F.map(f => f.label), ...D[k].map(x => F.map(f => f.kind === 'checkbox' ? (x[f.key] ? 'Yes' : 'No') : (x[f.key] ?? '')))]; title = SPECS[k].title;
+  }
+  if (rows.length < 2) return toast('Nothing to export yet.');
+  toast('Exporting to Google Sheets…');
+  try { const f = await api('POST', '/api/google/sheet', { title: `${title} · ${new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}`, rows }); window.open(f.webViewLink, '_blank', 'noopener'); }
+  catch (e) { toast(e.message); }
+}
+
 // ---------- forms ----------
 const clientNames = () => [...new Set(D.clients.map(c => String(c.name || '')).filter(Boolean))];
 function defaults(k) {
@@ -252,7 +376,7 @@ function field(f) {
 }
 function renderForm() {
   const s = SPECS[smod.k];
-  $('#sform').innerHTML = `<h3>${smod.id ? 'Edit' : 'New'} ${ONE[smod.k]}</h3>${s.fields.filter(f => !(smod.k === 'prices' && ['id', 'kind'].includes(f.key))).map(field).join('')}<p class="smsg" id="smsg"></p><div class="row"><button type="button" class="sbtn" data-pa="save">${smod.id ? 'Save changes' : 'Add ' + ONE[smod.k]}</button><button type="button" class="sbtn ghost" data-pa="mclose">Cancel</button>${smod.id && smod.k !== 'prices' ? `<button type="button" class="sbtn warn sp" data-pa="mdel">${smod.del ? 'Confirm delete' : 'Delete'}</button>` : ''}</div>`;
+  $('#sform').innerHTML = `<h3>${smod.id ? 'Edit' : 'New'} ${ONE[smod.k]}</h3>${s.fields.filter(f => !(smod.k === 'prices' && ['id', 'kind'].includes(f.key))).map(field).join('')}<p class="smsg" id="smsg"></p><div class="row"><button type="button" class="sbtn" data-pa="save">${smod.id ? 'Save changes' : 'Add ' + ONE[smod.k]}</button><button type="button" class="sbtn ghost" data-pa="mclose">Cancel</button>${smod.id && G.connected && ['clients', 'inv'].includes(smod.k) ? `<button type="button" class="sbtn ghost" data-pa="form-email">Email</button>` : ''}${smod.id && G.connected && smod.k === 'clients' ? `<button type="button" class="sbtn ghost" data-pa="form-meet">Schedule a call</button>` : ''}${smod.id && smod.k !== 'prices' ? `<button type="button" class="sbtn warn sp" data-pa="mdel">${smod.del ? 'Confirm delete' : 'Delete'}</button>` : ''}</div>`;
 }
 function readForm() {
   const v = Object.assign({}, smod.v);
@@ -308,11 +432,32 @@ document.addEventListener('click', e => {
   if (a === 'view') { sview = b.dataset.v; return render(); }
   if (a === 'wk') { sweek = +b.dataset.d === 0 ? 0 : sweek + +b.dataset.d; return render(); }
   if (a === 'mon') { smon = +b.dataset.d === 0 ? 0 : smon + +b.dataset.d; return render(); }
+  if (a === 'g-connect') { location.href = '/api/google/start'; return; }
+  if (a === 'g-disc') { if (!G.disc) { G.disc = true; return render(); } G.disc = false; return api('POST', '/api/google/disconnect').then(() => { Object.assign(G, { connected: false, email: '', files: null, events: null }); toast('Google disconnected.'); render(); }).catch(err => toast(err.message)); }
+  if (a === 'export') return exportSheet(b.dataset.k);
+  if (a === 'files-refresh') { G.files = null; return render(); }
+  if (a === 'file-del') { const id = b.dataset.id; if (G.delId !== id) { G.delId = id; return render(); } G.delId = ''; return api('DELETE', '/api/google/files/' + encodeURIComponent(id)).then(() => { G.files = G.files.filter(f => f.id !== id); toast('Moved to Drive’s bin (restorable for 30 days).'); render(); }).catch(err => toast(err.message)); }
+  if (a === 'email') return openEmail({ to: b.dataset.to, name: b.dataset.name, lead: b.dataset.lead || '', tpl: 'Follow-up' });
+  if (a === 'meet') return openMeet({ to: b.dataset.to, name: b.dataset.name, lead: b.dataset.lead });
+  if (a === 'email-send') return sendEmail();
+  if (a === 'meet-go') return createMeet();
+  if (a === 'copy') { navigator.clipboard && navigator.clipboard.writeText(b.dataset.v).then(() => toast('Copied.')); return; }
+  if (a === 'form-email' || a === 'form-meet') {
+    const x = D[smod.k].find(y => y._id === smod.id) || {}; const k = smod.k;
+    const cl = k === 'clients' ? x : D.clients.find(c => String(c.name || '') === String(x.client || '')) || {};
+    const to = cl.email || '', name = cl.contact || cl.name || '';
+    A().closeModal(); smod = null;
+    if (a === 'form-meet') return openMeet({ to, name });
+    return openEmail({ to, name, tpl: k === 'inv' ? 'Invoice reminder' : 'Follow-up', ctx: k === 'inv' ? { inv: x.number, amt: mny(x.amount, x.cur), due: fdt(x.due) } : {} });
+  }
   if (a === 'cur') { scur = b.dataset.c; try { localStorage.setItem('am-cur', scur); } catch (_) { } return render(); }
 });
 document.addEventListener('change', e => {
-  const t = e.target; if (!t.dataset || !t.dataset.pa) return; const a = t.dataset.pa;
+  const t = e.target; if (!t.dataset) return; const a = t.dataset.pa || '';
+  if (!a && t.id !== 'emTpl') return;
   if (a === 'tick') return patch('tasks', t.dataset.id, { done: t.checked });
+  if (a === 'upload') { const fl = t.files; uploadFiles(fl); return; }
+  if (t.id === 'emTpl' && smod && smod.mode === 'email') { const tp = TPL[t.value]; $('#emSub').value = fillTpl(tp[0], smod.ctx); $('#emBody').value = fillTpl(tp[1], smod.ctx); return; }
   if (a === 'vis') return patch(t.dataset.k, t.dataset.id, { visible: t.checked });
   if (a === 'price-show') return patch('prices', t.dataset.id, { hidden: !t.checked }, true);
 });
@@ -328,11 +473,22 @@ document.addEventListener('submit', async e => {
   try { upsert('tasks', await api('POST', '/api/c/tasks', { title, due: today(), priority: 'Normal' })); render(); $('#qaddIn').focus(); }
   catch (err) { toast(err.message); i.value = title; }
 });
+['dragover', 'drop'].forEach(ev => document.addEventListener(ev, e => {
+  if (page !== 'files' || !G.connected) return; const dz = $('#drop'); if (!dz) return;
+  e.preventDefault(); dz.classList.toggle('on', ev === 'dragover');
+  if (ev === 'drop') uploadFiles(e.dataTransfer.files);
+}));
+document.addEventListener('dragleave', e => { const dz = $('#drop'); if (dz && e.target === dz) dz.classList.remove('on'); });
 window.addEventListener('hashchange', () => { const p = location.hash.slice(1); if (PAGES.includes(p) && p !== page) go(p); });
 
-window.AMP = { page: () => page, render, refresh: () => { if (page !== 'leads') safeRender(); } };
+window.AMP = { page: () => page, render, refresh: () => { if (page !== 'leads') safeRender(); }, google: () => G.connected };
+{ // result of the Google sign-in redirect
+  const q = new URLSearchParams(location.search).get('google');
+  if (q) { setTimeout(() => toast(q === 'ok' ? 'Google connected.' : q), 400); try { history.replaceState(null, '', '/studio/#conn'); } catch (_) { } page = 'conn'; }
+}
 renderNav();
 load();
+loadGoogle();
 setInterval(() => { if (!document.hidden) load(true); }, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(true); });
 }

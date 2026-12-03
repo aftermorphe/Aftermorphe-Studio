@@ -16,6 +16,7 @@ import (
 	"github.com/aftermorphe/aftermorphe-studio/internal/coll"
 	"github.com/aftermorphe/aftermorphe-studio/internal/config"
 	"github.com/aftermorphe/aftermorphe-studio/internal/gcp"
+	"github.com/aftermorphe/aftermorphe-studio/internal/google"
 	"github.com/aftermorphe/aftermorphe-studio/internal/httpapi"
 	"github.com/aftermorphe/aftermorphe-studio/internal/leads"
 	"github.com/aftermorphe/aftermorphe-studio/internal/mail"
@@ -75,9 +76,20 @@ func main() {
 		mailer = mail.SMTP{Host: cfg.SMTPHost, Port: cfg.SMTPPort, User: cfg.SMTPUser, Pass: cfg.SMTPPass, From: cfg.MailFrom}
 	}
 
+	gc := &google.Client{ClientID: cfg.GoogleClientID, ClientSecret: cfg.GoogleClientSecret, RedirectURL: cfg.PublicURL + "/api/google/callback"}
+	if cfg.GoogleTokenSecret != "" {
+		gc.Store = google.SecretStore{API: &gcp.Secrets{Project: cfg.GCPProject}, Name: cfg.GoogleTokenSecret}
+	} else {
+		gc.Store = &google.MemStore{}
+		if gc.Configured() {
+			log.Warn("GOOGLE_TOKEN_SECRET not set: the Google connection is lost on restart")
+		}
+	}
+
 	handler, err := httpapi.New(httpapi.Deps{
 		Store:         store,
 		Coll:          collections,
+		Google:        gc,
 		Sessions:      auth.Sessions{Secret: cfg.SessionSecret, Secure: cfg.SecureCookies},
 		AdminEmail:    cfg.AdminEmail,
 		Passwords:     passwords,

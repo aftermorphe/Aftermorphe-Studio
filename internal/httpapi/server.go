@@ -21,6 +21,7 @@ import (
 	"github.com/aftermorphe/aftermorphe-studio/internal/ai"
 	"github.com/aftermorphe/aftermorphe-studio/internal/auth"
 	"github.com/aftermorphe/aftermorphe-studio/internal/coll"
+	"github.com/aftermorphe/aftermorphe-studio/internal/google"
 	"github.com/aftermorphe/aftermorphe-studio/internal/leads"
 	"github.com/aftermorphe/aftermorphe-studio/internal/ratelimit"
 )
@@ -29,6 +30,7 @@ import (
 type Deps struct {
 	Store         *leads.Store
 	Coll          *coll.Store // clients, campaigns, invoices, content, tasks, website
+	Google        *google.Client
 	Sessions      auth.Sessions
 	AdminEmail    string
 	Passwords     auth.PasswordStore
@@ -98,6 +100,17 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("GET /api/meta", s.meta)
 	api.HandleFunc("POST /api/password/change", s.changePassword)
 	api.HandleFunc("GET /api/specs", s.collSpecs)
+	api.HandleFunc("GET /api/google/status", s.googleStatus)
+	api.HandleFunc("GET /api/google/start", s.googleStart)
+	api.HandleFunc("GET /api/google/callback", s.googleCallback)
+	api.HandleFunc("POST /api/google/disconnect", s.googleDisconnect)
+	api.HandleFunc("POST /api/google/email", s.googleEmail)
+	api.HandleFunc("POST /api/google/meet", s.googleMeet)
+	api.HandleFunc("GET /api/google/events", s.googleEvents)
+	api.HandleFunc("GET /api/google/files", s.googleFiles)
+	api.HandleFunc("POST /api/google/files", s.googleUpload)
+	api.HandleFunc("DELETE /api/google/files/{id}", s.googleTrash)
+	api.HandleFunc("POST /api/google/sheet", s.googleSheet)
 	api.HandleFunc("GET /api/c", s.collAll)
 	api.HandleFunc("GET /api/c/{key}", s.collList)
 	api.HandleFunc("POST /api/c/{key}", s.collCreate)
