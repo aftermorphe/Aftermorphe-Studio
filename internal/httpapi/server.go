@@ -423,7 +423,9 @@ func (st *static) serve(w http.ResponseWriter, r *http.Request, name string) {
 		// Browsers revalidate (cheap 304 via ETag); the CDN serves the page from
 		// the edge for 10 minutes and is purged on every deploy.
 		h.Set("Cache-Control", "public, max-age=0, s-maxage=600, stale-while-revalidate=86400")
-	case strings.HasSuffix(name, ".html"):
+	case !st.public || strings.HasSuffix(name, ".html"):
+		// Studio files: always revalidate (cheap 304 via ETag), so a deploy
+		// is picked up on the next load instead of after the cache expires.
 		h.Set("Cache-Control", "private, no-cache")
 	default:
 		h.Set("Cache-Control", "public, max-age=3600, s-maxage=86400, stale-while-revalidate=604800")
