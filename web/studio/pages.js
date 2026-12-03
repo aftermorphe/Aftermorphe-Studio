@@ -30,7 +30,7 @@ const NAV = [
   ['Money', [['Numbers', 'numbers'], ['Invoices', 'inv']]],
   ['Website', [['Testimonials', 'site-t'], ['Work', 'site-w'], ['Prices', 'site-p']]],
   ['Create', [['Decks & carousels', 'decks'], ['Files', 'files'], ['Skills', 'skills']]],
-  ['Connect', [['Connections', 'conn'], ['Ask Claude', 'ai']]],
+  ['Connect', [['Connections', 'conn'], ['Claude', 'ai']]],
 ];
 const PAGES = NAV.flatMap(g => g[1].map(x => x[1]));
 
@@ -240,7 +240,7 @@ function pFiles() {
   const up = `<label class="sbtn${G.uploading ? ' busy' : ''}">${G.uploading ? 'Uploading…' : '+ Upload files'}<input type="file" multiple hidden data-pa="upload"${G.uploading ? ' disabled' : ''}></label>`;
   return hd('Studio', 'files', `${G.files.length} file${G.files.length === 1 ? '' : 's'} in the “Aftermorphe Studio” folder on Drive. Up to 25 MB each.`, `<button type="button" class="sbtn ghost" data-pa="files-refresh">Refresh</button>` + up) +
     `<div class="drop" id="drop">Drop files here to upload</div>` +
-    (G.files.length ? `<div class="spanel"><table class="stbl stack"><thead><tr><th>Name</th><th>Modified</th><th class="n">Size</th><th></th></tr></thead><tbody>${G.files.map(f => `<tr><td>${f.iconLink ? `<img src="${esc(f.iconLink)}" alt="" width="16" height="16" style="vertical-align:-3px;margin-right:6px">` : ''}<a href="${esc(f.webViewLink)}" target="_blank" rel="noopener">${esc(f.name)}</a></td><td>${esc(new Date(f.modifiedTime).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}</td><td class="n">${fsize(f.size)}</td><td class="n"><button type="button" class="sm" data-ca="file-ai" data-id="${esc(f.id)}" data-n="${esc(f.name)}" data-m="${esc(f.mimeType)}">Ask Claude</button> <button type="button" class="sm" data-pa="file-del" data-id="${esc(f.id)}">${G.delId === f.id ? 'Confirm' : 'Delete'}</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="spanel"><p class="sempty">No files yet. Upload briefs, logos, photos and reports here.</p></div>');
+    (G.files.length ? `<div class="spanel"><table class="stbl stack"><thead><tr><th>Name</th><th>Modified</th><th class="n">Size</th><th></th></tr></thead><tbody>${G.files.map(f => `<tr><td>${f.iconLink ? `<img src="${esc(f.iconLink)}" alt="" width="16" height="16" style="vertical-align:-3px;margin-right:6px">` : ''}<a href="${esc(f.webViewLink)}" target="_blank" rel="noopener">${esc(f.name)}</a></td><td>${esc(new Date(f.modifiedTime).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}</td><td class="n">${fsize(f.size)}</td><td class="n"><button type="button" class="sm" data-pa="file-del" data-id="${esc(f.id)}">${G.delId === f.id ? 'Confirm' : 'Delete'}</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="spanel"><p class="sempty">No files yet. Upload briefs, logos, photos and reports here.</p></div>');
 }
 async function uploadFiles(list) {
   if (!list || !list.length || G.uploading) return;

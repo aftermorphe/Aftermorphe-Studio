@@ -1,139 +1,62 @@
-/* Studio phase 3: Ask Claude, Skills, Decks & carousels (PowerPoint, Drive, Canva).
-   Loaded after pages.js and uses its helpers (esc, hd, api, D, G, go, render, openEmail, openMeet, openForm…). */
+/* Studio phase 3: the Claude connector page, Skills, and Decks & carousels.
+   Claude itself runs in the admin's own Claude app (their plan); Studio is a
+   connector it uses. Loaded after pages.js and uses its helpers via window.AMP. */
 'use strict';
 {
 const P = window.AMP;
-const { esc, hd, api, toast, go, safeRender, load, openEmail, openMeet, upsert, newBtn, clientNames, pill, fdt, fsize, COLS, G } = P;
+const { esc, hd, api, toast, safeRender, upsert, newBtn, clientNames, pill, fdt, COLS, G } = P;
 const $ = q => document.querySelector(q);
-const A = () => window.AM;
 const render = () => P.render();
-let XM = null; // this file's own modal state
 
-const CL = { msgs: [], files: [], skill: '', busy: false };               // Ask Claude chat
-const DK = { client: '', type: 'proposal', brief: '', count: 8, theme: 'aftermorphe', files: [], outline: null, busy: '', msg: '', links: [] }; // deck builder
-const CV = { configured: false, connected: false, name: '', disc: false }; // Canva
-let META = null, SK = null;
+const CN = { info: null, show: false };
+const DK = { title: '', type: 'proposal', client: '', theme: 'aftermorphe', sections: [], busy: '', msg: '', links: [], paste: false };
+let SK = null;
 const DTYPES = [['proposal', 'Proposal & deliverables', 0], ['plan', 'Business plan deck', 0], ['services', 'Services overview deck', 0], ['report', 'Monthly report deck', 0], ['carousel', 'Instagram carousel', 1]];
 const THEMES = [['aftermorphe', 'Aftermorphe (warm, yellow accent)'], ['clean', 'Clean (white, blue accent)'], ['midnight', 'Midnight (dark, yellow accent)']];
-const OK_EXT = /\.(pdf|png|jpe?g|gif|webp|txt|md|markdown|csv|tsv|json|html?|xml|ya?ml)$/i;
-const MAXF = 10 * 1048576, MAXT = 20 * 1048576;
+const copy = (v, what) => navigator.clipboard ? navigator.clipboard.writeText(v).then(() => toast((what || 'Copied') + '.'), () => toast('Couldn’t copy. Select it and copy by hand.')) : toast('Select it and copy by hand.');
 
-async function loadMeta() {
-  try { META = await api('GET', '/api/meta'); } catch (_) { META = { ai: false }; }
-  try { Object.assign(CV, await api('GET', '/api/canva/status')); } catch (_) { }
-  if (['ai', 'skills', 'decks', 'conn'].includes(P.page())) safeRender();
-}
-async function loadSkills() {
-  try { SK = await api('GET', '/api/skills'); } catch (e) { SK = []; toast(e.message); }
-  if (['ai', 'skills', 'decks'].includes(P.page())) safeRender();
-}
-const builtins = () => (SK || []).filter(s => s.src === 'Built in');
-const allSkills = () => [...builtins(), ...P.D().skills.map(s => ({ id: s._id, name: String(s.name || 'Untitled'), desc: String(s.desc || ''), instructions: String(s.instructions || ''), src: s.src || 'Custom' }))];
-const noKey = what => `<div class="spanel"><p style="font-size:18px;max-width:60ch">${what} needs a Claude API key on the server.</p><p class="note">Create a key in the Anthropic Console, then add it in Google Cloud as the <b>ANTHROPIC_API_KEY</b> secret. Connections shows the steps.</p><button type="button" class="sbtn ghost" data-pa="go" data-p="conn">Open Connections</button></div>`;
+async function loadInfo() { try { CN.info = await api('GET', '/api/connector'); } catch (e) { toast(e.message); } if (P.page() === 'ai') safeRender(); }
+async function loadSkills() { try { SK = await api('GET', '/api/skills'); } catch (e) { SK = []; toast(e.message); } if (P.page() === 'skills') safeRender(); }
+const allSkills = () => [...(SK || []).filter(s => s.src === 'Built in'), ...P.D().skills.map(s => ({ id: s._id, name: String(s.name || 'Untitled'), desc: String(s.desc || ''), instructions: String(s.instructions || ''), src: s.src || 'Custom' }))];
 
-// ---------- attachments ----------
-const kindOf = a => /^image\//.test(a.type) || /\.(png|jpe?g|gif|webp)$/i.test(a.name) ? 'image' : /pdf$/i.test(a.type) || /\.pdf$/i.test(a.name) ? 'pdf' : 'text';
-function readFile(f) {
-  return new Promise(res => {
-    const a = { name: String(f.webkitRelativePath || f.name).slice(0, 200), type: f.type || '', size: f.size };
-    if (!OK_EXT.test(f.name)) { a.error = 'Claude reads PDFs, images and text files'; return res(a); }
-    if (f.size > MAXF) { a.error = 'over 10 MB'; return res(a); }
-    const r = new FileReader();
-    r.onload = () => { a.data = String(r.result).split(',')[1] || ''; a.kind = kindOf(a); res(a); };
-    r.onerror = () => { a.error = 'couldn’t be read'; res(a); };
-    r.readAsDataURL(f);
-  });
-}
-async function addFiles(list, files) {
-  let total = list.reduce((n, a) => n + (a.data ? a.size : 0), 0);
-  for (const f of [...files]) {
-    if (/(^|\/)\./.test(f.webkitRelativePath || f.name)) continue;
-    if (list.length >= 12) { toast('Up to 12 files at a time.'); break; }
-    const a = await readFile(f);
-    if (!a.error && total + a.size > MAXT) a.error = 'over the 20 MB total', delete a.data;
-    if (!a.error) total += a.size;
-    list.push(a);
-  }
-  render();
-}
-const fileList = list => list.filter(a => !a.error).map(a => a.drive ? { name: a.name, drive: a.drive } : { name: a.name, type: a.type, data: a.data });
-const tray = (list, t) => list.length ? `<div class="tray">${list.map((a, i) => `<span class="chipx${a.error ? ' bad' : ''}" title="${esc(a.error || '')}">${a.drive ? 'Drive · ' : ''}${esc(a.name.split('/').pop())}${a.error ? ' — ' + esc(a.error) : a.size ? ' · ' + fsize(a.size) : ''}<button type="button" data-ca="att-rm" data-t="${t}" data-i="${i}" aria-label="Remove ${esc(a.name)}">✕</button></span>`).join('')}</div>` : '';
-const attBar = (t, note) => `<div class="attbar"><label class="sbtn ghost">+ Files<input type="file" multiple hidden data-ca="pick" data-t="${t}"></label><button type="button" class="sbtn ghost" data-ca="pick-drive" data-t="${t}">From Drive</button><span class="note">${note || 'or drop files here · PDF, images, text, CSV'}</span></div>`;
-const listFor = t => t === 'deck' ? DK.files : CL.files;
-
-async function pickDrive(t) {
-  if (!G.connected) { toast('Connect Google to attach Drive files.'); return go('conn'); }
-  if (G.files === null) { try { G.files = await api('GET', '/api/google/files'); } catch (e) { return toast(e.message); } }
-  const ok = G.files.filter(f => OK_EXT.test(f.name) || /^application\/vnd\.google-apps\.(document|spreadsheet|presentation)$/.test(f.mimeType));
-  XM = { mode: 'pick', t };
-  $('#sform').innerHTML = `<h3>Attach from Drive</h3><p class="full note" style="margin:0">Files in the “Aftermorphe Studio” folder. Google Docs and Sheets are read as text.</p>
-  <div class="full slist" style="max-height:50vh;overflow:auto">${ok.length ? ok.map(f => `<label class="sitem"><input type="checkbox" value="${esc(f.id)}" data-n="${esc(f.name)}" data-m="${esc(f.mimeType)}"> <span style="flex:1;min-width:0;overflow-wrap:anywhere">${esc(f.name)}</span><small>${fsize(f.size)}</small></label>`).join('') : '<p class="sempty">No readable files in the folder yet. Upload PDFs, images or text files on the Files page.</p>'}</div>
-  <div class="row"><button type="button" class="sbtn" data-ca="pick-drive-go">Attach</button><button type="button" class="sbtn ghost" data-pa="mclose">Cancel</button></div>`;
-  $('#smodal').hidden = false;
-}
-
-// ---------- Ask Claude ----------
-const CHIPS = ['Which leads should I follow up with this week?', 'Write a follow-up email for my newest lead', 'Draft a 3-month proposal outline for my newest client and send it to the deck builder', 'Give me 5 carousel hooks for this week and save them as ideas', 'Which invoices are overdue? Draft a polite reminder'];
-const fmt = t => esc(t).replace(/\*\*([^*\n]+)\*\*/g, '<b>$1</b>');
-function actBtns(m, mi) {
-  if (!m.actions || !m.actions.length) return '';
-  const lab = a => a.type === 'email' ? `Open email draft${a.subject ? ': ' + a.subject : ''}` : a.type === 'meeting' ? `Open meeting: ${a.title || 'call'}` : `Open in deck builder: ${a.title || 'outline'}`;
-  return `<span class="bacts">${m.actions.map((a, ai) => `<button type="button" class="sbtn ghost" data-ca="act" data-m="${mi}" data-a="${ai}">${esc(lab(a).slice(0, 80))}</button>`).join('')}</span>`;
-}
-function pAI() {
-  if (!META) return hd('Ask', 'Claude', 'Loading…');
-  if (!META.ai) return hd('Ask', 'Claude', '') + noKey('Ask Claude');
-  if (SK === null) loadSkills();
-  const S = allSkills();
-  const head = hd('Ask', 'Claude', 'Reads your Studio data and the files you attach. It can add tasks and ideas; emails, meetings and decks open as drafts for you to check.',
-    `<select class="sel" id="aiSkill" aria-label="Skill"><option value="">No skill</option>${S.map(s => `<option value="${esc(s.id)}"${CL.skill === s.id ? ' selected' : ''}>${esc(s.name)}</option>`).join('')}</select>${CL.msgs.length ? '<button type="button" class="sbtn ghost" data-ca="ai-clear">New chat</button>' : ''}`);
-  const log = CL.msgs.length ? CL.msgs.map((m, i) => `<div class="bub ${m.role}${m.err ? ' err' : ''}">${fmt(m.text)}${m.files && m.files.length ? `<span class="bfiles">${m.files.map(esc).join(' · ')}</span>` : ''}${m.skipped && m.skipped.length ? `<span class="bfiles">Not read: ${m.skipped.map(esc).join('; ')}</span>` : ''}${actBtns(m, i)}</div>`).join('')
-    : `<div class="chips">${CHIPS.map(c => `<button type="button" class="sbtn ghost" data-ca="ai-chip" data-q="${esc(c)}">${esc(c)}</button>`).join('')}</div>`;
-  return head + `<div class="chat" id="chatLog" aria-live="polite">${log}${CL.busy ? '<div class="bub assistant think">Thinking<span>.</span><span>.</span><span>.</span></div>' : ''}</div>
-  ${CL.files.length ? '<p class="note" style="margin:10px 0 0">Attached to this chat — Claude sees these with every message:</p>' : ''}${tray(CL.files, 'chat')}${attBar('chat')}
-  <form class="qadd" id="aiForm" style="margin-top:8px"><textarea id="aiIn" rows="1" placeholder="Ask anything about your leads, clients, money or content…" aria-label="Message Claude"${CL.busy ? ' disabled' : ''}></textarea><button class="sbtn" type="submit"${CL.busy ? ' disabled' : ''}>Send</button></form>`;
-}
-function scrollChat() { const l = $('#chatLog'); if (l) l.scrollTop = l.scrollHeight; }
-async function aiSend(q) {
-  q = String(q || '').trim(); if (!q || CL.busy) return;
-  const sent = CL.files.filter(a => !a.error).map(a => a.name.split('/').pop());
-  CL.msgs.push({ role: 'user', text: q, files: CL.msgs.some(m => m.role === 'user') ? [] : sent });
-  CL.busy = true; render(); scrollChat();
-  try {
-    const r = await api('POST', '/api/ai/chat', { messages: CL.msgs.filter(m => !m.err).map(m => ({ role: m.role, text: m.text })), skill: CL.skill, files: fileList(CL.files) });
-    CL.msgs.push({ role: 'assistant', text: r.text || '(no answer)', actions: r.actions || [], skipped: r.skipped || [] });
-    if (r.changed && r.changed.length) { load(true); toast('Saved to Studio: ' + r.changed.map(k => k === 'posts' ? 'content plan' : k).join(', ') + '.'); }
-  } catch (e) { CL.msgs.push({ role: 'assistant', text: e.message, err: true }); }
-  CL.busy = false;
-  if (P.page() === 'ai') { render(); scrollChat(); const i = $('#aiIn'); if (i) i.focus(); }
-}
-function runAction(a) {
-  if (a.type === 'email') {
-    openEmail({ to: a.to, lead: a.lead || '', tpl: 'Blank' });
-    if (!$('#emSub')) return;
-    $('#emSub').value = a.subject || ''; $('#emBody').value = a.body || '';
-  } else if (a.type === 'meeting') {
-    openMeet({ to: a.guests || '', lead: a.lead || '' });
-    if (!$('#mtTitle')) return;
-    if (a.title) $('#mtTitle').value = a.title;
-    if (a.date) $('#mtDate').value = a.date;
-    if (a.time) $('#mtTime').value = a.time;
-    if (a.minutes) $('#mtMin').value = String(a.minutes);
-    if (a.agenda) $('#mtDesc').value = a.agenda;
-  } else if (a.type === 'deck') {
-    Object.assign(DK, { type: DTYPES.some(d => d[0] === a.deckType) ? a.deckType : 'proposal', client: clientNames().includes(a.client) ? a.client : DK.client, brief: a.brief || DK.brief, outline: { title: a.title || '', sections: (a.sections || []).map(s => ({ title: s.title || '', points: s.points || [] })) }, msg: 'Outline from Ask Claude. Edit anything, then build it.', links: [] });
-    DK.count = DK.outline.sections.length || DK.count;
-    go('decks');
-  }
+// ---------- Claude (connector) ----------
+const PROMPTS = [
+  'Using Aftermorphe Studio, what should I focus on today?',
+  'Which leads need a follow-up this week? Draft a short WhatsApp message for each.',
+  'Add a lead: Priya Sen, Sunrise Bakery, priya@sunrise.in, from Instagram, wants Meta ads. Follow up on Friday.',
+  'Which invoices are overdue? Draft polite reminders and show them to me before sending anything.',
+  'Using the Carousel writer skill, write a 7-slide carousel on why bakeries should run Meta ads, then build it as a PowerPoint carousel in Drive.',
+  'Draft a 3-month proposal for my newest client using the Proposal skill, then create it in Canva on my brand kit.',
+  'Plan 8 Instagram posts for next month in the content planner.',
+];
+function pClaude() {
+  if (!CN.info) { loadInfo(); return hd('Use with', 'Claude', 'Loading…'); }
+  const i = CN.info, dots = '•'.repeat(24);
+  return hd('Use with', 'Claude', 'Your own Claude does the thinking, on your Claude plan, with no API key and no extra bill. Studio is a connector Claude uses to read and update your leads, clients, invoices, tasks and content.') +
+    `<div class="sgrid2"><div class="spanel"><h2>1 · Add the connector</h2>
+    <ol class="steps"><li>In Claude (web or desktop), open <b>Settings → Connectors</b> and choose <b>Add custom connector</b>.</li><li>Name it <b>Aftermorphe Studio</b>.</li><li>Paste this as the server URL, then click Add. If Claude asks about sign-in, choose <b>No sign in</b>.</li></ol>
+    <div class="cfield"><code>${CN.show ? esc(i.urlWithToken) : esc(i.url) + '/' + dots}</code><button type="button" class="sbtn ghost sm2" data-ca="cn-show">${CN.show ? 'Hide' : 'Show'}</button><button type="button" class="sbtn sm2" data-ca="cn-copy" data-v="url">Copy URL</button></div>
+    <details class="more"><summary>More private: keep the token out of the URL</summary><p>Use <code>${esc(i.url)}</code> as the server URL, and under <b>Request headers</b> add <code>Authorization</code> with the value <code>Bearer ${CN.show ? esc(i.token) : dots}</code>.</p><button type="button" class="sbtn ghost sm2" data-ca="cn-copy" data-v="token">Copy “Bearer …” value</button></details>
+    <p class="note">The token works like a password for these tools, so keep it private. To change it, change the SESSION_SECRET secret in Google Cloud (that also signs you out of Studio).</p></div>
+    <div class="spanel"><h2>2 · Ask Claude</h2><p class="note" style="margin-top:0">Works best inside your Claude project “Aftermorphe”. Click one to copy it.</p><div class="slist">${PROMPTS.map(p => `<button type="button" class="sitem pbtn" data-ca="cn-prompt" data-v="${esc(p)}">${esc(p)}</button>`).join('')}</div></div></div>
+    <div class="spanel"><h2>What Claude can do in Studio</h2><ul class="conn">${[
+      'See a snapshot: pipeline, follow-ups due, overdue invoices, tasks, this week’s content',
+      'Read and search leads, clients, campaigns, invoices, tasks, content plan, designs, prices and Drive files',
+      'Add leads, move them through stages, log calls and notes',
+      'Add and update clients, campaigns, invoices, tasks and posts',
+      'Use your skills (house styles for carousels, proposals, reports, ad copy)',
+      'Send email from Gmail and book calls with Meet links, after you approve them',
+      'Build branded PowerPoint decks and carousels into your Drive folder'].map(t => `<li><span class="ok">✓</span> ${t}</li>`).join('')}</ul>
+    <p class="note">Claude asks before using a tool that changes something, unless you’ve told it to always allow that tool. For designs on your Canva brand kit, also turn on the <b>Canva</b> connector in Claude: Claude writes the outline from Studio and builds it in Canva.</p></div>`;
 }
 
 // ---------- Skills ----------
 function pSkills() {
   if (SK === null) { loadSkills(); return hd('Studio', 'skills', 'Loading…'); }
   const S = allSkills();
-  return hd('Studio', 'skills', 'Instructions Claude follows in Ask Claude and the deck builder.',
+  return hd('Studio', 'skills', 'House styles Claude follows. Ask Claude to “use the Carousel writer skill” and it reads it from Studio.',
     `${newBtn('skills', 'New skill', { src: 'Custom' })}<label class="sbtn ghost">Import SKILL.md<input type="file" accept=".md,text/markdown" multiple hidden data-ca="skill-import"></label><label class="sbtn ghost">Import a skills folder<input type="file" webkitdirectory multiple hidden data-ca="skill-import"></label>`) +
-    `<div class="ideas">${S.map((s, i) => `<article class="idea" style="background:var(--${COLS[i % COLS.length]});cursor:default"><b>${esc(s.name)}</b><span style="font-size:14px">${esc(s.desc || '')}</span><span class="tagrow"><span class="tag">${esc(s.src)}</span></span><div class="kb">${s.src === 'Built in' ? `<button type="button" data-ca="skill-view" data-id="${esc(s.id)}">View</button>` : `<button type="button" data-pa="edit" data-k="skills" data-id="${esc(s.id)}">Edit</button>`}<button type="button" data-ca="skill-use" data-id="${esc(s.id)}">Use in Ask Claude</button></div></article>`).join('')}</div>
+    `<div class="ideas">${S.map((s, i) => `<article class="idea" style="background:var(--${COLS[i % COLS.length]});cursor:default"><b>${esc(s.name)}</b><span style="font-size:14px">${esc(s.desc || '')}</span><span class="tagrow"><span class="tag">${esc(s.src)}</span></span><div class="kb"><button type="button" data-ca="skill-view" data-id="${esc(s.id)}">View</button>${s.src === 'Built in' ? '' : `<button type="button" data-pa="edit" data-k="skills" data-id="${esc(s.id)}">Edit</button>`}<button type="button" data-ca="skill-copy" data-n="${esc(s.name)}">Copy prompt</button></div></article>`).join('')}</div>
   <p class="note" style="margin-top:14px">Importing a SKILL.md copies its name, description and instructions into Studio (saved in Notion). Scripts or other files inside a skill don’t run here.</p>`;
 }
 async function importSkills(files) {
@@ -150,177 +73,105 @@ async function importSkills(files) {
 
 // ---------- Decks & carousels ----------
 const dtype = () => DTYPES.find(d => d[0] === DK.type) || DTYPES[0];
+// parseOutline reads an outline pasted from Claude: "# Title", then slide
+// titles (headings, "Slide 3: …" or plain lines) each followed by "- points".
+function parseOutline(text) {
+  let title = '', cur = null; const out = [];
+  for (let line of String(text).split(/\r?\n/)) {
+    line = line.trim(); if (!line) continue;
+    if (/^#\s+/.test(line) && !title && !out.length) { title = line.replace(/^#\s+/, '').replace(/\*\*/g, ''); continue; }
+    const pt = /^([-*•–])\s+(.*)$/.exec(line);
+    if (pt && cur) { cur.points.push(pt[2].replace(/\*\*/g, '')); continue; }
+    const t = line.replace(/^#+\s*/, '').replace(/^slide\s*\d+\s*[:.–-]\s*/i, '').replace(/^\d+[.)]\s+/, '').replace(/\*\*/g, '').trim();
+    if (!t) continue;
+    cur = { title: t, points: [] }; out.push(cur);
+  }
+  return { title, sections: out.slice(0, 30) };
+}
 function pDecks() {
-  const dt = dtype(), ol = DK.outline, ai = META && META.ai;
-  const opts = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`).join('');
+  const dt = dtype(), opts = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`).join('');
   const designs = [...P.D().designs].sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')));
-  const canvaBtn = !CV.configured ? '' : CV.connected ? `<button type="button" class="sbtn" data-ca="d-canva"${DK.busy ? ' disabled' : ''}>Create in Canva</button>` : `<button type="button" class="sbtn ghost" data-ca="cv-connect">Connect Canva</button>`;
-  return hd('Decks &', 'carousels', 'Claude drafts the outline from your brief and files. You edit it. Studio builds a branded PowerPoint you can download, save to Drive or open in Canva.') +
-    `<div class="sgrid2"><div class="spanel"><h2>1 · Brief</h2><div class="dform">
-    <label>Client<select data-dk="client"><option value="">Aftermorphe (our own brand)</option>${clientNames().map(c => `<option${DK.client === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
+  const S = DK.sections;
+  return hd('Decks &', 'carousels', 'Ask Claude to write the outline (or to build the deck itself through the Studio connector), or write and paste it here. Studio turns it into a branded PowerPoint.') +
+    `<div class="spanel"><div class="dform">
+    <label class="full">Title<input data-dk="title" value="${esc(DK.title)}" maxlength="140" placeholder="e.g. 3-month growth plan for Sunrise Bakery"></label>
     <label>What to make<select data-dk="type">${opts(DTYPES, DK.type)}</select></label>
-    <label>${dt[2] ? 'Carousel slides' : 'Slides'}<input type="number" min="3" max="20" data-dk="count" value="${esc(DK.count)}"></label>
+    <label>Client<select data-dk="client"><option value="">Aftermorphe (our own brand)</option>${clientNames().map(c => `<option${DK.client === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
     <label>Style<select data-dk="theme">${opts(THEMES, DK.theme)}</select></label>
-    <label class="full">Brief: what it’s for, what you provide, what you will provide<textarea data-dk="brief" placeholder="e.g. 3-month growth proposal for a Kolkata bakery: Meta ads + 8 carousels a month + Google Business Profile. Show deliverables per month and investment.">${esc(DK.brief)}</textarea></label></div>
-    ${tray(DK.files, 'deck')}${attBar('deck', 'Briefs, reports, brand guides')}
-    <div class="row3">${ai ? `<button type="button" class="sbtn" data-ca="d-outline"${DK.busy ? ' disabled' : ''}>${DK.busy === 'outline' ? 'Claude is drafting…' : '✦ Draft outline with Claude'}</button>` : '<span class="note">Add a Claude API key to draft outlines with Claude.</span>'}<button type="button" class="sbtn ghost" data-ca="d-blank">Start blank</button></div></div>
-    <div class="spanel"><h2>2 · Outline</h2>${ol ? `<label class="dtitle">Title<input data-o="title" value="${esc(ol.title || '')}" maxlength="140"></label><div class="olist">${ol.sections.map((s, i) => `<div class="osec"><div class="ohd"><b>${dt[2] ? i + 1 : i + 2}</b><input data-oi="${i}" data-of="title" value="${esc(s.title || '')}" aria-label="Slide ${i + 1} title" maxlength="160"><button type="button" data-ca="o-up" data-i="${i}" aria-label="Move up">↑</button><button type="button" data-ca="o-dn" data-i="${i}" aria-label="Move down">↓</button><button type="button" data-ca="o-rm" data-i="${i}" aria-label="Remove slide">✕</button></div><textarea data-oi="${i}" data-of="points" aria-label="Slide ${i + 1} points, one per line" placeholder="One point per line">${esc((s.points || []).join('\n'))}</textarea></div>`).join('')}</div>
-    <p class="note" style="margin:8px 0 0">${dt[2] ? 'Slide 1 is the hook; the last slide is the call to action.' : 'Studio adds a cover slide from the title.'}</p>
-    <div class="row3"><button type="button" class="sbtn ghost" data-ca="o-add">+ Add slide</button><button type="button" class="sbtn ghost" data-ca="d-pptx"${DK.busy ? ' disabled' : ''}>Download PowerPoint</button>${G.connected ? `<button type="button" class="sbtn ghost" data-ca="d-drive"${DK.busy ? ' disabled' : ''}>Save to Drive</button>` : ''}${canvaBtn}</div>` : '<p class="sempty">Draft an outline with Claude, start blank, or send one here from Ask Claude.</p>'}
-    <p class="smsg" id="dmsg">${esc(DK.msg)}</p>${DK.links.map(l => `<a class="sbtn ghost" style="display:inline-flex;align-items:center;margin:4px 6px 0 0" href="${esc(l[1])}" target="_blank" rel="noopener">${esc(l[0])}</a>`).join('')}</div></div>
-    <div class="spanel"><h2>Your designs</h2>${designs.length ? `<div class="slist">${designs.map(x => `<div class="sitem">${pill(x.type || 'Design', 'peach')}<span style="flex:1;min-width:0"><b>${esc(x.title || 'Untitled')}</b> <small style="margin:0">${esc(x.client || 'Aftermorphe')} · ${fdt(x.created)}${x.slides ? ' · ' + esc(x.slides) + ' slides' : ''}</small></span>${x.designId ? `<a class="sbtn ghost sm2" href="/api/canva/open/${encodeURIComponent(x.designId)}" target="_blank" rel="noopener">Open in Canva</a><select class="sel" data-xfmt="${esc(x._id)}" aria-label="Export format"><option value="pdf">PDF</option><option value="pptx">PowerPoint</option><option value="png">PNG images</option></select><button type="button" class="sbtn ghost sm2" data-ca="d-export" data-id="${esc(x._id)}">Export</button>` : ''}${x.file ? `<a class="sbtn ghost sm2" href="${esc(x.file)}" target="_blank" rel="noopener">Open in Drive</a>` : ''}</div>`).join('')}</div>` : '<p class="sempty">Decks you save to Drive or create in Canva are listed here.</p>'}</div>`;
+    <label><span>&nbsp;</span><button type="button" class="sbtn ghost" data-ca="d-paste-toggle">${DK.paste ? 'Close paste box' : 'Paste an outline from Claude'}</button></label></div>
+    ${DK.paste ? `<div class="dform" style="margin-top:10px"><label class="full">Outline<textarea id="dPaste" placeholder="# Growth plan for Sunrise Bakery&#10;Where you are today&#10;- 2,400 followers&#10;- No reviews plan&#10;Our approach&#10;- Meta ads&#10;- 8 carousels a month"></textarea></label></div><div class="row3"><button type="button" class="sbtn" data-ca="d-paste">Use this outline</button><span class="note">Slide titles on their own lines, points starting with “-”.</span></div>` : ''}
+    <h2 style="margin-top:18px">Slides</h2>${S.length ? `<div class="olist">${S.map((s, i) => `<div class="osec"><div class="ohd"><b>${dt[2] ? i + 1 : i + 2}</b><input data-oi="${i}" data-of="title" value="${esc(s.title || '')}" aria-label="Slide ${i + 1} title" maxlength="160"><button type="button" data-ca="o-up" data-i="${i}" aria-label="Move up">↑</button><button type="button" data-ca="o-dn" data-i="${i}" aria-label="Move down">↓</button><button type="button" data-ca="o-rm" data-i="${i}" aria-label="Remove slide">✕</button></div><textarea data-oi="${i}" data-of="points" aria-label="Slide ${i + 1} points, one per line" placeholder="One point per line">${esc((s.points || []).join('\n'))}</textarea></div>`).join('')}</div>` : '<p class="sempty">No slides yet. Add some, or paste an outline.</p>'}
+    <p class="note" style="margin:8px 0 0">${dt[2] ? 'Slide 1 is the hook; the last slide is the call to action. 1080×1350 portrait.' : 'Studio adds a cover slide from the title. 16:9.'}</p>
+    <div class="row3"><button type="button" class="sbtn ghost" data-ca="o-add">+ Add slide</button><button type="button" class="sbtn" data-ca="d-pptx"${DK.busy || !S.length ? ' disabled' : ''}>Download PowerPoint</button>${G.connected ? `<button type="button" class="sbtn ghost" data-ca="d-drive"${DK.busy || !S.length ? ' disabled' : ''}>Save to Drive</button>` : ''}${S.length ? '<button type="button" class="sbtn ghost" data-ca="d-clear">Clear</button>' : ''}</div>
+    <p class="smsg" id="dmsg">${esc(DK.msg)}</p>${DK.links.map(l => `<a class="sbtn ghost sm2" style="margin:4px 6px 0 0" href="${esc(l[1])}" target="_blank" rel="noopener">${esc(l[0])}</a>`).join('')}</div>
+    <div class="spanel"><h2>Your designs</h2>${designs.length ? `<div class="slist">${designs.map(x => `<div class="sitem">${pill(x.type || 'Design', 'peach')}<span style="flex:1;min-width:0"><b>${esc(x.title || 'Untitled')}</b> <small style="margin:0">${esc(x.client || 'Aftermorphe')} · ${fdt(x.created)}${x.slides ? ' · ' + esc(x.slides) + ' slides' : ''}</small></span>${x.file ? `<a class="sbtn ghost sm2" href="${esc(x.file)}" target="_blank" rel="noopener">Open in Drive</a>` : ''}</div>`).join('')}</div>` : '<p class="sempty">Decks saved to Drive, from here or by Claude, are listed here.</p>'}</div>`;
 }
-function outlineBody() {
-  const dt = dtype(), ol = DK.outline;
-  return { title: ol.title, type: dt[0], client: DK.client, theme: DK.theme, sections: ol.sections.map(s => ({ title: String(s.title || ''), points: (Array.isArray(s.points) ? s.points : String(s.points || '').split('\n')).map(p => p.trim()).filter(Boolean) })).filter(s => s.title || s.points.length) };
+function deckBody() {
+  return { title: DK.title, type: DK.type, client: DK.client, theme: DK.theme, sections: DK.sections.map(s => ({ title: String(s.title || ''), points: (Array.isArray(s.points) ? s.points : String(s.points || '').split('\n')).map(p => p.trim()).filter(Boolean) })).filter(s => s.title || s.points.length) };
 }
-const dmsg = (t, links) => { DK.msg = t; DK.links = links || []; const m = $('#dmsg'); if (m && !links) m.textContent = t; else render(); };
-async function draftOutline() {
-  if (DK.busy) return;
-  DK.busy = 'outline'; DK.msg = 'Claude is drafting the outline. This takes up to a minute.'; DK.links = []; render();
-  try {
-    const r = await api('POST', '/api/decks/outline', { type: DK.type, client: DK.client, brief: DK.brief, count: +DK.count || 8, files: fileList(DK.files) });
-    DK.outline = { title: r.title, sections: r.sections };
-    DK.msg = 'Outline ready. Edit anything, then build it.' + (r.skipped && r.skipped.length ? ' Not read: ' + r.skipped.join('; ') : '');
-  } catch (e) { DK.msg = e.message; }
-  DK.busy = ''; render();
-}
+const dmsg = (t, links) => { DK.msg = t; DK.links = links || []; render(); };
 async function deckPPTX() {
-  const body = outlineBody(); if (!body.sections.length) return dmsg('Add at least one slide first.');
   DK.busy = 'pptx'; dmsg('Building the PowerPoint…');
   try {
-    const r = await fetch('/api/decks/pptx', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Studio': '1' }, body: JSON.stringify(body) });
+    const r = await fetch('/api/decks/pptx', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Studio': '1' }, body: JSON.stringify(deckBody()) });
     if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(d.error || 'Couldn’t build the file.'); }
     const blob = await r.blob(), m = /filename\*=UTF-8''([^;]+)/.exec(r.headers.get('Content-Disposition') || '');
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = m ? decodeURIComponent(m[1]) : 'Deck.pptx';
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-    DK.busy = ''; dmsg('Downloaded. It opens in PowerPoint, Keynote and Google Slides.');
+    DK.busy = ''; dmsg('Downloaded. It opens in PowerPoint, Keynote and Google Slides, and you can upload it to Canva.');
   } catch (e) { DK.busy = ''; dmsg(e.message); }
-  render();
 }
 async function deckDrive() {
-  const body = outlineBody(); if (!body.sections.length) return dmsg('Add at least one slide first.');
-  DK.busy = 'drive'; render(); dmsg('Saving to Drive…');
+  DK.busy = 'drive'; dmsg('Saving to Drive…');
   try {
-    const r = await api('POST', '/api/decks/drive', body);
+    const r = await api('POST', '/api/decks/drive', deckBody());
     if (r.design && r.design._id) upsert('designs', r.design);
     DK.busy = ''; dmsg('Saved to the Aftermorphe Studio folder on Drive.', [['Open in Drive', r.file.webViewLink]]);
-  } catch (e) { DK.busy = ''; dmsg(e.message); render(); }
-}
-const sleep = ms => new Promise(r => setTimeout(r, ms));
-async function deckCanva() {
-  const body = outlineBody(); if (!body.sections.length) return dmsg('Add at least one slide first.');
-  DK.busy = 'canva'; render(); dmsg('Sending to Canva. Imports usually take under a minute…');
-  try {
-    let r = await fetch('/api/decks/canva', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Studio': '1' }, body: JSON.stringify(body) });
-    let d = await r.json().catch(() => ({}));
-    for (let i = 0; r.status === 202 && i < 30; i++) {
-      dmsg(`Canva is still importing… (${i + 1})`); await sleep(4000);
-      r = await fetch('/api/canva/import/' + encodeURIComponent(d.job), { credentials: 'same-origin', headers: { 'X-Studio': '1' } });
-      d = await r.json().catch(() => ({}));
-    }
-    if (!r.ok || r.status === 202) throw new Error(d.error || 'Canva is taking a long time. Check your Canva recent designs.');
-    if (d.design && d.design._id) upsert('designs', d.design);
-    DK.busy = ''; dmsg('Ready in Canva. Edit it there, then export from “Your designs”.', d.editUrl ? [['Open in Canva', d.editUrl]] : []);
-  } catch (e) { DK.busy = ''; dmsg(e.message); render(); }
-}
-async function exportDesign(id, drive) {
-  const x = P.D().designs.find(y => y._id === id); if (!x) return;
-  const sel = document.querySelector(`[data-xfmt="${CSS.escape(id)}"]`), fmt2 = sel ? sel.value : (XM && XM.fmt) || 'pdf';
-  XM = { mode: 'export', id, fmt: fmt2 };
-  $('#sform').innerHTML = `<h3>Exporting “${esc(x.title || 'design')}”</h3><p class="smsg full" id="smsg">${drive ? 'Exporting and saving to Drive…' : `Asking Canva for a ${esc(fmt2.toUpperCase())}…`}</p><div class="row"><button type="button" class="sbtn ghost" data-pa="mclose">Close</button></div>`;
-  $('#smodal').hidden = false;
-  try {
-    const r = await api('POST', '/api/canva/export', { designId: x.designId, format: fmt2, title: x.title || 'Design', drive: !!drive });
-    if (!XM || XM.id !== id) return;
-    const links = drive ? (r.files || []).map((f, i) => [`Open in Drive${r.files.length > 1 ? ' · ' + (i + 1) : ''}`, f.webViewLink]) : r.urls.map((u, i) => [`Download ${fmt2.toUpperCase()}${r.urls.length > 1 ? ' · page ' + (i + 1) : ''}`, u]);
-    $('#sform').innerHTML = `<h3>${drive ? 'Saved to Drive' : 'Export ready'}</h3><p class="full note" style="margin:0">${drive ? 'In the Aftermorphe Studio folder.' : 'Download links work for a limited time.'}</p><div class="full" style="display:flex;flex-wrap:wrap;gap:8px">${links.map(l => `<a class="sbtn ghost" href="${esc(l[1])}" target="_blank" rel="noopener">${esc(l[0])}</a>`).join('')}</div><div class="row">${!drive && G.connected ? '<button type="button" class="sbtn" data-ca="d-export-drive">Save to Drive instead</button>' : ''}<button type="button" class="sbtn ghost" data-pa="mclose">Done</button></div>`;
-  } catch (e) { const m = $('#smsg'); if (m) m.textContent = e.message; }
+  } catch (e) { DK.busy = ''; dmsg(e.message); }
 }
 
 // ---------- Connections cards (used by pConn in pages.js) ----------
 function connCards() {
-  const tick = t => `<li><span class="ok">✓</span> ${t}</li>`;
-  const claude = !META ? '<p class="note">Checking…</p>' : META.ai
-    ? `<p>On, using <b>${esc(META.aiModel || 'Claude')}</b>.</p><ul class="conn">${tick('Ask Claude: questions, drafts, tasks and ideas')}${tick('Deck builder: outlines from your brief and files')}${tick('Leads: qualify a lead, read a pasted DM')}</ul><p class="note">Usage is billed to your Anthropic account. Set a monthly limit in the Anthropic Console.</p>`
-    : `<p style="max-width:62ch">Add your Claude API key to turn on Ask Claude, the deck outline writer and the lead helpers.</p><ol class="steps"><li>Open console.anthropic.com, add credit, and create an API key.</li><li>In Google Cloud → Secret Manager, create a secret named <b>ANTHROPIC_API_KEY</b> with the key as its value.</li><li>Ask Claude to wire it into Cloud Run (or add it under the service’s Variables &amp; Secrets).</li></ol>`;
-  const canva = !CV.configured
-    ? `<p style="max-width:62ch">Create decks and carousels as editable Canva designs, and export them as PDF, PowerPoint or images.</p><p class="note">Needs a Canva integration on the server (a client ID and secret from canva.com/developers). Until then, the deck builder still downloads PowerPoint files and saves them to Drive.</p>`
-    : !CV.connected ? `<p style="max-width:62ch">Sign in once with the agency’s Canva account. Decks you build in Studio then open in Canva as editable designs.</p><button type="button" class="sbtn" data-ca="cv-connect">Connect Canva</button>`
-      : `<p>Connected${CV.name ? ' as <b>' + esc(CV.name) + '</b>' : ''}${CV.connectedAt ? ' since ' + esc(new Date(CV.connectedAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })) : ''}.</p><ul class="conn">${tick('Turn deck outlines into editable Canva designs')}${tick('Export designs as PDF, PowerPoint or PNG')}${tick('Save exports straight to Drive')}</ul><button type="button" class="sbtn ghost warn" data-ca="cv-disc">${CV.disc ? 'Confirm disconnect' : 'Disconnect Canva'}</button>`;
-  return `<div class="sgrid2"><div class="spanel"><h2>Claude</h2>${claude}</div><div class="spanel"><h2>Canva</h2>${canva}</div></div>`;
+  return `<div class="sgrid2"><div class="spanel"><h2>Claude</h2><p style="max-width:62ch">Use Studio from your own Claude app, on your Claude plan. Add Studio as a connector once, then ask Claude about leads, money and content, or have it update Studio for you.</p><button type="button" class="sbtn" data-pa="go" data-p="ai">Set up the Claude connector</button></div>
+  <div class="spanel"><h2>Canva</h2><p style="max-width:62ch">Turn on Canva’s own connector in Claude (Settings → Connectors → Canva). Claude can then take an outline from Studio and build it in Canva on your brand kit.</p><p class="note">Studio’s deck builder also makes PowerPoint files you can upload to Canva.</p></div></div>`;
 }
 
 // ---------- events ----------
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-ca]'); if (!b || b.tagName === 'INPUT') return; const a = b.dataset.ca;
-  if (a === 'ai-chip') return aiSend(b.dataset.q);
-  if (a === 'ai-clear') { CL.msgs = []; CL.files = []; return render(); }
-  if (a === 'act') { const m = CL.msgs[+b.dataset.m]; return m && runAction(m.actions[+b.dataset.a]); }
-  if (a === 'att-rm') { listFor(b.dataset.t).splice(+b.dataset.i, 1); return render(); }
-  if (a === 'pick-drive') return pickDrive(b.dataset.t);
-  if (a === 'pick-drive-go') {
-    const list = listFor(XM.t);
-    document.querySelectorAll('#sform input[type=checkbox]:checked').forEach(c => { if (list.length < 12 && !list.some(x => x.drive === c.value)) list.push({ name: c.dataset.n, drive: c.value, type: c.dataset.m }); });
-    XM = null; A().closeModal(); return render();
-  }
-  if (a === 'file-ai') { if (!CL.files.some(x => x.drive === b.dataset.id)) CL.files.push({ name: b.dataset.n, drive: b.dataset.id, type: b.dataset.m }); return go('ai'); }
-  if (a === 'skill-use') { CL.skill = b.dataset.id; return go('ai'); }
+  if (a === 'cn-show') { CN.show = !CN.show; return render(); }
+  if (a === 'cn-copy') return copy(b.dataset.v === 'token' ? 'Bearer ' + CN.info.token : CN.info.urlWithToken, b.dataset.v === 'token' ? 'Header value copied' : 'Connector URL copied');
+  if (a === 'cn-prompt') return copy(b.dataset.v, 'Prompt copied. Paste it into Claude');
+  if (a === 'skill-copy') return copy(`Using Aftermorphe Studio, follow the “${b.dataset.n}” skill to `, 'Prompt copied. Finish it in Claude');
   if (a === 'skill-view') {
     const s = allSkills().find(x => x.id === b.dataset.id); if (!s) return;
-    XM = { mode: 'view' };
-    $('#sform').innerHTML = `<h3>${esc(s.name)}</h3><p class="full note" style="margin:0">${esc(s.desc)}</p><p class="full" style="white-space:pre-wrap;background:var(--bg);border-radius:12px;padding:12px;margin:0">${esc(s.instructions)}</p><div class="row"><button type="button" class="sbtn" data-ca="skill-use" data-id="${esc(s.id)}">Use in Ask Claude</button><button type="button" class="sbtn ghost" data-pa="mclose">Close</button></div>`;
+    $('#sform').innerHTML = `<h3>${esc(s.name)}</h3><p class="full note" style="margin:0">${esc(s.desc)}</p><p class="full" style="white-space:pre-wrap;background:var(--bg);border-radius:12px;padding:12px;margin:0">${esc(s.instructions)}</p><div class="row"><button type="button" class="sbtn ghost" data-pa="mclose">Close</button></div>`;
     $('#smodal').hidden = false; return;
   }
-  if (a === 'd-outline') return draftOutline();
-  if (a === 'd-blank') { DK.outline = { title: '', sections: Array.from({ length: Math.max(3, Math.min(20, +DK.count || 5)) }, () => ({ title: '', points: [] })) }; DK.msg = ''; DK.links = []; return render(); }
-  if (a === 'o-add') { DK.outline.sections.push({ title: '', points: [] }); return render(); }
-  if (a === 'o-rm') { DK.outline.sections.splice(+b.dataset.i, 1); return render(); }
-  if (a === 'o-up' || a === 'o-dn') { const i = +b.dataset.i, j = a === 'o-up' ? i - 1 : i + 1, s = DK.outline.sections; if (j < 0 || j >= s.length) return; [s[i], s[j]] = [s[j], s[i]]; return render(); }
+  if (a === 'd-paste-toggle') { DK.paste = !DK.paste; return render(); }
+  if (a === 'd-paste') {
+    const o = parseOutline(($('#dPaste') || {}).value || '');
+    if (!o.sections.length) return toast('No slides found. Put each slide title on its own line.');
+    if (o.title) DK.title = o.title;
+    DK.sections = o.sections; DK.paste = false; DK.msg = `${o.sections.length} slides ready. Check them, then build.`; DK.links = []; return render();
+  }
+  if (a === 'o-add') { DK.sections.push({ title: '', points: [] }); return render(); }
+  if (a === 'o-rm') { DK.sections.splice(+b.dataset.i, 1); return render(); }
+  if (a === 'o-up' || a === 'o-dn') { const i = +b.dataset.i, j = a === 'o-up' ? i - 1 : i + 1, s = DK.sections; if (j < 0 || j >= s.length) return; [s[i], s[j]] = [s[j], s[i]]; return render(); }
+  if (a === 'd-clear') { DK.sections = []; DK.title = ''; DK.msg = ''; DK.links = []; return render(); }
   if (a === 'd-pptx') return deckPPTX();
   if (a === 'd-drive') return deckDrive();
-  if (a === 'd-canva') return deckCanva();
-  if (a === 'd-export') return exportDesign(b.dataset.id, false);
-  if (a === 'd-export-drive') return exportDesign(XM.id, true);
-  if (a === 'cv-connect') { location.href = '/api/canva/start'; return; }
-  if (a === 'cv-disc') {
-    if (!CV.disc) { CV.disc = true; return render(); }
-    CV.disc = false;
-    return api('POST', '/api/canva/disconnect').then(() => { Object.assign(CV, { connected: false, name: '' }); toast('Canva disconnected.'); render(); }).catch(err => toast(err.message));
-  }
 });
 document.addEventListener('change', e => {
   const t = e.target, a = t.dataset && t.dataset.ca;
-  if (a === 'pick') { const fl = [...t.files]; t.value = ''; return addFiles(listFor(t.dataset.t), fl); }
   if (a === 'skill-import') { const fl = [...t.files]; t.value = ''; return importSkills(fl); }
-  if (t.id === 'aiSkill') { CL.skill = t.value; return; }
-  if (t.dataset && t.dataset.dk) { DK[t.dataset.dk] = t.value; if (t.dataset.dk === 'type') render(); return; }
+  if (t.dataset && t.dataset.dk) { DK[t.dataset.dk] = t.value; if (t.dataset.dk === 'type') render(); }
 });
 document.addEventListener('input', e => {
   const t = e.target; if (!t.dataset) return;
   if (t.dataset.dk) { DK[t.dataset.dk] = t.value; return; }
-  if (t.dataset.o === 'title' && DK.outline) { DK.outline.title = t.value; return; }
-  if (t.dataset.oi !== undefined && DK.outline) { const s = DK.outline.sections[+t.dataset.oi]; if (s) s[t.dataset.of] = t.dataset.of === 'points' ? t.value.split('\n') : t.value; return; }
-  if (t.id === 'aiIn') { t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 220) + 'px'; }
+  if (t.dataset.oi !== undefined) { const s = DK.sections[+t.dataset.oi]; if (s) s[t.dataset.of] = t.dataset.of === 'points' ? t.value.split('\n') : t.value; }
 });
-document.addEventListener('keydown', e => {
-  if (e.target.id === 'aiIn' && e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); const v = e.target.value; e.target.value = ''; aiSend(v); }
-});
-document.addEventListener('submit', e => {
-  if (e.target.id !== 'aiForm') return; e.preventDefault();
-  const i = $('#aiIn'), v = i.value; i.value = ''; aiSend(v);
-});
-['dragover', 'drop'].forEach(ev => document.addEventListener(ev, e => {
-  if (P.page() !== 'ai' && P.page() !== 'decks') return;
-  if (!e.dataTransfer || ![...e.dataTransfer.types].includes('Files')) return;
-  e.preventDefault();
-  if (ev === 'drop') addFiles(P.page() === 'ai' ? CL.files : DK.files, e.dataTransfer.files);
-}));
 
-window.AMC = { pages: { ai: pAI, skills: pSkills, decks: pDecks }, connCards };
-{ // result of the Canva sign-in redirect
-  const q = new URLSearchParams(location.search).get('canva');
-  if (q) { setTimeout(() => toast(q === 'ok' ? 'Canva connected.' : q), 400); try { history.replaceState(null, '', '/studio/' + location.hash); } catch (_) { } }
-}
-loadMeta();
+window.AMC = { pages: { ai: pClaude, skills: pSkills, decks: pDecks }, connCards, parseOutline };
 }

@@ -24,7 +24,7 @@ func TestSecrets(t *testing.T) {
 	}))
 	defer meta.Close()
 	var added string
-	var disabled, destroyed []string
+	var destroyed []string
 	api := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer tok" {
 			t.Error("missing token")
@@ -47,9 +47,6 @@ func TestSecrets(t *testing.T) {
 		case strings.HasSuffix(p, ":destroy"):
 			destroyed = append(destroyed, p)
 			w.Write([]byte(`{}`))
-		case strings.HasSuffix(p, ":disable"):
-			disabled = append(disabled, p)
-			w.Write([]byte(`{}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -63,9 +60,6 @@ func TestSecrets(t *testing.T) {
 	ver, err := s.AddVersion(ctx, "ADMIN_PASSWORD", "new hash")
 	if err != nil || added != "new hash" {
 		t.Fatalf("add: %v %q", err, added)
-	}
-	if err := s.DisableOthers(ctx, "ADMIN_PASSWORD", ver); err != nil || len(disabled) != 1 || !strings.HasSuffix(disabled[0], "/versions/1:disable") {
-		t.Fatalf("disable: %v %v", err, disabled)
 	}
 	if err := s.DestroyOthers(ctx, "ADMIN_PASSWORD", ver); err != nil || len(destroyed) != 1 || !strings.HasSuffix(destroyed[0], "/versions/1:destroy") {
 		t.Fatalf("destroy: %v %v", err, destroyed)

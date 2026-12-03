@@ -44,6 +44,9 @@ func (s Spec) field(key string) (Field, bool) {
 	return Field{}, false
 }
 
+// Has reports whether the collection has a field with this key.
+func (s Spec) Has(key string) (Field, bool) { return s.field(key) }
+
 func (s Spec) titleKey() string {
 	for _, f := range s.Fields {
 		if f.Kind == Title {

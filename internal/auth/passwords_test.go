@@ -9,10 +9,10 @@ import (
 )
 
 type fakeSecrets struct {
-	versions []string
-	disabled int
-	fail     bool
-	reads    int
+	versions  []string
+	destroyed int
+	fail      bool
+	reads     int
 }
 
 func (f *fakeSecrets) Latest(context.Context, string) (string, error) {
@@ -26,8 +26,8 @@ func (f *fakeSecrets) AddVersion(_ context.Context, _ string, v string) (string,
 	f.versions = append(f.versions, v)
 	return "v" + string(rune('0'+len(f.versions))), nil
 }
-func (f *fakeSecrets) DisableOthers(context.Context, string, string) error {
-	f.disabled++
+func (f *fakeSecrets) DestroyOthers(context.Context, string, string) error {
+	f.destroyed++
 	return nil
 }
 
@@ -46,8 +46,8 @@ func TestSecretStoreReadsPlainAndSaves(t *testing.T) {
 	if err := s.Set(ctx, h); err != nil {
 		t.Fatal(err)
 	}
-	if f.versions[1] != h || f.disabled != 1 {
-		t.Fatal("new version must hold the hash, and old versions be disabled")
+	if f.versions[1] != h || f.destroyed != 1 {
+		t.Fatal("new version must hold the hash, and old versions be destroyed")
 	}
 	c3, _ := s.Current(ctx)
 	if c3.FP == c1.FP || !CheckPassword("second long password", c3.Hash) {
