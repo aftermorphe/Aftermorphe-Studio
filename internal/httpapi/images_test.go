@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"archive/zip"
 	"bufio"
 	"bytes"
 	"encoding/base64"
@@ -365,5 +366,28 @@ func TestDirectorNotRunWhenRefused(t *testing.T) {
 	}
 	if resp, out := e.do(t, "POST", "/api/images/generate", map[string]any{"brief": "x", "skill": "nope"}, true); resp.StatusCode != 400 {
 		t.Fatalf("unknown skill: %d %v", resp.StatusCode, out)
+	}
+}
+
+func TestImportSkillsFromZip(t *testing.T) {
+	e := setup(t)
+	e.login(t)
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	w, _ := zw.Create("premium-product-ad-campaign/SKILL.md")
+	w.Write([]byte("---\nname: premium-product-ad-campaign\ndescription: Premium ads\n---\n# Realism first"))
+	w2, _ := zw.Create("premium-product-ad-campaign/assets/logo.png")
+	w2.Write([]byte("png"))
+	zw.Close()
+	resp, out := e.do(t, "POST", "/api/skills/import", map[string]any{"zips": []map[string]string{{"name": "premium.zip", "data": b64(buf.Bytes())}}}, true)
+	if resp.StatusCode != 200 || len(out["saved"].([]any)) != 1 {
+		t.Fatalf("zip import: %d %v", resp.StatusCode, out)
+	}
+	sk := out["saved"].([]any)[0].(map[string]any)
+	if sk["name"] != "premium-product-ad-campaign" || sk["src"] != "Imported" || !strings.Contains(sk["instructions"].(string), "Realism first") {
+		t.Fatalf("saved skill: %v", sk)
+	}
+	if resp, out := e.do(t, "POST", "/api/skills/import", map[string]any{"zips": []map[string]string{{"name": "bad.zip", "data": b64([]byte("nope"))}}}, true); resp.StatusCode != 400 || !strings.Contains(out["error"].(string), "bad.zip") {
+		t.Fatalf("bad zip: %d %v", resp.StatusCode, out)
 	}
 }

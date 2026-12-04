@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"strings"
@@ -64,19 +65,40 @@ func (s *server) skillsList(w http.ResponseWriter, r *http.Request) {
 func (s *server) skillsImport(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Files []struct{ Name, Text string } `json:"files"`
+		// Zips are .zip archives, base64: every SKILL.md inside is imported.
+		Zips []struct{ Name, Data string } `json:"zips"`
 	}
-	if err := readJSON(w, r, &in, 2<<20); err != nil {
+	if err := readJSON(w, r, &in, 16<<20); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	for _, z := range in.Zips {
+		data, err := base64.StdEncoding.DecodeString(z.Data)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, z.Name+": that isn't a readable .zip file")
+			return
+		}
+		files, err := skills.FromZip(data)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, z.Name+": "+err.Error())
+			return
+		}
+		for _, f := range files {
+			name := f.Name
+			if !strings.Contains(name, "/") { // a lone SKILL.md at the zip's root: name it after the zip
+				name = strings.TrimSuffix(z.Name, ".zip") + "/" + name
+			}
+			in.Files = append(in.Files, struct{ Name, Text string }{name, f.Text})
+		}
+	}
 	if len(in.Files) == 0 || len(in.Files) > 30 {
-		writeErr(w, http.StatusBadRequest, "Pick between 1 and 30 SKILL.md files.")
+		writeErr(w, http.StatusBadRequest, "Pick between 1 and 30 SKILL.md files (or a .zip of skill folders).")
 		return
 	}
 	var saved []coll.Rec
 	var skipped []string
 	for _, f := range in.Files {
-		fallback := strings.TrimSuffix(strings.TrimSuffix(f.Name, ".md"), "/SKILL")
+		fallback := strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(f.Name, ".md"), "/SKILL"), "/skill")
 		if i := strings.LastIndex(fallback, "/"); i >= 0 {
 			fallback = fallback[i+1:]
 		}

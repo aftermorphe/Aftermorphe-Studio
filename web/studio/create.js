@@ -56,14 +56,24 @@ function pSkills() {
   if (SK === null) { loadSkills(); return hd('Studio', 'skills', 'Loading…'); }
   const S = allSkills();
   return hd('Studio', 'skills', 'House styles Claude follows. Ask Claude to “use the Carousel writer skill” and it reads it from Studio.',
-    `${newBtn('skills', 'New skill', { src: 'Custom' })}<label class="sbtn ghost">Import SKILL.md<input type="file" accept=".md,text/markdown" multiple hidden data-ca="skill-import"></label><label class="sbtn ghost">Import a skills folder<input type="file" webkitdirectory multiple hidden data-ca="skill-import"></label>`) +
+    `${newBtn('skills', 'New skill', { src: 'Custom' })}<label class="sbtn ghost">Import SKILL.md or .zip<input type="file" accept=".md,.zip,text/markdown,application/zip,application/x-zip-compressed" multiple hidden data-ca="skill-import"></label><label class="sbtn ghost">Import a skills folder<input type="file" webkitdirectory multiple hidden data-ca="skill-import"></label>`) +
     `<div class="ideas">${S.map((s, i) => `<article class="idea" style="background:var(--${COLS[i % COLS.length]});cursor:default"><b>${esc(s.name)}</b><span style="font-size:14px">${esc(s.desc || '')}</span><span class="tagrow"><span class="tag">${esc(s.src)}</span></span><div class="kb"><button type="button" data-ca="skill-view" data-id="${esc(s.id)}">View</button>${s.src === 'Built in' ? '' : `<button type="button" data-pa="edit" data-k="skills" data-id="${esc(s.id)}">Edit</button>`}<button type="button" data-ca="skill-copy" data-n="${esc(s.name)}">Copy prompt</button></div></article>`).join('')}</div>
-  <p class="note" style="margin-top:14px">Importing a SKILL.md copies its name, description and instructions into Studio (saved in Notion). Scripts or other files inside a skill don’t run here.</p>`;
+  <p class="note" style="margin-top:14px">Importing a SKILL.md, a skills folder or a .zip copies each skill’s name, description and instructions into Studio (saved in Notion). Scripts or other files inside a skill don’t run here.</p>`;
+}
+// b64 turns file bytes into base64 in chunks (a big file would overflow one call).
+async function b64(file) {
+  const u = new Uint8Array(await file.arrayBuffer()); let s = '';
+  for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode.apply(null, u.subarray(i, i + 0x8000));
+  return btoa(s);
 }
 async function importSkills(files) {
-  const arr = [...files].filter(f => /(^|\/)SKILL\.md$/i.test(f.webkitRelativePath || f.name) || (!f.webkitRelativePath && /\.md$/i.test(f.name)));
-  if (!arr.length) return toast('No SKILL.md files found there.');
-  const body = { files: await Promise.all(arr.slice(0, 30).map(async f => ({ name: f.webkitRelativePath || f.name, text: (await f.text()).slice(0, 60000) }))) };
+  const all = [...files];
+  const zips = all.filter(f => /\.zip$/i.test(f.name));
+  if (zips.some(z => z.size > 8 * 1024 * 1024)) return toast('A zip must be under 8 MB.');
+  const arr = all.filter(f => /(^|\/)SKILL\.md$/i.test(f.webkitRelativePath || f.name) || (!f.webkitRelativePath && /\.md$/i.test(f.name)));
+  if (!arr.length && !zips.length) return toast('No SKILL.md or .zip found there.');
+  const body = { files: await Promise.all(arr.slice(0, 30).map(async f => ({ name: f.webkitRelativePath || f.name, text: (await f.text()).slice(0, 60000) }))),
+    zips: await Promise.all(zips.slice(0, 5).map(async f => ({ name: f.name, data: await b64(f) }))) };
   try {
     const r = await api('POST', '/api/skills/import', body);
     (r.saved || []).forEach(x => upsert('skills', x));
