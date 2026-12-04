@@ -86,8 +86,9 @@ Leads live in their own Notion databases (Leads, Activities). Everything else is
 | Tasks | Tasks |
 | Website → Testimonials / Work | Testimonials, Work (tick **Visible** to show on the site) |
 | Website → Prices | Prices (seeded with the site's current packages and à la carte services) |
-| Skills | Skills (your own and imported SKILL.md files; six built-in skills ship with Studio) |
+| Skills | Skills (your own and imported SKILL.md files; seven built-in skills ship with Studio) |
 | Decks & carousels → Your designs | Designs (decks saved to Drive) |
+| Generate → History | Generations (every image run: model, quality, cost, Drive links) |
 
 The public site reads visible testimonials, projects and prices from `/api/public/site` (cached 30 seconds), so edits in Studio or Notion appear without a deploy.
 
@@ -111,6 +112,7 @@ Studio doesn't call Claude. Instead it is a **custom connector** (a remote MCP s
 - `list_skills`, `get_skill`: house styles Claude follows
 - `upcoming_meetings`, `send_email` (Gmail), `schedule_meeting` (Calendar + Meet), only after the admin approves
 - `build_deck`: a branded PowerPoint deck or carousel saved to Drive
+- `generate_images`, `edit_image`: campaign images with OpenAI, saved to Drive (see below); `list_records` type `generations` lists past runs
 
 Setup: Studio → **Claude** shows the connector URL. In Claude, open Customize → Connectors → Add custom connector, paste the URL and choose "No sign-in". The URL ends in a token derived from `SESSION_SECRET`; alternatively use `<PUBLIC_URL>/mcp` with a request header `Authorization: Bearer <token>`. Changing `SESSION_SECRET` rotates the token. The endpoint speaks MCP 2026-07-28 (stateless) and the older initialize-based versions, answers with JSON, never logs the token, and rate-limits requests.
 
@@ -118,9 +120,27 @@ For Canva designs on the brand kit, turn on Canva's own connector in Claude; Cla
 
 ## Skills, decks & carousels
 
-**Skills** are instructions Claude follows (six built in, plus your own and imported `SKILL.md` files, kept in the Notion "Skills" database). Claude reads them through the connector.
+**Skills** are instructions Claude follows (seven built in, plus your own and imported `SKILL.md` files, kept in the Notion "Skills" database). Claude reads them through the connector.
 
 **Decks & carousels**: write or paste an outline (for example one Claude wrote) and Studio builds a branded `.pptx` itself: a 16:9 deck with a cover, or 1080×1350 Instagram carousel slides, in three styles. Download it or save it to the Drive folder; saved decks are listed from the Notion "Designs" database. Claude can do the same with `build_deck`.
+
+## Generate: campaign images (OpenAI)
+
+**Create → Generate** turns a product photo into campaign visuals with OpenAI's Image API: **GPT Image 2.6 Flare** for fast drafts and **Sunburst** for finals.
+
+- Upload the product photo (kept as the subject; say what mustn't change, e.g. "bottle, label, cap") and up to 3 references, each with one job: Composition, Lighting & style, or Mood & setting. References guide the look; they aren't copied.
+- Pick a direction, aspect ratio (1:1, 4:5, 9:16, 16:9), number of variations and quality, write the brief, and generate. Studio writes the prompt from these.
+- Pick a variation, then **Edit with prompt**, **More like this**, or **Final in Sunburst**.
+- Every image is saved to the "Aftermorphe Studio" Drive folder (when Google is connected) and every run is logged in the Notion **Generations** database with its model, quality, size, prompt and cost.
+
+**Spend controls.** Costs are worked out from the token usage OpenAI reports, at standard-tier prices (December 2026: image output $30, image input $8, text input $5 per million tokens, the same for Flare and Sunburst). Sunburst runs need an explicit approval, with an estimate once there's history at that setting. New runs stop once the month's spend reaches `IMAGE_MONTHLY_CAP_USD` (default $25), and at most `IMAGE_DAILY_LIMIT` images (default 50) are made a day. Also set a monthly budget on your OpenAI project, because Studio's total only counts runs it made.
+
+**Setup.**
+1. At platform.openai.com create a project for Aftermorphe, add credit, set a monthly budget, and create an API key for that project. Image models may need your organization to be verified first.
+2. In Google Cloud: **Secret Manager → Create secret** `OPENAI_API_KEY` with the key, give the Cloud Run service account **Secret Manager Secret Accessor** on it, then in **Cloud Run → Edit & deploy new revision → Variables & Secrets** reference it as the environment variable `OPENAI_API_KEY`. Optionally add `IMAGE_MONTHLY_CAP_USD` and `IMAGE_DAILY_LIMIT` as plain variables.
+3. Raise the Cloud Run **request timeout** to 300 seconds (a Sunburst run at high quality can take a few minutes).
+
+Claude can do the same through the connector: it reads the **Ad image prompts** skill, shows you the brief, and calls `generate_images`. Product photos and references must be in the Studio Drive folder (upload them on the **Files** page). Sunburst calls need your yes.
 
 ## Admin password: change, forgot, reset
 
@@ -151,6 +171,11 @@ New passwords are stored as PBKDF2 hashes, never in plain text; older versions a
 | `SESSION_SECRET` | yes | 32+ random characters for signing the session cookie |
 | `ANTHROPIC_API_KEY` | no | Optional: turns on "Qualify with Claude" and "Paste a DM" in the lead drawer (API billing). Not needed for the Claude connector |
 | `ANTHROPIC_MODEL` | no | Defaults to `claude-sonnet-5-5` |
+| `OPENAI_API_KEY` | no | Turns on Generate and the image tools (OpenAI API billing) |
+| `OPENAI_IMAGE_DRAFT_MODEL`, `OPENAI_IMAGE_FINAL_MODEL` | no | Default `gpt-image-2.6-flare` and `gpt-image-2.6-sunburst` |
+| `IMAGE_MONTHLY_CAP_USD` | no | New image runs stop once this month's spend reaches it (default 25; 0 = no cap) |
+| `IMAGE_DAILY_LIMIT` | no | Most images a day (default 50; 0 = no limit) |
+| `OPENAI_BASE_URL` | no | Only for a proxy or tests; default `https://api.openai.com/v1` |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_TOKEN_SECRET` | no | Google connection (see above) |
 | `SYNC_INTERVAL_SECONDS` | no | How often to pull Notion edits (default 30, min 5) |
 | `TRUST_PROXY` | no | `true` behind Fly or another proxy (correct client IPs for rate limits) |
@@ -175,6 +200,8 @@ All `/api/*` routes except the ones marked public need the Studio session cookie
 | `POST /api/ai/qualify` · `POST /api/ai/extract` | lead helpers |
 | `GET /api/skills` · `POST /api/skills/import` | built-in and saved skills · import SKILL.md files |
 | `POST /api/decks/pptx` · `POST /api/decks/drive` | build a deck: download, or save to Drive |
+| `GET /api/images/usage` | image spend this month, today's count, models and options |
+| `POST /api/images/generate` · `POST /api/images/edit` | generate from a brief (product + references) · edit an image or make the final; 409 `needsApproval` for unapproved Sunburst runs |
 | `GET /api/connector` | the Claude connector URL and token (signed-in admin only) |
 | `POST /mcp` | the Claude connector (MCP); token in the URL (`/mcp/{token}`) or `Authorization: Bearer` |
 | `GET /healthz` | health and Notion sync status |
@@ -190,6 +217,7 @@ internal/leads     lead model, validation, scoring, Notion mapping, in-memory st
 internal/httpapi   routes, middleware, static files, handlers
 internal/auth      PBKDF2 passwords, signed session cookies
 internal/ai        Anthropic Messages API client (optional lead helpers)
+internal/imagegen  OpenAI Image API client (GPT Image 2.6), prompt builder, costs
 internal/skills    built-in skills and SKILL.md parsing
 internal/pptx      branded PowerPoint builder (standard library only)
 internal/google    Gmail, Calendar, Drive, Sheets

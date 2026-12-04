@@ -29,13 +29,13 @@ const NAV = [
   ['Clients', [['Leads', 'leads'], ['Clients', 'clients'], ['Campaigns', 'camps']]],
   ['Money', [['Numbers', 'numbers'], ['Invoices', 'inv']]],
   ['Website', [['Testimonials', 'site-t'], ['Work', 'site-w'], ['Prices', 'site-p']]],
-  ['Create', [['Decks & carousels', 'decks'], ['Files', 'files'], ['Skills', 'skills']]],
+  ['Create', [['Generate', 'gen'], ['Decks & carousels', 'decks'], ['Files', 'files'], ['Skills', 'skills']]],
   ['Connect', [['Connections', 'conn'], ['Claude', 'ai']]],
 ];
 const PAGES = NAV.flatMap(g => g[1].map(x => x[1]));
 
 let SPECS = {};          // key -> spec from /api/specs
-let D = { clients: [], camps: [], inv: [], posts: [], tasks: [], testimonials: [], work: [], prices: [], skills: [], designs: [] };
+let D = { clients: [], camps: [], inv: [], posts: [], tasks: [], testimonials: [], work: [], prices: [], skills: [], designs: [], gens: [] };
 let loaded = false, loadErr = '';
 let page = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home';
 let sview = 'week', sweek = 0, smon = 0, smod = null, busy = false;
@@ -45,7 +45,7 @@ async function api(method, path, body) {
   const r = await fetch(path, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Studio': '1' }, body: body === undefined ? undefined : JSON.stringify(body) });
   if (r.status === 401) { location.href = '/studio/login'; throw new Error('signed out'); }
   let data = {}; try { data = await r.json(); } catch (_) { }
-  if (!r.ok) throw new Error(data.error || 'Request failed (' + r.status + ')');
+  if (!r.ok) { const e = new Error(data.error || 'Request failed (' + r.status + ')'); e.status = r.status; e.data = data; throw e; }
   return data;
 }
 

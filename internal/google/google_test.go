@@ -88,6 +88,9 @@ func newFake(t *testing.T) *fakeGoogle {
 			json.NewDecoder(r.Body).Decode(&b)
 			f.sheetVals = b.Values
 			w.Write([]byte(`{}`))
+		case r.URL.Path == "/drive/files/img1" && r.Method == "GET" && r.URL.Query().Get("alt") == "media":
+			w.Header().Set("Content-Type", "image/png")
+			w.Write([]byte("PNGDATA"))
 		case strings.HasPrefix(r.URL.Path, "/drive/files/") && r.Method == "PATCH":
 			w.Write([]byte(`{}`))
 		default:
@@ -204,3 +207,74 @@ func (f *fakeSecrets) DestroyOthers(context.Context, string, string) error { ret
 type notFound struct{}
 
 func (*notFound) Error() string { return "secret manager 404 Not Found: Secret Version not found" }
+
+func TestDownload(t *testing.T) {
+	ctx := context.Background()
+	f := newFake(t)
+	c := client(f)
+	if _, err := c.Exchange(ctx, "good"); err != nil {
+		t.Fatal(err)
+	}
+	b, typ, err := c.Download(ctx, "img1")
+	if err != nil || string(b) != "PNGDATA" || typ != "image/png" {
+		t.Fatalf("download: %q %q %v", b, typ, err)
+	}
+	if _, _, err := c.Download(ctx, "missing"); err == nil || !strings.Contains(err.Error(), "Studio folder") {
+		t.Fatalf("missing file: %v", err)
+	}
+}
+
+// rewriter sends requests for Google's real hosts to the fake server and
+// records the URLs the client built.
+type rewriter struct {
+	to   string
+	seen []string
+}
+
+func (rw *rewriter) RoundTrip(r *http.Request) (*http.Response, error) {
+	rw.seen = append(rw.seen, r.URL.Scheme+"://"+r.URL.Host+r.URL.Path)
+	u := *r.URL
+	path := r.URL.Path
+	switch {
+	case r.URL.Host == "oauth2.googleapis.com":
+		// "/token" stays as it is
+	case strings.HasPrefix(path, "/drive/v3"):
+		path = "/drive" + strings.TrimPrefix(path, "/drive/v3")
+	case strings.HasPrefix(path, "/upload/drive/v3"):
+		path = "/upload" + strings.TrimPrefix(path, "/upload/drive/v3")
+	}
+	target := strings.TrimPrefix(rw.to, "http://")
+	u.Scheme, u.Host, u.Path = "http", target, path
+	r2 := r.Clone(r.Context())
+	r2.URL = &u
+	r2.Host = target
+	return http.DefaultTransport.RoundTrip(r2)
+}
+
+// TestDefaultURLsOnFirstDriveCall is the regression test for "unsupported
+// protocol scheme": a fresh client (no URLs set, as in production) whose
+// first call is a Drive listing must use Google's real Drive address.
+func TestDefaultURLsOnFirstDriveCall(t *testing.T) {
+	f := newFake(t)
+	rw := &rewriter{to: f.URL}
+	store := &MemStore{}
+	store.Save(context.Background(), Token{Refresh: "ref"})
+	c := &Client{ClientID: "id", ClientSecret: "sec", Store: store, HTTP: &http.Client{Transport: rw}}
+	f.folders = 1
+	files, err := c.Files(context.Background())
+	if err != nil {
+		t.Fatalf("files: %v (requests: %v)", err, rw.seen)
+	}
+	if len(files) != 1 {
+		t.Fatalf("files: %+v", files)
+	}
+	found := false
+	for _, u := range rw.seen {
+		if u == "https://www.googleapis.com/drive/v3/files" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("Drive wasn't called at its real address: %v", rw.seen)
+	}
+}
