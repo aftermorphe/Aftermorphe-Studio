@@ -149,7 +149,7 @@ type imgJob struct {
 	Client   string
 	Brief    string
 	Prompt   string
-	Tier     string // flare or sunburst
+	Tier     string // flare, sunburst or gpt2
 	Quality  string
 	Aspect   string
 	N        int
@@ -317,7 +317,7 @@ func (s *server) runImages(ctx context.Context, j imgJob, keepData bool, prog im
 	rec := coll.Rec{"title": clipStr(title, 150), "campaign": clipStr(strings.TrimSpace(j.Campaign), 120), "client": clipStr(strings.TrimSpace(j.Client), 120),
 		"kind": j.Kind, "model": res.Model, "quality": res.Quality, "size": res.Size, "images": float64(len(res.Images)), "cost": res.CostUSD,
 		"brief": clipStr(strings.TrimSpace(j.Brief), 1990), "prompt": clipStr(j.Prompt, 31990), "files": clipStr(strings.Join(links, "\n"), 3990),
-		"parent": clipStr(strings.TrimSpace(j.Parent), 290), "created": today()}
+		"parent": clipStr(strings.TrimSpace(j.Parent), 290), "created": today(), "at": time.Now().UTC().Format(time.RFC3339)}
 	if j.Skill != "" {
 		rec["skill"] = clipStr(j.Skill, 110)
 		rec["director"] = fmt.Sprintf("%s · %d input + %d output tokens", dir.Model, dir.Input, dir.Output)
@@ -366,7 +366,7 @@ func (s *server) imagesUsage(w http.ResponseWriter, r *http.Request) {
 	aspects := []string{"1:1", "4:5", "9:16", "16:9"}
 	skillList, def := s.directorSkills(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{"enabled": s.Images.Enabled(), "usage": u, "skills": skillList, "defaultSkill": def,
-		"models":     map[string]string{"flare": s.Images.Model("flare"), "sunburst": s.Images.Model("sunburst")},
+		"models":     map[string]string{"flare": s.Images.Model("flare"), "sunburst": s.Images.Model("sunburst"), "gpt2": s.Images.Model("gpt2")},
 		"directions": imagegen.DirectionNames(), "roles": imagegen.Roles, "aspects": aspects})
 }
 
@@ -379,7 +379,7 @@ type genReq struct {
 	Direction  string  `json:"direction"`
 	Aspect     string  `json:"aspect"`
 	Quality    string  `json:"quality"`
-	Model      string  `json:"model"` // flare or sunburst
+	Model      string  `json:"model"` // flare, sunburst or gpt2
 	N          int     `json:"n"`
 	Brief      string  `json:"brief"`
 	Approved   bool    `json:"approved"`

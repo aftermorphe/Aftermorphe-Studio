@@ -25,6 +25,7 @@ import (
 const (
 	DefaultDraftModel = "gpt-image-2.6-flare"
 	DefaultFinalModel = "gpt-image-2.6-sunburst"
+	DefaultGPT2Model  = "gpt-image-2"
 )
 
 // Limits on one request.
@@ -147,6 +148,7 @@ type Client struct {
 	Key        string
 	DraftModel string
 	FinalModel string
+	GPT2Model  string // the earlier GPT Image 2 model, offered as a third option
 	// DirectorModel runs a skill as creative director (Responses API).
 	DirectorModel string
 	Base          string // tests only; default https://api.openai.com/v1
@@ -157,9 +159,15 @@ type Client struct {
 func (c *Client) Enabled() bool { return c != nil && c.Key != "" }
 
 // Model returns the model for a tier: "sunburst" (or "final") gives the final
-// model, anything else the draft model.
+// model, "gpt2" GPT Image 2, anything else the draft model.
 func (c *Client) Model(tier string) string {
 	t := strings.ToLower(strings.TrimSpace(tier))
+	if t == "gpt2" || t == "gpt-image-2" {
+		if c.GPT2Model != "" {
+			return c.GPT2Model
+		}
+		return DefaultGPT2Model
+	}
 	if t == "sunburst" || t == "final" {
 		if c.FinalModel != "" {
 			return c.FinalModel

@@ -18,7 +18,7 @@ import (
 )
 
 // Rec is one record: field keys to values (string, float64 or bool), plus
-// "_id", "_url" and "_edited" set by the store.
+// "_id", "_url", "_edited" and "_createdAt" set by the store.
 type Rec map[string]any
 
 var (
@@ -131,6 +131,9 @@ func (s Spec) props(r Rec) map[string]any {
 func (s Spec) fromPage(pg notion.Page) Rec {
 	ps := notion.Props(pg.Properties)
 	r := Rec{"_id": pg.ID, "_url": pg.URL, "_edited": pg.LastEditedTime.UTC().Format(time.RFC3339)}
+	if !pg.CreatedTime.IsZero() {
+		r["_createdAt"] = pg.CreatedTime.UTC().Format(time.RFC3339)
+	}
 	for _, f := range s.Fields {
 		switch f.Kind {
 		case Number:

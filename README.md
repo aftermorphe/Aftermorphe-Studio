@@ -126,10 +126,15 @@ For Canva designs on the brand kit, turn on Canva's own connector in Claude; Cla
 
 ## Generate: campaign images (OpenAI)
 
-**Create → Generate** turns a product photo into campaign visuals with OpenAI's Image API: **GPT Image 2.6 Flare** for fast drafts and **Sunburst** for finals.
+**Create → Generate** turns a product photo into campaign visuals with OpenAI's Image API: **GPT Image 2.6 Flare** for fast drafts, **Sunburst** for finals, and **GPT Image 2** as a third option.
 
-- Upload the product photo (kept as the subject; say what mustn't change, e.g. "bottle, label, cap") and up to 3 references, each with one job: Composition, Lighting & style, or Mood & setting. References guide the look; they aren't copied.
-- Pick a direction, aspect ratio (1:1, 4:5, 9:16, 16:9), number of variations and quality, write the brief, and generate. Studio writes the prompt from these.
+The page has the current round at the top, the **History** below it (newest first, 10 runs a page, grouped by day, with thumbnails, the brief and the settings of each run), and a **prompt bar** docked at the bottom:
+
+- The tiles at the top of the bar hold the product photo (kept as the subject; click it to say what mustn't change, e.g. "bottle, label, cap") and up to 3 **Image refs**, each with one job (click a reference to change it). References guide the look; they aren't copied. You can also drop images onto the bar.
+- Type the brief, then use the pills: model (with its maker's logo), aspect ratio (1:1, 4:5, 9:16, 16:9), quality, number of variations, and the Direction preset (only when no skill is the director). **@** picks the creative director skill; the sliders button sets client and campaign (the campaign also filters the history). Press the arrow (or Cmd/Ctrl+Enter) to generate. The bar shows this month's spend against the cap.
+- Model logos load from `web/studio/logos/<maker>.svg` (for example `openai.svg`). Add the official logo file there; until then a neutral badge with the maker's initial shows.
+- History thumbnails come from Drive through `/api/images/thumb/{id}`, which serves only files that appear in the Generations log, scaled to 640 px and cached.
+- Every run stores its exact time in the **Time** column, so history is ordered correctly within a day.
 - Generations tables made before a Studio update get any new columns added automatically the first time they're used, so logging keeps working.
 - Pick a variation, then **Edit with prompt**, **More like this**, or **Final in Sunburst**.
 - Every image is saved to the "Aftermorphe Studio" Drive folder (when Google is connected) and every run is logged in the Notion **Generations** database with its model, quality, size, prompt and cost.
@@ -177,7 +182,7 @@ New passwords are stored as PBKDF2 hashes, never in plain text; older versions a
 | `ANTHROPIC_API_KEY` | no | Optional: turns on "Qualify with Claude" and "Paste a DM" in the lead drawer (API billing). Not needed for the Claude connector |
 | `ANTHROPIC_MODEL` | no | Defaults to `claude-sonnet-5-5` |
 | `OPENAI_API_KEY` | no | Turns on Generate and the image tools (OpenAI API billing) |
-| `OPENAI_IMAGE_DRAFT_MODEL`, `OPENAI_IMAGE_FINAL_MODEL` | no | Default `gpt-image-2.6-flare` and `gpt-image-2.6-sunburst` |
+| `OPENAI_IMAGE_DRAFT_MODEL`, `OPENAI_IMAGE_FINAL_MODEL`, `OPENAI_IMAGE_GPT2_MODEL` | no | Default `gpt-image-2.6-flare`, `gpt-image-2.6-sunburst` and `gpt-image-2` |
 | `OPENAI_DIRECTOR_MODEL` | no | Chat model that runs a skill as creative director (default `chat-latest`) |
 | `IMAGE_MONTHLY_CAP_USD` | no | New image runs stop once this month's spend reaches it (default 25; 0 = no cap) |
 | `IMAGE_DAILY_LIMIT` | no | Most images a day (default 50; 0 = no limit) |

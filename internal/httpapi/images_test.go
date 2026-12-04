@@ -397,3 +397,30 @@ func TestImportSkillsFromZip(t *testing.T) {
 		t.Fatalf("bad zip: %d %v", resp.StatusCode, out)
 	}
 }
+
+func TestGPT2ModelAndRunTime(t *testing.T) {
+	e, f := imageEnv(t, 25, 50)
+	_, u := e.do(t, "GET", "/api/images/usage", nil, true)
+	if m := u["models"].(map[string]any); m["gpt2"] != "gpt-image-2" {
+		t.Fatalf("models %v", m)
+	}
+	resp, out := e.do(t, "POST", "/api/images/generate", map[string]any{"brief": "a bottle", "model": "gpt2", "n": 1}, true)
+	if resp.StatusCode != 200 {
+		t.Fatalf("gpt2 run: %d %v", resp.StatusCode, out)
+	}
+	if f.model != "gpt-image-2" {
+		t.Fatalf("sent model %q", f.model)
+	}
+	g := out["generation"].(map[string]any)
+	if at, _ := g["at"].(string); len(at) < 20 || !strings.Contains(at, "T") {
+		t.Fatalf("the run should carry its exact time: %v", g["at"])
+	}
+}
+
+func TestThumbOnlyForLoggedFiles(t *testing.T) {
+	e, _ := imageEnv(t, 25, 50)
+	resp, _ := e.do(t, "GET", "/api/images/thumb/notInTheLog123", nil, true)
+	if resp.StatusCode != 404 {
+		t.Fatalf("an id that isn't in Generations must not be served: %d", resp.StatusCode)
+	}
+}
