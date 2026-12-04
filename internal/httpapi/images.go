@@ -266,7 +266,7 @@ func (s *server) runImages(ctx context.Context, j imgJob, keepData bool) (imgOut
 	}
 	rec := coll.Rec{"title": clipStr(title, 150), "campaign": clipStr(strings.TrimSpace(j.Campaign), 120), "client": clipStr(strings.TrimSpace(j.Client), 120),
 		"kind": j.Kind, "model": res.Model, "quality": res.Quality, "size": res.Size, "images": float64(len(res.Images)), "cost": res.CostUSD,
-		"brief": clipStr(strings.TrimSpace(j.Brief), 1990), "prompt": clipStr(j.Prompt, 7990), "files": clipStr(strings.Join(links, "\n"), 3990),
+		"brief": clipStr(strings.TrimSpace(j.Brief), 1990), "prompt": clipStr(j.Prompt, 31990), "files": clipStr(strings.Join(links, "\n"), 3990),
 		"parent": clipStr(strings.TrimSpace(j.Parent), 290), "created": today()}
 	saved, err := s.Coll.Create(ctx, "gens", rec)
 	if err != nil {
@@ -330,6 +330,10 @@ type genReq struct {
 	Approved   bool    `json:"approved"`
 }
 
+// maxBrief is the longest creative brief, in characters. OpenAI accepts
+// prompts of up to 32,000 characters; the rest of the prompt is ~1,500.
+const maxBrief = 20000
+
 const maxImageBody = 40 << 20 // a product photo and three references, base64
 
 func (s *server) genJob(ctx context.Context, in genReq) (imgJob, error) {
@@ -339,7 +343,10 @@ func (s *server) genJob(ctx context.Context, in genReq) (imgJob, error) {
 	if strings.TrimSpace(in.Brief) == "" && in.Product.empty() {
 		return imgJob{}, errors.New("add a product photo or a creative brief first")
 	}
-	b := imagegen.Brief{Client: in.Client, Direction: in.Direction, Aspect: in.Aspect, Text: clipStr(in.Brief, 4000), Protect: clipStr(in.Protect, 200)}
+	if n := len([]rune(in.Brief)); n > maxBrief {
+		return imgJob{}, fmt.Errorf("the brief is %d characters; keep it under %d", n, maxBrief)
+	}
+	b := imagegen.Brief{Client: in.Client, Direction: in.Direction, Aspect: in.Aspect, Text: clipStr(in.Brief, maxBrief), Protect: clipStr(in.Protect, 200)}
 	var inputs []imagegen.Input
 	if !in.Product.empty() {
 		img, err := s.loadInput(ctx, in.Product, "The product photo")
@@ -409,7 +416,7 @@ func (s *server) editJob(ctx context.Context, in editReq) (imgJob, error) {
 	if in.Source.empty() {
 		return imgJob{}, errors.New("choose the image to change")
 	}
-	instr := strings.TrimSpace(clipStr(in.Instruction, 2000))
+	instr := strings.TrimSpace(clipStr(in.Instruction, maxBrief))
 	kind := "Edit"
 	if in.Final {
 		kind, instr = "Final", imagegen.FinalInstruction
