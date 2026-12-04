@@ -306,6 +306,9 @@ type statusWriter struct {
 
 func (w *statusWriter) WriteHeader(c int) { w.code = c; w.ResponseWriter.WriteHeader(c) }
 
+// Unwrap lets http.ResponseController reach the real writer (to flush streams).
+func (w *statusWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
 func (s *server) logger(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
@@ -354,7 +357,8 @@ func (g gzipWriter) Write(b []byte) (int, error) { return g.gz.Write(b) }
 // gzipper compresses API JSON. Static files are pre-compressed at startup.
 func gzipper(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if !strings.HasPrefix(r.URL.Path, "/api/") || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		// Streams (image progress) go out uncompressed so each line arrives at once.
+		if !strings.HasPrefix(r.URL.Path, "/api/") || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") || wantsStream(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

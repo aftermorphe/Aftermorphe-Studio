@@ -71,11 +71,72 @@ function briefPanel() {
   <h3>Model</h3><div class="g2 gmodels"><button type="button" class="gmodel" data-ga="set" data-k="model" data-v="flare" aria-pressed="${!isSun}"><b>Flare</b><span>Fast drafts · ${esc(m.flare || '')}</span></button><button type="button" class="gmodel" data-ga="set" data-k="model" data-v="sunburst" aria-pressed="${isSun}"><b>Sunburst</b><span>Finals · ${esc(m.sunburst || '')}</span></button></div>
   <h3>Quality</h3><div class="gchips">${['low', 'medium', 'high'].map(q => chip('quality', q, q[0].toUpperCase() + q.slice(1), GN.quality)).join('')}</div>
   <label class="gfull">Creative brief<textarea data-ga="field" data-k="brief" maxlength="20000" placeholder="Scene, lighting, background, composition, mood. e.g. Bottle on dark travertine, warm window light from the left, soft blurred interior. Leave space top-right for the headline.">${esc(GN.brief)}</textarea></label>
-  <div class="ggo"><button type="button" class="sbtn" data-ga="generate"${GN.busy ? ' disabled' : ''}>${GN.busy === 'gen' ? 'Generating… (up to a minute or two)' : isSun ? 'Review & approve Sunburst run' : `Generate ${GN.n} draft${GN.n > 1 ? 's' : ''}`}</button>
+  <div class="ggo"><button type="button" class="sbtn" id="gpGo" data-ga="generate"${GN.busy ? ' disabled' : ''}>${GN.busy ? 'Generating… ' + progPct() + '%' : isSun ? 'Review & approve Sunburst run' : `Generate ${GN.n} draft${GN.n > 1 ? 's' : ''}`}</button>
   <p class="note">${isSun ? 'Sunburst runs need your approval before they start.' : 'Each run costs a little on your OpenAI account. The cost shows on every round.'}</p></div></section>`;
 }
 
+// ---------- live progress (like ChatGPT: blurry previews that sharpen) ----------
+// Each variation moves through milestones from the server's stream; between
+// them the bar creeps on slowly so it never sits still. OpenAI doesn't report
+// a true percentage, so this is an honest estimate tied to real events.
+const MILE = { sending: 6, started: 15, done: 90 };
+const partialMile = step => 15 + Math.round(step * 60 / (GN.prog.steps + 1));
+let progTimer = null;
+function progStart(n, aspect) {
+  GN.prog = { n, aspect, steps: 2, phase: 'sending', t0: Date.now(), vars: Array.from({ length: n }, () => ({ pct: 0, floor: MILE.sending, next: MILE.started, img: '', step: 0, done: false })) };
+  clearInterval(progTimer); progTimer = setInterval(progTick, 200);
+}
+function progStop() { clearInterval(progTimer); progTimer = null; GN.prog = null; }
+function progTick() {
+  const G = GN.prog; if (!G) return;
+  for (const v of G.vars) {
+    if (v.pct < v.floor) v.pct = v.floor;
+    const cap = Math.max(v.floor, v.next - 2);
+    v.pct += Math.max(0, cap - v.pct) * 0.03; // slow creep toward the next milestone
+  }
+  paintProgress();
+}
+function progEvent(ev) {
+  const G = GN.prog; if (!G) return;
+  const v = G.vars[ev.i];
+  if (ev.type === 'begin') { G.steps = ev.steps || 2; G.phase = 'drawing'; for (const x of G.vars) x.next = MILE.started; }
+  if (ev.type === 'started' && v) { v.floor = MILE.started; v.next = partialMile(1); }
+  if (ev.type === 'partial' && v) { v.step = ev.step; v.img = ev.data; v.floor = partialMile(ev.step); v.next = ev.step >= G.steps ? MILE.done : partialMile(ev.step + 1); }
+  if (ev.type === 'done' && v) { v.done = true; v.floor = MILE.done; v.next = 97; }
+  if (ev.type === 'saving') { G.phase = 'saving'; for (const x of G.vars) { x.floor = Math.max(x.floor, 94); x.next = 99; } }
+  paintProgress(true);
+}
+const progPct = () => { const G = GN.prog; return G ? Math.min(99, Math.round(G.vars.reduce((a, v) => a + v.pct, 0) / G.n)) : 0; };
+function progPhase() {
+  const G = GN.prog, secs = Math.round((Date.now() - G.t0) / 1000);
+  if (G.phase === 'sending') return 'Sending your brief to OpenAI…';
+  if (G.phase === 'saving') return 'Saving to Drive and logging the run…';
+  const any = G.vars.some(v => v.img), all = G.vars.every(v => v.done);
+  return (all ? 'Finishing up' : any ? 'Refining details' : 'OpenAI is composing the scene') + ` · ${secs}s`;
+}
+function progressPanel() {
+  const G = GN.prog;
+  const tiles = G.vars.map((v, i) => `<div class="gptile" id="gpT${i}" style="aspect-ratio:${G.aspect.replace(':', ' / ')}"><img id="gpI${i}" alt="" ${v.img ? `src="data:image/jpeg;base64,${v.img}"` : 'hidden'} class="gpimg s${v.done ? 9 : v.step}"><div class="gpshim" aria-hidden="true"></div><span class="gtag" id="gpP${i}">V${i + 1} · ${Math.round(v.pct)}%</span></div>`).join('');
+  return `<section class="gresults"><div class="spanel" aria-live="polite"><div class="gphd"><div><h2 style="margin:0">Creating ${G.n} image${G.n > 1 ? 's' : ''}</h2><p class="note" id="gpPhase" style="margin:4px 0 0">${esc(progPhase())}</p></div><b class="gppct" id="gpPct">${progPct()}%</b></div>
+  <div class="gpbar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progPct()}" id="gpBarW"><i id="gpBar" style="width:${progPct()}%"></i></div>
+  <div class="ggrid" style="margin-top:14px">${tiles}</div></div>${historyPanel()}</section>`;
+}
+function paintProgress(images) {
+  const G = GN.prog; if (!G || P.page() !== 'gen') return;
+  const pct = progPct(), set = (id, f) => { const el = document.getElementById(id); if (el) f(el); };
+  set('gpPct', el => el.textContent = pct + '%');
+  set('gpBar', el => el.style.width = pct + '%');
+  set('gpBarW', el => el.setAttribute('aria-valuenow', pct));
+  set('gpPhase', el => el.textContent = progPhase());
+  set('gpGo', el => el.textContent = 'Generating… ' + pct + '%');
+  G.vars.forEach((v, i) => {
+    set('gpP' + i, el => el.textContent = `V${i + 1} · ${Math.round(v.pct)}%`);
+    if (images) set('gpI' + i, el => { if (v.img && el.dataset.step !== String(v.step) + v.done) { el.src = 'data:image/jpeg;base64,' + v.img; el.hidden = false; el.dataset.step = String(v.step) + v.done; el.className = 'gpimg s' + (v.done ? 9 : v.step); } });
+  });
+}
+
 function resultsPanel() {
+  if (GN.prog) return progressPanel();
   const R = GN.round;
   if (!R) return `<section class="gresults"><div class="spanel"><h2>Results</h2><p class="sempty">Your images appear here. Start with 2 drafts on Flare, pick one, refine it, then make the final on Sunburst.</p></div>${historyPanel()}</section>`;
   const g = R.generation || {};
@@ -120,19 +181,45 @@ function editBody(extra) {
     product: GN.product ? { data: GN.product.data } : {}, parent: (R.generation && R.generation._id) || '', n: 1 }, extra);
 }
 
+// streamApi posts and reads the server's progress lines. Errors before the
+// stream starts (validation, approval, budget) come back as normal JSON.
+async function streamApi(path, body, onEvent) {
+  const r = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Studio': '1', 'Accept': 'application/x-ndjson' }, body: JSON.stringify(body) });
+  if (r.status === 401) { location.href = '/studio/login'; throw new Error('signed out'); }
+  if (!r.ok || !(r.headers.get('Content-Type') || '').includes('ndjson')) {
+    let data = {}; try { data = await r.json(); } catch (_) { }
+    if (!r.ok) { const e = new Error(data.error || 'Request failed (' + r.status + ')'); e.status = r.status; e.data = data; throw e; }
+    return data; // a plain JSON answer
+  }
+  const reader = r.body.getReader(), dec = new TextDecoder(); let buf = '', result = null;
+  for (;;) {
+    const { value, done } = await reader.read(); if (done) break;
+    buf += dec.decode(value, { stream: true });
+    let nl; while ((nl = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1); if (!line) continue;
+      const ev = JSON.parse(line);
+      if (ev.type === 'result') result = ev.result;
+      else if (ev.type === 'error') throw new Error(ev.error);
+      else onEvent(ev);
+    }
+  }
+  if (!result) throw new Error('The connection closed before the images arrived. Check History: they may still have been saved.');
+  return result;
+}
+
 async function run(path, body, busy) {
-  GN.busy = busy; GN.msg = ''; render();
+  GN.busy = busy; GN.msg = ''; progStart(body.n || 1, body.aspect || '1:1'); render();
   try {
-    const out = await api('POST', path, body);
+    const out = await streamApi(path, body, progEvent);
     GN.round = { generation: out.generation, images: out.images || [], data: out.data || [], cost: out.costUSD, warning: out.warning || '', aspect: body.aspect || '1:1' };
     GN.sel = 0;
     if (out.generation && out.generation._id) upsert('gens', out.generation);
     if (out.usage && GN.usage) GN.usage.usage = out.usage;
   } catch (e) {
-    if (e.status === 409 && e.data && e.data.needsApproval) { GN.busy = ''; render(); return approve(path, body, busy, e.data); }
+    if (e.status === 409 && e.data && e.data.needsApproval) { progStop(); GN.busy = ''; render(); return approve(path, body, busy, e.data); }
     GN.msg = e.message;
   }
-  GN.busy = ''; render();
+  progStop(); GN.busy = ''; render();
 }
 
 function approve(path, body, busy, d) {

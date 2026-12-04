@@ -315,3 +315,18 @@ label.sbtn{display:inline-flex;align-items:center;justify-content:center;cursor:
 .gacts{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-top:14px}.gsp{flex:1}
 @media(max-width:1000px){.glayout{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:520px){.ggrid{grid-template-columns:minmax(0,1fr)}.g2{grid-template-columns:minmax(0,1fr)}}
+/* Generate: live progress */
+.gphd{display:flex;justify-content:space-between;align-items:end;gap:12px}
+.gppct{font:700 44px/1 var(--hd);font-variant-numeric:tabular-nums}
+.gpbar{height:8px;border-radius:8px;background:var(--bg);overflow:hidden;margin-top:12px}
+.gpbar i{display:block;height:100%;border-radius:8px;background:linear-gradient(90deg,var(--yel),var(--peach));transition:width .25s linear}
+.gptile{position:relative;border-radius:18px;overflow:hidden;background:var(--bg)}
+.gpimg{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transition:filter .9s ease,transform .9s ease}
+.gpimg.s0,.gpimg.s1{filter:blur(18px) saturate(1.1);transform:scale(1.06)}
+.gpimg.s2{filter:blur(7px);transform:scale(1.02)}
+.gpimg.s3{filter:blur(3px)}
+.gpimg.s9{filter:none;transform:none}
+.gpshim{position:absolute;inset:0;background:linear-gradient(110deg,transparent 30%,rgba(255,255,255,.28) 50%,transparent 70%);background-size:250% 100%;animation:gpshim 1.6s linear infinite;mix-blend-mode:soft-light}
+.gptile:has(.gpimg.s9) .gpshim{display:none}
+@keyframes gpshim{from{background-position:120% 0}to{background-position:-120% 0}}
+@media (prefers-reduced-motion:reduce){.gpshim{animation:none}.gpimg,.gpbar i{transition:none}}

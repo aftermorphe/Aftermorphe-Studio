@@ -4,10 +4,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -150,5 +152,75 @@ func TestPrompt(t *testing.T) {
 	e := EditPrompt("make the background darker", true, "")
 	if !strings.Contains(e, "Edit Image 1: make the background darker") || !strings.Contains(e, "Image 2 is the real product") {
 		t.Fatalf("edit prompt:\n%s", e)
+	}
+}
+
+// sseServer streams like OpenAI: partial images, then the completed image.
+func sseServer(t *testing.T, refuseStream bool) (*httptest.Server, *int) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		stream := false
+		if r.URL.Path == "/images/generations" {
+			var b map[string]any
+			json.NewDecoder(r.Body).Decode(&b)
+			stream, _ = b["stream"].(bool)
+		} else {
+			r.ParseMultipartForm(32 << 20)
+			stream = r.FormValue("stream") == "true"
+		}
+		img := base64.StdEncoding.EncodeToString(jpgBytes)
+		if stream && refuseStream {
+			w.WriteHeader(400)
+			w.Write([]byte(`{"error":{"message":"stream is not supported for this model"}}`))
+			return
+		}
+		if !stream {
+			json.NewEncoder(w).Encode(map[string]any{"data": []map[string]string{{"b64_json": img}}, "usage": map[string]any{"output_tokens": 1000}})
+			return
+		}
+		w.Header().Set("Content-Type", "text/event-stream")
+		for i := 0; i < PartialSteps; i++ {
+			fmt.Fprintf(w, "event: image_generation.partial_image\ndata: {\"type\":\"image_generation.partial_image\",\"partial_image_index\":%d,\"b64_json\":%q}\n\n", i, img)
+			w.(http.Flusher).Flush()
+		}
+		fmt.Fprintf(w, "event: image_generation.completed\ndata: {\"type\":\"image_generation.completed\",\"b64_json\":%q,\"usage\":{\"input_tokens\":50,\"output_tokens\":1000,\"input_tokens_details\":{\"text_tokens\":50,\"image_tokens\":0}}}\n\n", img)
+	}))
+	t.Cleanup(srv.Close)
+	return srv, &calls
+}
+
+type recProgress struct {
+	mu                     sync.Mutex
+	started, partial, done int
+}
+
+func (p *recProgress) Started(int)              { p.mu.Lock(); p.started++; p.mu.Unlock() }
+func (p *recProgress) Partial(int, int, []byte) { p.mu.Lock(); p.partial++; p.mu.Unlock() }
+func (p *recProgress) Done(int)                 { p.mu.Lock(); p.done++; p.mu.Unlock() }
+
+func TestGenerateStream(t *testing.T) {
+	srv, calls := sseServer(t, false)
+	c := &Client{Key: "sk-test", Base: srv.URL}
+	p := &recProgress{}
+	res, err := c.GenerateStream(context.Background(), Request{Prompt: "p", N: 2}, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *calls != 2 || p.started != 2 || p.partial != 2*PartialSteps || p.done != 2 || len(res.Images) != 2 {
+		t.Fatalf("calls %d, progress %+v, images %d", *calls, p, len(res.Images))
+	}
+	// 2 × (50 text × $5 + 1000 output × $30) per million
+	if res.Usage.Output != 2000 || res.CostUSD != 0.0605 {
+		t.Fatalf("usage %+v cost %v", res.Usage, res.CostUSD)
+	}
+}
+
+func TestGenerateStreamFallsBack(t *testing.T) {
+	srv, _ := sseServer(t, true)
+	c := &Client{Key: "sk-test", Base: srv.URL}
+	res, err := c.GenerateStream(context.Background(), Request{Prompt: "p", N: 1}, &recProgress{})
+	if err != nil || len(res.Images) != 1 {
+		t.Fatalf("fallback to a plain request: %v %+v", err, res)
 	}
 }

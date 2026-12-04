@@ -948,7 +948,7 @@ func (s *server) toolGenerateImages(ctx context.Context, a map[string]any) (any,
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.runImages(ctx, j, false)
+	out, err := s.runImages(ctx, j, false, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -972,7 +972,7 @@ func (s *server) toolEditImage(ctx context.Context, a map[string]any) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	out, err := s.runImages(ctx, j, false)
+	out, err := s.runImages(ctx, j, false, nil)
 	if err != nil {
 		return nil, err
 	}
