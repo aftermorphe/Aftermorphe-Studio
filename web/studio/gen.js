@@ -69,7 +69,7 @@ function briefPanel() {
     : `<label class="drop gdrop"><input type="file" accept="image/png,image/jpeg,image/webp" hidden data-ga="up-product"><b>Upload the product photo</b><br>PNG, JPEG or WebP. Optional: without one, the image is made from the brief alone.</label>`}
   <h3>References <span>up to 3 · guide, not copy</span></h3>
   <div class="grefs">${refTiles}${addRef}</div>
-  <h3>Direction</h3><div class="gchips">${((GN.usage && GN.usage.directions) || []).map(d => chip('direction', d, d, GN.direction)).join('')}</div>
+  ${GN.skill ? `<h3>Direction</h3><p class="note" style="margin:0">Set by your skill “${esc(((GN.usage.skills || []).find(k => k.id === GN.skill) || {}).name || 'skill')}”. The preset styles are off so they can't override its instructions.</p>` : `<h3>Direction</h3><div class="gchips">${((GN.usage && GN.usage.directions) || []).map(d => chip('direction', d, d, GN.direction)).join('')}</div>`}
   <div class="g2"><div><h3>Aspect ratio</h3><div class="gchips">${['1:1', '4:5', '9:16', '16:9'].map(a => chip('aspect', a, a, GN.aspect)).join('')}</div></div>
   <div><h3>Variations</h3><div class="gchips">${[1, 2, 4].map(n => chip('n', n, n, GN.n)).join('')}</div></div></div>
   <h3>Model</h3><div class="g2 gmodels"><button type="button" class="gmodel" data-ga="set" data-k="model" data-v="flare" aria-pressed="${!isSun}"><b>Flare</b><span>Fast drafts · ${esc(m.flare || '')}</span></button><button type="button" class="gmodel" data-ga="set" data-k="model" data-v="sunburst" aria-pressed="${isSun}"><b>Sunburst</b><span>Finals · ${esc(m.sunburst || '')}</span></button></div>
@@ -179,7 +179,7 @@ function pGen() {
 // ---------- running ----------
 function genBody() {
   return {
-    client: GN.client, campaign: GN.campaign, brief: GN.brief, direction: GN.direction, aspect: GN.aspect, n: GN.n, model: GN.model, quality: GN.quality,
+    client: GN.client, campaign: GN.campaign, brief: GN.brief, direction: GN.skill ? '' : GN.direction, aspect: GN.aspect, n: GN.n, model: GN.model, quality: GN.quality,
     skill: GN.skill || '', protect: GN.protect, product: GN.product ? { name: GN.product.name, data: GN.product.data } : {}, references: GN.refs.map(r => ({ name: r.name, data: r.data, role: r.role })),
   };
 }

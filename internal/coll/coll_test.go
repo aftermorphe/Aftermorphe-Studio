@@ -2,7 +2,13 @@ package coll
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"github.com/aftermorphe/aftermorphe-studio/internal/notion"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -65,5 +71,48 @@ func TestStoreCRUDAndSeed(t *testing.T) {
 	tk, _ := st.Create(ctx, "tasks", Rec{"title": "Call Minted", "done": true, "due": "2026-12-04"})
 	if tk["done"] != true || tk["due"] != "2026-12-04" {
 		t.Fatalf("checkbox/date round trip: %v", tk)
+	}
+}
+
+// An older Studio made the database with fewer columns: Resolve adds the new
+// ones (never a second title column) and leaves existing ones alone.
+func TestResolveAddsMissingColumns(t *testing.T) {
+	var mu sync.Mutex
+	var added map[string]any
+	gets := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		switch {
+		case strings.HasPrefix(r.URL.Path, "/blocks/"):
+			w.Write([]byte(`{"results":[{"id":"db1","type":"child_database","child_database":{"title":"Generations"}}],"has_more":false}`))
+		case r.URL.Path == "/databases/db1" && r.Method == "GET":
+			gets++
+			w.Write([]byte(`{"properties":{"Name":{"type":"title"},"Campaign":{"type":"rich_text"},"Cost (USD)":{"type":"number"}}}`))
+		case r.URL.Path == "/databases/db1" && r.Method == "PATCH":
+			var b struct{ Properties map[string]any }
+			json.NewDecoder(r.Body).Decode(&b)
+			added = b.Properties
+			w.Write([]byte(`{}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer srv.Close()
+	sp, _ := SpecFor("gens")
+	b := &NotionBackend{C: notion.New("tok", srv.URL), Parent: "page"}
+	for i := 0; i < 2; i++ {
+		if id, err := b.Resolve(context.Background(), sp); err != nil || id != "db1" {
+			t.Fatalf("resolve: %q %v", id, err)
+		}
+	}
+	if gets != 1 {
+		t.Fatalf("columns should be checked once per run, got %d", gets)
+	}
+	if added["Creative director skill"] == nil || added["Director tokens"] == nil || added["Prompt"] == nil {
+		t.Fatalf("missing columns weren't added: %v", added)
+	}
+	if added["Campaign"] != nil || added["Cost (USD)"] != nil || added["Round"] != nil {
+		t.Fatalf("existing columns and the title must not be sent: %v", added)
 	}
 }
