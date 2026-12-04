@@ -13,12 +13,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
 	"net/http"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/aftermorphe/aftermorphe-studio/internal/coll"
@@ -187,7 +189,12 @@ func (e *needApproval) Error() string {
 
 var errImagesOff = errors.New("Image generation is off: add OPENAI_API_KEY to the server (see README).")
 
-func (s *server) runImages(ctx context.Context, j imgJob, keepData bool) (imgOut, error) {
+// saver is told when the images are made and are being saved to Drive.
+type saver interface{ Saving() }
+
+// runImages makes the images. With prog it streams: each variation is its own
+// request and previews arrive as OpenAI draws.
+func (s *server) runImages(ctx context.Context, j imgJob, keepData bool, prog imagegen.Progress) (imgOut, error) {
 	if !s.Images.Enabled() {
 		return imgOut{}, errImagesOff
 	}
@@ -221,9 +228,18 @@ func (s *server) runImages(ctx context.Context, j imgJob, keepData bool) (imgOut
 	s.imgMu.Unlock()
 	defer func() { s.imgMu.Lock(); s.imgPending -= j.N; s.imgMu.Unlock() }()
 
-	res, err := s.Images.Generate(ctx, imagegen.Request{Model: model, Prompt: j.Prompt, N: j.N, Size: imagegen.SizeFor(j.Aspect), Quality: j.Quality, Images: j.Inputs})
+	req := imagegen.Request{Model: model, Prompt: j.Prompt, N: j.N, Size: imagegen.SizeFor(j.Aspect), Quality: j.Quality, Images: j.Inputs}
+	var res imagegen.Result
+	if prog != nil {
+		res, err = s.Images.GenerateStream(ctx, req, prog)
+	} else {
+		res, err = s.Images.Generate(ctx, req)
+	}
 	if err != nil {
 		return imgOut{}, err
+	}
+	if sv, ok := prog.(saver); ok {
+		sv.Saving()
 	}
 
 	out := imgOut{CostUSD: res.CostUSD}
@@ -388,12 +404,7 @@ func (s *server) imagesGenerate(w http.ResponseWriter, r *http.Request) {
 		s.imagesErr(w, err)
 		return
 	}
-	out, err := s.runImages(ctx, j, true)
-	if err != nil {
-		s.imagesErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
+	s.respondImages(ctx, w, r, j)
 }
 
 type editReq struct {
@@ -463,10 +474,72 @@ func (s *server) imagesEdit(w http.ResponseWriter, r *http.Request) {
 		s.imagesErr(w, err)
 		return
 	}
-	out, err := s.runImages(ctx, j, true)
-	if err != nil {
-		s.imagesErr(w, err)
+	s.respondImages(ctx, w, r, j)
+}
+
+// wantsStream: the Generate page asks for progress events with
+// "Accept: application/x-ndjson"; everyone else gets one JSON answer.
+func wantsStream(r *http.Request) bool {
+	return strings.Contains(r.Header.Get("Accept"), "application/x-ndjson")
+}
+
+func (s *server) respondImages(ctx context.Context, w http.ResponseWriter, r *http.Request, j imgJob) {
+	if !wantsStream(r) {
+		out, err := s.runImages(ctx, j, true, nil)
+		if err != nil {
+			s.imagesErr(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, out)
 		return
 	}
-	writeJSON(w, http.StatusOK, out)
+	nw := &ndjson{w: w, rc: http.NewResponseController(w), n: j.N}
+	out, err := s.runImages(ctx, j, true, nw)
+	if err != nil {
+		if !nw.begun() {
+			s.imagesErr(w, err) // refused before OpenAI was called: a normal JSON error (409 for approval)
+			return
+		}
+		s.Log.Warn("image stream", "err", err)
+		nw.send(map[string]any{"type": "error", "error": err.Error()})
+		return
+	}
+	nw.send(map[string]any{"type": "result", "result": out})
 }
+
+// ndjson streams progress to the Generate page, one JSON object per line.
+// The response starts with the first event, so errors before it are plain JSON.
+type ndjson struct {
+	mu      sync.Mutex
+	w       http.ResponseWriter
+	rc      *http.ResponseController
+	n       int
+	started bool
+}
+
+func (e *ndjson) begun() bool { e.mu.Lock(); defer e.mu.Unlock(); return e.started }
+
+func (e *ndjson) send(v map[string]any) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if !e.started {
+		h := e.w.Header()
+		h.Set("Content-Type", "application/x-ndjson; charset=utf-8")
+		h.Set("Cache-Control", "no-store")
+		h.Set("X-Accel-Buffering", "no")
+		e.w.WriteHeader(http.StatusOK)
+		e.started = true
+		b, _ := json.Marshal(map[string]any{"type": "begin", "images": e.n, "steps": imagegen.PartialSteps})
+		e.w.Write(append(b, '\n'))
+	}
+	b, _ := json.Marshal(v)
+	e.w.Write(append(b, '\n'))
+	_ = e.rc.Flush()
+}
+
+func (e *ndjson) Started(i int) { e.send(map[string]any{"type": "started", "i": i}) }
+func (e *ndjson) Partial(i, step int, jpeg []byte) {
+	e.send(map[string]any{"type": "partial", "i": i, "step": step, "data": base64.StdEncoding.EncodeToString(jpeg)})
+}
+func (e *ndjson) Done(i int) { e.send(map[string]any{"type": "done", "i": i}) }
+func (e *ndjson) Saving()    { e.send(map[string]any{"type": "saving"}) }

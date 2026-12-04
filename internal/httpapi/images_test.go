@@ -1,11 +1,15 @@
 package httpapi
 
 import (
+	"bufio"
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/aftermorphe/aftermorphe-studio/internal/imagegen"
@@ -19,6 +23,7 @@ var (
 // fakeImages answers OpenAI's image endpoints and records the last request.
 type fakeImages struct {
 	*httptest.Server
+	mu                  sync.Mutex // requests arrive in parallel (one per variation)
 	path, model, prompt string
 	inputs, calls       int
 }
@@ -26,9 +31,11 @@ type fakeImages struct {
 func newFakeImages(t *testing.T) *fakeImages {
 	f := &fakeImages{}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
 		f.calls++
 		f.path = r.URL.Path
-		n := 1
+		n, stream := 1, false
 		if r.URL.Path == "/images/edits" {
 			r.ParseMultipartForm(32 << 20)
 			f.model, f.prompt = r.FormValue("model"), r.FormValue("prompt")
@@ -36,11 +43,22 @@ func newFakeImages(t *testing.T) *fakeImages {
 			if r.FormValue("n") == "2" {
 				n = 2
 			}
+			stream = r.FormValue("stream") == "true"
 		} else {
 			var b map[string]any
 			json.NewDecoder(r.Body).Decode(&b)
 			f.model, f.prompt, f.inputs = b["model"].(string), b["prompt"].(string), 0
 			n = int(b["n"].(float64))
+			stream, _ = b["stream"].(bool)
+		}
+		if stream {
+			img := base64.StdEncoding.EncodeToString(testJPG)
+			w.Header().Set("Content-Type", "text/event-stream")
+			for i := 0; i < imagegen.PartialSteps; i++ {
+				fmt.Fprintf(w, "data: {\"type\":\"image_generation.partial_image\",\"partial_image_index\":%d,\"b64_json\":%q}\n\n", i, img)
+			}
+			fmt.Fprintf(w, "data: {\"type\":\"image_generation.completed\",\"b64_json\":%q,\"usage\":{\"output_tokens\":1000}}\n\n", img)
+			return
 		}
 		data := []map[string]string{}
 		for i := 0; i < n; i++ {
@@ -225,5 +243,61 @@ func TestMCPImageToolsNeedGoogle(t *testing.T) {
 	r, ok := c.call("generate_images", map[string]any{"brief": "x"})
 	if ok || !strings.Contains(r["error"].(string), "Google isn't connected") {
 		t.Fatalf("generate_images without Google: %v", r)
+	}
+}
+
+func TestGenerateStreamsProgress(t *testing.T) {
+	e, _ := imageEnv(t, 25, 50)
+	body, _ := json.Marshal(map[string]any{"brief": "Bottle on travertine", "n": 2})
+	req, _ := http.NewRequest("POST", e.srv.URL+"/api/images/generate", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Studio", "1")
+	req.Header.Set("Accept", "application/x-ndjson")
+	req.Header.Set("Accept-Encoding", "gzip")
+	resp, err := e.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/x-ndjson") || resp.Header.Get("Content-Encoding") != "" {
+		t.Fatalf("stream response: %d %v", resp.StatusCode, resp.Header)
+	}
+	count := map[string]int{}
+	var last map[string]any
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 1<<20), 16<<20)
+	for sc.Scan() {
+		var ev map[string]any
+		if err := json.Unmarshal(sc.Bytes(), &ev); err != nil {
+			t.Fatalf("bad line %q", sc.Text())
+		}
+		count[ev["type"].(string)]++
+		last = ev
+	}
+	if count["begin"] != 1 || count["started"] != 2 || count["partial"] != 2*imagegen.PartialSteps || count["done"] != 2 || count["saving"] != 1 || count["result"] != 1 {
+		t.Fatalf("events: %v", count)
+	}
+	res := last["result"].(map[string]any)
+	if len(res["data"].([]any)) != 2 || res["costUSD"].(float64) != 0.06 {
+		t.Fatalf("result: %v", res)
+	}
+}
+
+func TestStreamedSunburstStillAsksApproval(t *testing.T) {
+	e, f := imageEnv(t, 25, 50)
+	body, _ := json.Marshal(map[string]any{"brief": "x", "model": "sunburst"})
+	req, _ := http.NewRequest("POST", e.srv.URL+"/api/images/generate", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Studio", "1")
+	req.Header.Set("Accept", "application/x-ndjson")
+	resp, err := e.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	json.NewDecoder(resp.Body).Decode(&out)
+	if resp.StatusCode != 409 || out["needsApproval"] != true || f.calls != 0 {
+		t.Fatalf("want a plain 409 before streaming: %d %v", resp.StatusCode, out)
 	}
 }
