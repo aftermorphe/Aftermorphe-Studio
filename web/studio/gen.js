@@ -13,7 +13,7 @@ const render = () => P.render();
 const GN = {
   usage: null, loading: false, client: '', campaign: '', product: null, protect: '', refs: [],
   direction: 'Luxury editorial', aspect: '4:5', n: 2, model: 'flare', quality: 'medium', brief: '',
-  busy: '', msg: '', round: null, sel: 0, pending: null, pop: null, page: 1,
+  busy: '', msg: '', pending: null, pop: null, page: 1, view: null, local: {}, warn: '',
 };
 const MAXREF = 3, MAXSIDE = 1536;
 const usd = v => '$' + (+v || 0).toFixed(2);
@@ -83,6 +83,17 @@ const ICON = {
   up: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
   plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>',
+  dl: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
+  x: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+  left: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>',
+  right: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>',
+  edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13 7 4 4"/></svg>',
+  redo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>',
+  spark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>',
+  palette: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.6-1.6 0-1.4-1.1-1.6-1.1-2.7 0-.9.7-1.5 1.6-1.5H16a5 5 0 0 0 5-5C21 6.4 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="14.5" cy="7" r="1.2"/></svg>',
+  box: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 8 4.5v9L12 21l-8-4.5v-9z"/><path d="m4 7.5 8 4.5 8-4.5M12 12v9"/></svg>',
+  ext: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M20 4l-9 9M18 14v5H5V6h5"/></svg>',
+  copy: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3"/></svg>',
 };
 
 // ---------- the prompt bar ----------
@@ -168,12 +179,12 @@ function progPhase() {
   const any = G.vars.some(v => v.img), all = G.vars.every(v => v.done);
   return (all ? 'Finishing up' : any ? 'Refining details' : 'OpenAI is composing the scene') + ` · ${secs}s`;
 }
-function progressPanel() {
+function progressEntry() {
   const G = GN.prog;
-  const tiles = G.vars.map((v, i) => `<div class="gptile" id="gpT${i}" style="aspect-ratio:${G.aspect.replace(':', ' / ')}"><img id="gpI${i}" alt="" ${v.img ? `src="data:image/jpeg;base64,${v.img}"` : 'hidden'} class="gpimg s${v.done ? 9 : v.step}"><div class="gpshim" aria-hidden="true"></div><span class="gtag" id="gpP${i}">V${i + 1} · ${Math.round(v.pct)}%</span></div>`).join('');
-  return `<section class="gresults"><div class="spanel" aria-live="polite"><div class="gphd"><div><h2 style="margin:0">Creating ${G.n} image${G.n > 1 ? 's' : ''}</h2><p class="note" id="gpPhase" style="margin:4px 0 0">${esc(progPhase())}</p></div><b class="gppct" id="gpPct">${progPct()}%</b></div>
-  <div class="gpbar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progPct()}" id="gpBarW"><i id="gpBar" style="width:${progPct()}%"></i></div>
-  <div class="ggrid" style="margin-top:14px">${tiles}</div></div></section>`;
+  const tiles = G.vars.map((v, i) => `<div class="gptile" id="gpT${i}" style="aspect-ratio:${G.aspect.replace(':', ' / ')}"><img id="gpI${i}" alt="" ${v.img ? `src="data:image/jpeg;base64,${v.img}"` : 'hidden'} class="gpimg s${v.done ? 9 : v.step}"><div class="gpshim" aria-hidden="true"></div><span class="gtag" id="gpP${i}">${Math.round(v.pct)}%</span></div>`).join('');
+  return `<article class="gent glive" aria-live="polite"><div class="gent-imgs n${Math.min(G.n, 4)}">${tiles}</div>
+  <div class="gent-meta"><p class="gent-txt">${esc(G.label || 'Creating your image')}</p><p class="note" id="gpPhase" style="margin:0">${esc(progPhase())}</p>
+  <div class="gpbar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${progPct()}" id="gpBarW"><i id="gpBar" style="width:${progPct()}%"></i></div><b class="gppct" id="gpPct">${progPct()}%</b></div></article>`;
 }
 function paintProgress(images) {
   const G = GN.prog; if (!G || P.page() !== 'gen') return;
@@ -184,28 +195,9 @@ function paintProgress(images) {
   set('gpPhase', el => el.textContent = progPhase());
   set('gpBusy', el => el.textContent = pct + '%');
   G.vars.forEach((v, i) => {
-    set('gpP' + i, el => el.textContent = `V${i + 1} · ${Math.round(v.pct)}%`);
+    set('gpP' + i, el => el.textContent = `${Math.round(v.pct)}%`);
     if (images) set('gpI' + i, el => { if (v.img && el.dataset.step !== String(v.step) + v.done) { el.src = 'data:image/jpeg;base64,' + v.img; el.hidden = false; el.dataset.step = String(v.step) + v.done; el.className = 'gpimg s' + (v.done ? 9 : v.step); } });
   });
-}
-
-function resultsPanel() {
-  if (GN.prog) return progressPanel();
-  const R = GN.round;
-  if (!R) return '';
-  const g = R.generation || {};
-  const tiles = R.data.map((d, i) => `<button type="button" class="gtile" data-ga="pick" data-i="${i}" aria-pressed="${GN.sel === i}" aria-label="Select variation ${i + 1}" style="aspect-ratio:${R.aspect.replace(':', ' / ')}"><img src="data:image/jpeg;base64,${d}" alt="Variation ${i + 1}"><span class="gtag">V${i + 1}</span>${GN.sel === i ? '<span class="gtag gsel">Selected</span>' : ''}</button>`).join('');
-  const f = R.images[GN.sel] || {};
-  return `<section class="gresults"><div class="spanel"><div class="shd" style="margin-bottom:12px"><div><h2 style="margin:0">${esc(g.kind || 'Round')}</h2><p>${esc([g.model, g.quality, g.size].filter(Boolean).join(' · '))} · ${usd(R.cost)}</p></div></div>
-  ${R.warning ? `<p class="adminnote">${esc(R.warning)}</p>` : ''}
-  <div class="ggrid">${tiles}</div>
-  ${R.prompt ? `<details class="gprompt"><summary>${R.skill ? 'Prompt written by ' + esc(R.skill) : 'Prompt sent to GPT Image'}</summary><p>${esc(R.prompt)}</p><button type="button" class="sbtn ghost sm2" data-ga="copy-prompt">Copy prompt</button></details>` : ''}
-  <div class="gacts"><b>V${GN.sel + 1} selected</b><span class="gsp"></span>
-  <a class="sbtn ghost sm2" download="${esc(f.name || 'image.jpg')}" href="data:image/jpeg;base64,${R.data[GN.sel]}">Download</a>
-  ${f.link ? `<a class="sbtn ghost sm2" href="${esc(f.link)}" target="_blank" rel="noopener">Open in Drive</a>` : ''}
-  <button type="button" class="sbtn ghost sm2" data-ga="edit-open"${GN.busy ? ' disabled' : ''}>Edit with prompt</button>
-  <button type="button" class="sbtn ghost sm2" data-ga="more"${GN.busy ? ' disabled' : ''}>More like this</button>
-  <button type="button" class="sbtn sm2" data-ga="final"${GN.busy ? ' disabled' : ''}>${GN.busy === 'edit' ? 'Working…' : 'Final in Sunburst'}</button><button type="button" class="sbtn ghost sm2" data-ga="round-close" aria-label="Close this round">✕</button></div></div></section>`;
 }
 
 // ---------- history: newest first, 10 runs a page ----------
@@ -223,7 +215,10 @@ function historyList() {
 function historyEntry(x) {
   const m = modelInfo(x.model), ts = runTime(x), files = fileIds(x);
   const text = String(x.brief || '').trim() || String(x.prompt || '').trim() || x.title || '';
-  const imgs = files.length ? files.map((f, j) => `<a class="gthumb" href="${esc(f.link)}" target="_blank" rel="noopener" aria-label="Open V${j + 1} in Drive">${f.id ? `<img loading="lazy" src="/api/images/thumb/${esc(f.id)}" alt="V${j + 1}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'gthumb-x',textContent:'V${j + 1}'}))">` : `<span class="gthumb-x">V${j + 1}</span>`}</a>`).join('') : '<span class="gthumb gthumb-x">No files</span>';
+  const local = GN.local[x._id] || [];
+  const n = Math.max(files.length, local.length);
+  const src = j => (files[j] && files[j].id) ? `/api/images/thumb/${esc(files[j].id)}` : local[j] ? `data:image/jpeg;base64,${local[j]}` : '';
+  const imgs = n ? Array.from({ length: n }, (_, j) => `<button type="button" class="gthumb" data-ga="view" data-id="${esc(x._id)}" data-i="${j}" aria-label="Open V${j + 1}">${src(j) ? `<img loading="lazy" src="${src(j)}" alt="V${j + 1}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'gthumb-x',textContent:'V${j + 1}'}))">` : `<span class="gthumb-x">V${j + 1}</span>`}</button>`).join('') : '<span class="gthumb gthumb-x">No files</span>';
   const chips = [
     `<span class="gchip2">${logo(m.maker)}${esc(m.name)}</span>`,
     x.kind ? `<span class="gchip2">${esc(x.kind)}</span>` : '',
@@ -235,16 +230,16 @@ function historyEntry(x) {
     x.client ? `<span class="gchip2">${esc(x.client)}</span>` : '',
     x.campaign ? `<span class="gchip2">${esc(x.campaign)}</span>` : '',
   ].join('');
-  return `<article class="gent"><div class="gent-imgs n${Math.min(files.length, 4)}">${imgs}</div>
+  return `<article class="gent"><div class="gent-imgs n${Math.min(n, 4)}">${imgs}</div>
   <div class="gent-meta"><p class="gent-txt">${esc(text.length > 260 ? text.slice(0, 257) + '…' : text)}</p><div class="gchips2">${chips}</div>
-  <div class="gent-acts">${timeLabel(ts) ? `<span class="note">${timeLabel(ts)}</span>` : ''}${x.prompt ? `<button type="button" class="gtxt" data-ga="copy-hprompt" data-id="${esc(x._id)}">Copy prompt</button>` : ''}</div></div></article>`;
+  <div class="gent-acts">${timeLabel(ts) ? `<span class="note">${timeLabel(ts)}</span>` : ''}<button type="button" class="gtxt" data-ga="reuse" data-id="${esc(x._id)}">Reuse prompt</button>${x.prompt ? `<button type="button" class="gtxt" data-ga="copy-hprompt" data-id="${esc(x._id)}">Copy prompt</button>` : ''}</div></div></article>`;
 }
 
 function historySection() {
   const L = historyList(), pages = Math.max(1, Math.ceil(L.length / PER_PAGE));
   GN.page = Math.min(Math.max(1, GN.page || 1), pages);
   const from = (GN.page - 1) * PER_PAGE, shown = L.slice(from, from + PER_PAGE);
-  let body = '', day = '';
+  let body = GN.prog && GN.page === 1 ? `<h3 class="gday">Now</h3>` + progressEntry() : '', day = GN.prog && GN.page === 1 ? 'Now' : '';
   for (const x of shown) {
     const d = dayLabel(runTime(x));
     if (d !== day) { body += `<h3 class="gday">${esc(d)}</h3>`; day = d; }
@@ -254,14 +249,14 @@ function historySection() {
   for (let i = 1; i <= pages; i++) if (i === 1 || i === pages || Math.abs(i - GN.page) <= 1) nums.push(i); else if (nums[nums.length - 1] !== '…') nums.push('…');
   const pager = pages > 1 ? `<nav class="gpager" aria-label="History pages"><button type="button" class="gpg" data-ga="page" data-v="${GN.page - 1}"${GN.page === 1 ? ' disabled' : ''}>‹ Prev</button>${nums.map(n => n === '…' ? '<span class="gpg-gap">…</span>' : `<button type="button" class="gpg" data-ga="page" data-v="${n}" aria-current="${n === GN.page ? 'page' : 'false'}">${n}</button>`).join('')}<button type="button" class="gpg" data-ga="page" data-v="${GN.page + 1}"${GN.page === pages ? ' disabled' : ''}>Next ›</button></nav>` : '';
   return `<section class="ghist" id="ghist" aria-label="History"><div class="ghist-hd"><h2>${GN.campaign ? esc(GN.campaign) + ' · history' : 'History'}</h2><span class="note">${L.length ? `${from + 1}–${from + shown.length} of ${L.length} runs` : ''}</span></div>
-  ${L.length ? body + pager : '<p class="sempty">No images yet. Describe one below and press the arrow.</p>'}</section>`;
+  ${L.length || GN.prog ? body + pager : '<p class="sempty">No images yet. Describe one below and press the arrow.</p>'}</section>`;
 }
 
 function pGen() {
   if (!GN.usage) { loadUsage(); return hd('Generate', 'studio', 'Loading…'); }
   if (GN.usage.error) return hd('Generate', 'studio', '') + `<div class="spanel"><p class="sempty">${esc(GN.usage.error)}</p></div>`;
   if (!GN.usage.enabled) return header() + `<div class="spanel"><h2>Turn on image generation</h2><p style="max-width:66ch">Add your OpenAI API key to the server as <code>OPENAI_API_KEY</code> (in Google Cloud: Secret Manager, then reference it in the Cloud Run service), and redeploy. Optional limits: <code>IMAGE_MONTHLY_CAP_USD</code> (default 25) and <code>IMAGE_DAILY_LIMIT</code> (default 50).</p></div>${historySection()}`;
-  return header() + (GN.msg ? `<p class="adminnote">${esc(GN.msg)}</p>` : '') + `<div class="gwrap">${resultsPanel()}${historySection()}${composer()}</div>`;
+  return `<div class="gpage">` + header() + (GN.msg ? `<p class="adminnote">${esc(GN.msg)}</p>` : '') + (GN.warn ? `<p class="adminnote">${esc(GN.warn)}</p>` : '') + `<div class="gwrap">${historySection()}${composer()}</div>${viewer()}</div>`;
 }
 
 // ---------- running ----------
@@ -271,14 +266,26 @@ function genBody() {
     skill: GN.skill || '', protect: GN.protect, product: GN.product ? { name: GN.product.name, data: GN.product.data } : {}, references: GN.refs.map(r => ({ name: r.name, data: r.data, role: r.role })),
   };
 }
-function editBody(extra) {
-  const R = GN.round;
-  return Object.assign({ client: GN.client, campaign: GN.campaign, aspect: R.aspect, protect: GN.protect, source: { name: 'selected.jpg', data: R.data[GN.sel] },
-    product: GN.product ? { data: GN.product.data } : {}, parent: (R.generation && R.generation._id) || '', n: 1 }, extra);
+// The image a viewer action works on: its Drive file, or the copy kept in
+// the page when Drive isn't connected.
+function viewSource(x, i) {
+  const f = fileIds(x)[i];
+  if (f && f.id) return { fileId: f.id };
+  const d = (GN.local[x._id] || [])[i];
+  return d ? { name: 'image.jpg', data: d } : null;
 }
+function editBody(x, i, extra) {
+  return Object.assign({ client: x.client || GN.client, campaign: x.campaign || GN.campaign, aspect: aspectOf(x.size), protect: GN.protect, source: viewSource(x, i), parent: x._id || '', n: 1 }, extra);
+}
+const ASPECTS = { '1:1': 1, '4:5': 0.8, '9:16': 0.5625, '16:9': 1.778 };
+function aspectOf(size) {
+  const m = String(size || '').match(/(\d+)\s*x\s*(\d+)/); if (!m) return GN.aspect;
+  const r = +m[1] / +m[2]; let best = '1:1';
+  for (const k in ASPECTS) if (Math.abs(ASPECTS[k] - r) < Math.abs(ASPECTS[best] - r)) best = k;
+  return best;
+}
+const tierOf = api => { const m = modelInfo(api); return MODELS.some(x => x.id === m.id) ? m.id : 'flare'; };
 
-// streamApi posts and reads the server's progress lines. Errors before the
-// stream starts (validation, approval, budget) come back as normal JSON.
 async function streamApi(path, body, onEvent) {
   const r = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Studio': '1', 'Accept': 'application/x-ndjson' }, body: JSON.stringify(body) });
   if (r.status === 401) { location.href = '/studio/login'; throw new Error('signed out'); }
@@ -303,31 +310,112 @@ async function streamApi(path, body, onEvent) {
   return result;
 }
 
-async function run(path, body, busy) {
-  GN.busy = busy; GN.msg = ''; progStart(body.n || 1, body.aspect || '1:1'); render();
+async function run(path, body, busy, label) {
+  // Clean slate: the prompt bar empties as soon as a new image is under way,
+  // and gets its contents back if the run fails.
+  const saved = busy === 'gen' ? { brief: GN.brief, product: GN.product, refs: GN.refs, protect: GN.protect } : null;
+  if (saved) { GN.brief = ''; GN.product = null; GN.refs = []; GN.protect = ''; }
+  GN.busy = busy; GN.msg = ''; GN.warn = ''; GN.view = null; GN.pop = null; GN.page = 1;
+  progStart(body.n || 1, body.aspect || '1:1'); GN.prog.label = label || body.brief || body.instruction || '';
+  render();
   try {
     const out = await streamApi(path, body, progEvent);
-    GN.round = { generation: out.generation, images: out.images || [], data: out.data || [], cost: out.costUSD, warning: out.warning || '', aspect: body.aspect || '1:1', prompt: out.prompt || '', skill: out.skill || '' };
-    GN.sel = 0;
-    if (out.generation && out.generation._id) upsert('gens', out.generation);
+    const g = out.generation || {};
+    if (g._id) {
+      if (out.data && out.data.length) GN.local[g._id] = out.data;
+      upsert('gens', g);
+    }
+    if (out.warning) GN.warn = out.warning;
     if (out.usage && GN.usage) GN.usage.usage = out.usage;
   } catch (e) {
-    if (e.status === 409 && e.data && e.data.needsApproval) { progStop(); GN.busy = ''; render(); return approve(path, body, busy, e.data); }
+    if (saved && !GN.brief && !GN.product && !GN.refs.length) Object.assign(GN, saved);
+    if (e.status === 409 && e.data && e.data.needsApproval) { progStop(); GN.busy = ''; render(); return approve(path, body, busy, e.data, label); }
     GN.msg = e.message;
   }
   progStop(); GN.busy = ''; render();
 }
 
-function approve(path, body, busy, d) {
-  GN.pending = { path, body, busy };
+function approve(path, body, busy, d, label) {
+  GN.pending = { path, body, busy, label };
   const est = d.estimateUSD != null ? `About <b>${usd(d.estimateUSD)}</b>, based on your earlier runs at this setting.` : 'No estimate yet: there are no earlier runs at this setting. The real cost shows when it’s done.';
   $('#sform').innerHTML = `<h3>Approve a final-quality run</h3><p style="grid-column:1/-1;margin:0">${esc(d.model)} · ${esc(d.images)} image${d.images > 1 ? 's' : ''}. ${est}</p><p class="note" style="grid-column:1/-1;margin:0">Sunburst is slower and costs more than Flare. Use it for the image you’ve chosen.</p><div class="row"><button type="button" class="sbtn" data-ga="approve">Approve and run</button><button type="button" class="sbtn ghost" data-pa="mclose">Cancel</button></div>`;
   $('#smodal').hidden = false;
 }
 
-function editModal() {
-  $('#sform').innerHTML = `<h3>Edit V${GN.sel + 1}</h3><label class="full">What should change?<textarea id="gEdit" placeholder="e.g. Make the background darker and add a soft reflection under the bottle. Keep everything else."></textarea></label><label class="chk full"><input type="checkbox" id="gEditSun"> Use Sunburst (more precise, needs approval)</label><div class="row"><button type="button" class="sbtn" data-ga="edit-go">Make the edit</button><button type="button" class="sbtn ghost" data-pa="mclose">Cancel</button></div>`;
-  $('#smodal').hidden = false; setTimeout(() => $('#gEdit').focus(), 30);
+// ---------- the viewer: click an image to see it large and work on it ----------
+function viewItems() {
+  const out = [];
+  for (const x of historyList()) {
+    const n = Math.max(fileIds(x).length, (GN.local[x._id] || []).length);
+    for (let i = 0; i < n; i++) out.push({ x, i });
+  }
+  return out;
+}
+const fullSrc = (x, i) => { const f = fileIds(x)[i]; if (f && f.id) return `/api/images/thumb/${encodeURIComponent(f.id)}?w=2048`; const d = (GN.local[x._id] || [])[i]; return d ? `data:image/jpeg;base64,${d}` : ''; };
+const ago = ts => { const s = (Date.now() - new Date(ts)) / 1000; if (!(s >= 0)) return ''; if (s < 60) return 'just now'; if (s < 3600) return Math.round(s / 60) + ' min ago'; if (s < 86400) return Math.round(s / 3600) + ' h ago'; return Math.round(s / 86400) + ' days ago'; };
+
+function viewer() {
+  const V = GN.view; if (!V) return '';
+  const items = viewItems(), k = items.findIndex(t => t.x._id === V.id && t.i === V.i);
+  if (k < 0) { GN.view = null; return ''; }
+  const { x, i } = items[k], m = modelInfo(x.model), f = fileIds(x)[i], src = fullSrc(x, i);
+  const text = String(x.prompt || x.brief || '').trim();
+  const can = !!viewSource(x, i), busy = !!GN.busy;
+  const btn = (a, icon, label, primary) => `<button type="button" class="gvbtn${primary ? ' pri' : ''}" data-ga="${a}"${(!can && /^v-(ref|product|more|edit|edit-go|final)$/.test(a)) || (busy && /^v-(edit-go|more|final)$/.test(a)) ? ' disabled' : ''}>${icon}<span>${label}</span></button>`;
+  return `<div class="gview" role="dialog" aria-modal="true" aria-label="Image V${i + 1}">
+  <aside class="gv-side">
+    <div class="gv-top"><span class="note">${esc(ago(runTime(x)))}</span><span class="gsp"></span>
+      ${src ? `<a class="gvicon" href="${src}" download="${esc((x.title || 'image').replace(/[^\w\- ]+/g, '').trim() || 'image')} V${i + 1}.jpg" aria-label="Download">${ICON.dl}</a>` : ''}
+      ${f ? `<a class="gvicon" href="${esc(f.link)}" target="_blank" rel="noopener" aria-label="Open in Drive">${ICON.ext}</a>` : ''}</div>
+    <h4>Prompt${x.skill ? ` <span class="note">by ${esc(x.skill)}</span>` : ''}</h4>
+    <div class="gv-prompt">${esc(text || 'No prompt was recorded for this run.')}</div>
+    <div class="gchips2">${`<span class="gchip2">${logo(m.maker)}${esc(m.name)}</span>`}${x.quality && x.quality !== 'not recorded' ? `<span class="gchip2">${esc(x.quality)}</span>` : ''}${x.size ? `<span class="gchip2">${esc(x.size)}</span>` : ''}${x.cost != null && x.cost !== '' ? `<span class="gchip2">${usd(x.cost)}</span>` : ''}</div>
+    <div class="gv-acts">
+      ${text ? btn('v-copy', ICON.copy, 'Copy prompt') : ''}
+      ${btn('v-ref', ICON.palette, 'Use as reference')}
+      ${btn('v-product', ICON.box, 'Use as product')}
+      ${btn('reuse', ICON.redo, 'Reuse prompt')}
+      ${btn('v-more', ICON.layers, 'More like this')}
+      ${V.edit ? `<div class="gv-edit"><textarea id="gvEdit" rows="3" placeholder="What should change? e.g. Make the background darker and add a soft reflection under the bottle.">${esc(V.text || '')}</textarea>
+        <label class="chk"><input type="checkbox" id="gvSun"${V.sun ? ' checked' : ''}> Use Sunburst (more precise, needs approval)</label>
+        <div class="gprow" style="padding:0">${btn('v-edit-go', ICON.edit, 'Make the edit', true)}<button type="button" class="gvbtn" data-ga="v-edit">Cancel</button></div></div>`
+      : btn('v-edit', ICON.edit, 'Edit image')}
+      ${btn('v-final', ICON.spark, 'Final in Sunburst', true)}
+    </div>
+    ${!can ? '<p class="note">This image isn’t in Drive, so it can only be viewed.</p>' : ''}
+  </aside>
+  <div class="gv-stage">${src ? `<img src="${src}" alt="V${i + 1}">` : '<p class="sempty">No image file for this run.</p>'}
+    <button type="button" class="gvnav l" data-ga="v-nav" data-v="${k - 1}" aria-label="Previous image"${k === 0 ? ' disabled' : ''}>${ICON.left}</button>
+    <button type="button" class="gvnav r" data-ga="v-nav" data-v="${k + 1}" aria-label="Next image"${k === items.length - 1 ? ' disabled' : ''}>${ICON.right}</button>
+    <button type="button" class="gvclose" data-ga="v-close" aria-label="Close">${ICON.x}</button></div></div>`;
+}
+const viewed = () => { const V = GN.view; if (!V) return null; const x = (P.D().gens || []).find(g => g._id === V.id); return x ? { x, i: V.i } : null; };
+
+// Load a viewed image as an input (reference or product) for the next run.
+async function viewAsInput(kind) {
+  const t = viewed(); if (!t) return;
+  try {
+    const r = await fetch(fullSrc(t.x, t.i), { credentials: 'same-origin' });
+    if (!r.ok) throw new Error('Couldn’t load the image.');
+    const blob = await r.blob();
+    const img = await readImage(new File([blob], `V${t.i + 1}.jpg`, { type: blob.type || 'image/jpeg' }));
+    if (kind === 'product') GN.product = img;
+    else { if (GN.refs.length >= MAXREF) return toast('Up to 3 references. Remove one first.'); GN.refs.push(Object.assign(img, { role: roles().includes('Whole look') ? 'Whole look' : roles()[0] })); }
+    GN.view = null; render(); toast(kind === 'product' ? 'Added as the product photo.' : 'Added as a reference.');
+  } catch (e) { toast(e.message); }
+}
+
+function reuse(x) {
+  GN.brief = String(x.brief || '').trim() || String(x.prompt || '').trim();
+  GN.model = tierOf(x.model);
+  if (['low', 'medium', 'high'].includes(x.quality)) GN.quality = x.quality;
+  if (x.size) GN.aspect = aspectOf(x.size);
+  const sk = ((GN.usage && GN.usage.skills) || []).find(k => k.name === x.skill);
+  GN.skill = sk ? sk.id : x.skill ? GN.skill : '';
+  if (x.client) GN.client = x.client;
+  if (x.campaign) GN.campaign = x.campaign;
+  GN.view = null; render();
+  const t = document.querySelector('.gbar-in'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
 }
 
 async function addFiles(files, kind) {
@@ -353,24 +441,27 @@ document.addEventListener('click', e => {
   if (a === 'ref-rm') { GN.refs.splice(+b.dataset.i, 1); GN.pop = null; return render(); }
   if (a === 'prod-rm') { GN.product = null; GN.pop = null; return render(); }
   if (a === 'page') { GN.page = +b.dataset.v; render(); const h = document.getElementById('ghist'); if (h) h.scrollIntoView({ block: 'start' }); return; }
-  if (a === 'round-close') { GN.round = null; return render(); }
   if (a === 'copy-hprompt') { const x = (P.D().gens || []).find(g => g._id === b.dataset.id); if (x && x.prompt && navigator.clipboard) navigator.clipboard.writeText(x.prompt).then(() => toast('Prompt copied.')); return; }
-  if (a === 'pick') { GN.sel = +b.dataset.i; return render(); }
   if (a === 'generate') {
-    if (!GN.product && !GN.brief.trim()) return toast('Add a product photo or a creative brief first.');
-    GN.pop = null; GN.page = 1;
+    if (!GN.product && !GN.brief.trim()) return toast('Add a product photo or describe the image first.');
     return run('/api/images/generate', genBody(), 'gen');
   }
-  if (a === 'approve') { const p = GN.pending; GN.pending = null; $('#smodal').hidden = true; if (p) run(p.path, Object.assign({}, p.body, { approved: true }), p.busy); return; }
-  if (a === 'edit-open') return editModal();
-  if (a === 'edit-go') {
-    const t = ($('#gEdit') || {}).value || ''; if (!t.trim()) return toast('Say what should change.');
-    const sun = ($('#gEditSun') || {}).checked; $('#smodal').hidden = true;
-    return run('/api/images/edit', editBody({ instruction: t, model: sun ? 'sunburst' : 'flare', quality: sun ? 'high' : GN.quality }), 'edit');
+  if (a === 'approve') { const p = GN.pending; GN.pending = null; $('#smodal').hidden = true; if (p) run(p.path, Object.assign({}, p.body, { approved: true }), p.busy, p.label); return; }
+  if (a === 'view') { GN.view = { id: b.dataset.id, i: +b.dataset.i }; GN.pop = null; return render(); }
+  if (a === 'v-close') { GN.view = null; return render(); }
+  if (a === 'v-nav') { const it = viewItems()[+b.dataset.v]; if (it) GN.view = { id: it.x._id, i: it.i }; return render(); }
+  if (a === 'reuse') { const x = b.dataset.id ? (P.D().gens || []).find(g => g._id === b.dataset.id) : (viewed() || {}).x; if (x) reuse(x); return; }
+  if (a === 'v-copy') { const t = viewed(); const p = t && (t.x.prompt || t.x.brief); if (p && navigator.clipboard) navigator.clipboard.writeText(p).then(() => toast('Prompt copied.')); return; }
+  if (a === 'v-ref') return viewAsInput('ref');
+  if (a === 'v-product') return viewAsInput('product');
+  if (a === 'v-edit') { GN.view.edit = !GN.view.edit; render(); const t = $('#gvEdit'); if (t) t.focus(); return; }
+  if (a === 'v-edit-go') {
+    const t = viewed(), txt = ($('#gvEdit') || {}).value || ''; if (!t) return; if (!txt.trim()) return toast('Say what should change.');
+    const sun = ($('#gvSun') || {}).checked;
+    return run('/api/images/edit', editBody(t.x, t.i, { instruction: txt, model: sun ? 'sunburst' : 'flare', quality: sun ? 'high' : GN.quality }), 'edit', 'Edit: ' + txt);
   }
-  if (a === 'more') return run('/api/images/edit', editBody({ instruction: 'Make a fresh variation of this image: a different camera angle and arrangement of the scene, same mood, lighting style and colours.', model: 'flare', quality: GN.quality, n: 2 }), 'edit');
-  if (a === 'final') return run('/api/images/edit', editBody({ final: true }), 'edit');
-  if (a === 'copy-prompt') { const t = GN.round && GN.round.prompt; if (t && navigator.clipboard) navigator.clipboard.writeText(t).then(() => toast('Prompt copied.')); return; }
+  if (a === 'v-more') { const t = viewed(); if (!t) return; return run('/api/images/edit', editBody(t.x, t.i, { instruction: 'Make a fresh variation of this image: a different camera angle and arrangement of the scene, same mood, lighting style and colours.', model: 'flare', quality: GN.quality, n: 2 }), 'edit', 'More like V' + (t.i + 1)); }
+  if (a === 'v-final') { const t = viewed(); if (!t) return; return run('/api/images/edit', editBody(t.x, t.i, { final: true }), 'edit', 'Final in Sunburst of V' + (t.i + 1)); }
 });
 document.addEventListener('change', e => {
   const t = e.target, a = t.dataset && t.dataset.ga; if (!a) return;
@@ -378,9 +469,14 @@ document.addEventListener('change', e => {
   if (a === 'role') { const r = GN.refs[+t.dataset.i]; if (r) r.role = t.value; return; }
   if (a === 'field') { GN[t.dataset.k] = t.value; if (t.dataset.k === 'campaign') { GN.page = 1; render(); } else if (t.dataset.k === 'client') render(); }
 });
-document.addEventListener('input', e => { const t = e.target; if (t.dataset && t.dataset.ga === 'field') GN[t.dataset.k] = t.value; });
+document.addEventListener('input', e => { const t = e.target; if (t.dataset && t.dataset.ga === 'field') GN[t.dataset.k] = t.value; if (t.id === 'gvEdit' && GN.view) GN.view.text = t.value; });
+document.addEventListener('change', e => { if (e.target.id === 'gvSun' && GN.view) GN.view.sun = e.target.checked; });
 document.addEventListener('keydown', e => {
   if (P.page() !== 'gen') return;
+  if (GN.view && !(e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) {
+    if (e.key === 'Escape') { GN.view = null; return render(); }
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { const b = document.querySelector(`.gvnav.${e.key === 'ArrowLeft' ? 'l' : 'r'}`); if (b && !b.disabled) b.click(); return; }
+  }
   if (e.key === 'Escape' && GN.pop) { GN.pop = null; render(); }
   if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && e.target.classList && e.target.classList.contains('gbar-in')) { const g = document.getElementById('gpGo'); if (g) g.click(); }
 });

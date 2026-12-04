@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"bytes"
+	"strconv"
 	"image"
 	"image/jpeg"
 	_ "image/png" // Drive files may be PNG
@@ -14,12 +15,16 @@ import (
 const thumbMax = 640
 
 // thumbCache keeps recent thumbnails in memory so paging the history doesn't
-// download the same Drive files again. Bounded: oldest entries are dropped.
+// download the same Drive files again. Bounded to thumbCacheBytes: oldest
+// entries are dropped first.
 type thumbCache struct {
 	mu    sync.Mutex
 	order []string
 	data  map[string][]byte
+	bytes int
 }
+
+const thumbCacheBytes = 48 << 20
 
 func (c *thumbCache) get(id string) ([]byte, bool) {
 	c.mu.Lock()
@@ -39,7 +44,9 @@ func (c *thumbCache) put(id string, b []byte) {
 	}
 	c.data[id] = b
 	c.order = append(c.order, id)
-	for len(c.order) > 300 {
+	c.bytes += len(b)
+	for c.bytes > thumbCacheBytes && len(c.order) > 1 {
+		c.bytes -= len(c.data[c.order[0]])
 		delete(c.data, c.order[0])
 		c.order = c.order[1:]
 	}
@@ -63,14 +70,20 @@ func (s *server) loggedFile(id string) bool {
 	return false
 }
 
-// imagesThumb serves a small JPEG of a generated image from Drive.
+// imagesThumb serves a JPEG of a generated image from Drive: 640 px on the
+// long side by default, or ?w= up to 2048 for the full-screen viewer.
 func (s *server) imagesThumb(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
 	if id == "" || strings.ContainsAny(id, "/?&") || !s.loggedFile(id) {
 		writeErr(w, http.StatusNotFound, "no such image")
 		return
 	}
-	b, ok := s.thumbs.get(id)
+	size := thumbMax
+	if n, err := strconv.Atoi(r.URL.Query().Get("w")); err == nil && n >= 64 {
+		size = min(n, 2048)
+	}
+	key := id + ":" + strconv.Itoa(size)
+	b, ok := s.thumbs.get(key)
 	if !ok {
 		if s.Google == nil || !s.Google.Configured() {
 			writeErr(w, http.StatusServiceUnavailable, "Google isn't connected")
@@ -82,8 +95,8 @@ func (s *server) imagesThumb(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadGateway, "couldn't read the image from Drive")
 			return
 		}
-		b = shrinkJPEG(data, thumbMax)
-		s.thumbs.put(id, b)
+		b = shrinkJPEG(data, size)
+		s.thumbs.put(key, b)
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("Cache-Control", "private, max-age=604800")
