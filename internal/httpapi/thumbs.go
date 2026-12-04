@@ -2,11 +2,11 @@ package httpapi
 
 import (
 	"bytes"
-	"strconv"
 	"image"
 	"image/jpeg"
 	_ "image/png" // Drive files may be PNG
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 )
