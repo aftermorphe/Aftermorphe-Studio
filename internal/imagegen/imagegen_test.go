@@ -158,8 +158,11 @@ func TestPrompt(t *testing.T) {
 // sseServer streams like OpenAI: partial images, then the completed image.
 func sseServer(t *testing.T, refuseStream bool) (*httptest.Server, *int) {
 	calls := 0
+	var mu sync.Mutex
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
 		calls++
+		mu.Unlock()
 		stream := false
 		if r.URL.Path == "/images/generations" {
 			var b map[string]any

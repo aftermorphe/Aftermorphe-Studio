@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/aftermorphe/aftermorphe-studio/internal/imagegen"
@@ -22,6 +23,7 @@ var (
 // fakeImages answers OpenAI's image endpoints and records the last request.
 type fakeImages struct {
 	*httptest.Server
+	mu                  sync.Mutex // requests arrive in parallel (one per variation)
 	path, model, prompt string
 	inputs, calls       int
 }
@@ -29,6 +31,8 @@ type fakeImages struct {
 func newFakeImages(t *testing.T) *fakeImages {
 	f := &fakeImages{}
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
 		f.calls++
 		f.path = r.URL.Path
 		n, stream := 1, false
