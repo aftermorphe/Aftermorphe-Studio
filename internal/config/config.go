@@ -57,6 +57,7 @@ type Config struct {
 	OpenAIBaseURL      string  // optional, e.g. a proxy; default https://api.openai.com/v1
 	ImageDraftModel    string  // fast drafts (GPT Image 2.6 Flare)
 	ImageFinalModel    string  // finals (GPT Image 2.6 Sunburst)
+	ImageGPT2Model     string  // GPT Image 2, the third option
 	DirectorModel      string  // chat model that runs a skill as creative director
 	ImageMonthlyCapUSD float64 // new runs stop once this month's spend reaches it
 	ImageDailyLimit    int     // most images a day
@@ -102,6 +103,7 @@ func Load() (Config, error) {
 		OpenAIBaseURL:       strings.TrimRight(strings.TrimSpace(os.Getenv("OPENAI_BASE_URL")), "/"),
 		ImageDraftModel:     env("OPENAI_IMAGE_DRAFT_MODEL", "gpt-image-2.6-flare"),
 		ImageFinalModel:     env("OPENAI_IMAGE_FINAL_MODEL", "gpt-image-2.6-sunburst"),
+		ImageGPT2Model:      env("OPENAI_IMAGE_GPT2_MODEL", "gpt-image-2"),
 		DirectorModel:       env("OPENAI_DIRECTOR_MODEL", "chat-latest"),
 		AllowedOrigin:       strings.TrimRight(os.Getenv("ALLOWED_ORIGIN"), "/"),
 		TrustProxy:          env("TRUST_PROXY", "false") == "true",

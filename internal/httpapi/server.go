@@ -66,7 +66,8 @@ type server struct {
 	siteAt   time.Time
 
 	imgMu      sync.Mutex
-	imgPending int // images being generated right now, counted against the daily limit
+	imgPending int        // images being generated right now, counted against the daily limit
+	thumbs     thumbCache // history thumbnails from Drive
 }
 
 // New returns the root handler.
@@ -153,6 +154,7 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("GET /api/images/usage", s.imagesUsage)
 	api.HandleFunc("POST /api/images/generate", s.imagesGenerate)
 	api.HandleFunc("POST /api/images/edit", s.imagesEdit)
+	api.HandleFunc("GET /api/images/thumb/{id}", s.imagesThumb)
 	mux.Handle("/api/", s.requireAuth(api))
 
 	mux.HandleFunc("GET /studio/login", func(w http.ResponseWriter, r *http.Request) {
