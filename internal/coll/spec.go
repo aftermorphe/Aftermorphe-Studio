@@ -143,7 +143,7 @@ var Specs = []Spec{
 		{Key: "model", Prop: "Model", Kind: Text, Max: 60}, {Key: "quality", Prop: "Quality", Kind: Text, Max: 20},
 		{Key: "size", Prop: "Size", Kind: Text, Max: 20}, {Key: "images", Prop: "Images", Kind: Number},
 		{Key: "cost", Prop: "Cost (USD)", Kind: Number}, {Key: "brief", Prop: "Brief", Kind: Text, Max: 2000},
-		{Key: "prompt", Prop: "Prompt", Kind: Text, Max: 8000}, {Key: "files", Prop: "Drive files", Kind: Text, Max: 4000},
+		{Key: "prompt", Prop: "Prompt", Kind: Text, Max: 32000}, {Key: "files", Prop: "Drive files", Kind: Text, Max: 4000},
 		{Key: "parent", Prop: "Made from", Kind: Text, Max: 300}, {Key: "created", Prop: "Created", Kind: Date},
 	}},
 }

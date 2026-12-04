@@ -178,6 +178,21 @@ func TestImageMonthlyCap(t *testing.T) {
 	}
 }
 
+func TestLongBrief(t *testing.T) {
+	e, f := imageEnv(t, 25, 50)
+	long := strings.Repeat("Warm window light from the left, soft shadows. ", 300) // ~14,000 characters
+	if resp, out := e.do(t, "POST", "/api/images/generate", map[string]any{"brief": long}, true); resp.StatusCode != 200 {
+		t.Fatalf("a 14k brief should work: %d %v", resp.StatusCode, out)
+	}
+	if !strings.Contains(f.prompt, long[len(long)-200:]) {
+		t.Fatal("the end of a long brief must reach OpenAI")
+	}
+	resp, out := e.do(t, "POST", "/api/images/generate", map[string]any{"brief": strings.Repeat("x", 20001)}, true)
+	if resp.StatusCode != 400 || !strings.Contains(out["error"].(string), "under 20000") {
+		t.Fatalf("too long: %d %v", resp.StatusCode, out)
+	}
+}
+
 func TestImageInputValidation(t *testing.T) {
 	e, _ := imageEnv(t, 25, 50)
 	cases := []map[string]any{

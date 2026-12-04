@@ -186,7 +186,7 @@ func (r *Request) Validate() error {
 	if strings.TrimSpace(r.Prompt) == "" {
 		return errors.New("the prompt is empty")
 	}
-	if len([]rune(r.Prompt)) > 30000 {
+	if len([]rune(r.Prompt)) > 32000 {
 		return errors.New("the prompt is too long")
 	}
 	if r.N == 0 {
