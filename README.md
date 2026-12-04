@@ -128,12 +128,12 @@ For Canva designs on the brand kit, turn on Canva's own connector in Claude; Cla
 
 **Create → Generate** turns a product photo into campaign visuals with OpenAI's Image API: **GPT Image 2.6 Flare** for fast drafts, **Sunburst** for finals, and **GPT Image 2** as a third option.
 
-The page has the current round at the top, the **History** below it (newest first, 10 runs a page, grouped by day, with thumbnails, the brief and the settings of each run), and a **prompt bar** docked at the bottom:
+The page is the **History** (newest first, 10 runs a page, grouped by day) with a compact **prompt bar** docked at the bottom. When you generate, the bar clears for the next idea and the new run appears at the top of History with live progress. **Click any image** to open the viewer: the image large, its prompt and settings, and actions: Copy prompt, Use as reference, Use as product, Reuse prompt (puts the brief and settings back in the bar), More like this, Edit image (type the change; optionally on Sunburst), Final in Sunburst, Download and Open in Drive. Arrow keys move between images; Esc closes.
 
 - The tiles at the top of the bar hold the product photo (kept as the subject; click it to say what mustn't change, e.g. "bottle, label, cap") and up to 3 **Image refs**, each with one job (click a reference to change it). References guide the look; they aren't copied. You can also drop images onto the bar.
 - Type the brief, then use the pills: model (with its maker's logo), aspect ratio (1:1, 4:5, 9:16, 16:9), quality, number of variations, and the Direction preset (only when no skill is the director). **@** picks the creative director skill; the sliders button sets client and campaign (the campaign also filters the history). Press the arrow (or Cmd/Ctrl+Enter) to generate. The bar shows this month's spend against the cap.
 - Model logos load from `web/studio/logos/<maker>.svg` (for example `openai.svg`). Add the official logo file there; until then a neutral badge with the maker's initial shows.
-- History thumbnails come from Drive through `/api/images/thumb/{id}`, which serves only files that appear in the Generations log, scaled to 640 px and cached.
+- History thumbnails come from Drive through `/api/images/thumb/{id}`, which serves only files that appear in the Generations log, scaled to 640 px (or `?w=` up to 2048 for the viewer) and cached in memory (48 MB).
 - Every run stores its exact time in the **Time** column, so history is ordered correctly within a day.
 - Generations tables made before a Studio update get any new columns added automatically the first time they're used, so logging keeps working.
 - Pick a variation, then **Edit with prompt**, **More like this**, or **Final in Sunburst**.
