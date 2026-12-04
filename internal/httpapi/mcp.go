@@ -363,6 +363,7 @@ func mcpTools() []mcpTool {
 				"direction":       enum("Creative preset", imagegen.DirectionNames()...), "aspect": enum("Aspect ratio", "1:1", "4:5", "9:16", "16:9"),
 				"model": enum("flare = fast drafts, sunburst = finals", "flare", "sunburst"), "quality": enum("", "low", "medium", "high"),
 				"n": map[string]any{"type": "integer", "minimum": 1, "maximum": imagegen.MaxImages}, "campaign": jStr, "client": jStr,
+				"skill":    map[string]any{"type": "string", "description": "Optional skill id or name (see list_skills) that writes the final image prompt as creative director, e.g. the user's ad-campaign skill"},
 				"approved": map[string]any{"type": "boolean", "description": "true only after the user approved this sunburst run"}}, "brief"), spendOK},
 		{"edit_image", "Edit an image", "Change an image in the Drive folder (e.g. one from generate_images) with an instruction, or take a draft to final quality with final: true. Costs money; final runs use sunburst and need approved: true after the user says yes.",
 			schema(map[string]any{"file_id": map[string]any{"type": "string", "description": "Drive file id or link of the image to change"}, "instruction": jStr,
@@ -906,6 +907,9 @@ func (s *server) imageToolResult(out imgOut) map[string]any {
 	if out.Warning != "" {
 		res["warning"] = out.Warning
 	}
+	if out.Skill != "" {
+		res["skill"], res["prompt"] = out.Skill, clipStr(out.Prompt, 3000)
+	}
 	return res
 }
 
@@ -934,7 +938,7 @@ func (s *server) toolGenerateImages(ctx context.Context, a map[string]any) (any,
 	}
 	in := genReq{Campaign: arg(a, "campaign"), Client: arg(a, "client"), Product: imgIn{FileID: arg(a, "product_file_id")}, Protect: arg(a, "protect"),
 		Direction: arg(a, "direction"), Aspect: arg(a, "aspect"), Quality: arg(a, "quality"), Model: arg(a, "model"), N: argInt(a, "n"),
-		Brief: arg(a, "brief"), Approved: argBool(a, "approved")}
+		Brief: arg(a, "brief"), Approved: argBool(a, "approved"), Skill: arg(a, "skill")}
 	if in.Aspect == "" {
 		in.Aspect = "4:5"
 	}

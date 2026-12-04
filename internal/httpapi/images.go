@@ -25,6 +25,7 @@ import (
 
 	"github.com/aftermorphe/aftermorphe-studio/internal/coll"
 	"github.com/aftermorphe/aftermorphe-studio/internal/imagegen"
+	"github.com/aftermorphe/aftermorphe-studio/internal/skills"
 )
 
 // imgIn is an input image from the browser (base64) or from Drive (file id or link).
@@ -155,6 +156,13 @@ type imgJob struct {
 	Inputs   []imagegen.Input
 	Approved bool
 	Parent   string
+
+	// With a skill, a chat model writes Prompt from DirBrief and the images
+	// before generating (the creative director step).
+	Skill     string // skill name, for the log
+	SkillText string
+	DirBrief  string
+	Product   bool // Image 1 is the product photo
 }
 
 type imgFile struct {
@@ -168,6 +176,8 @@ type imgOut struct {
 	Images     []imgFile `json:"images"`
 	Data       []string  `json:"data,omitempty"` // base64 JPEGs, for the browser only
 	CostUSD    float64   `json:"costUSD"`
+	Prompt     string    `json:"prompt"`          // the prompt the image model got
+	Skill      string    `json:"skill,omitempty"` // the skill that wrote it
 	Usage      imgUsage  `json:"usage"`
 	Warning    string    `json:"warning,omitempty"`
 }
@@ -191,6 +201,12 @@ var errImagesOff = errors.New("Image generation is off: add OPENAI_API_KEY to th
 
 // saver is told when the images are made and are being saved to Drive.
 type saver interface{ Saving() }
+
+// directorProgress is told when a skill starts and finishes the art direction.
+type directorProgress interface {
+	Directing(skill string)
+	Directed(prompt string)
+}
 
 // runImages makes the images. With prog it streams: each variation is its own
 // request and previews arrive as OpenAI draws.
@@ -228,6 +244,24 @@ func (s *server) runImages(ctx context.Context, j imgJob, keepData bool, prog im
 	s.imgMu.Unlock()
 	defer func() { s.imgMu.Lock(); s.imgPending -= j.N; s.imgMu.Unlock() }()
 
+	var dir imagegen.DirectorUsage
+	if j.SkillText != "" {
+		dp, _ := prog.(directorProgress)
+		if dp != nil {
+			dp.Directing(j.Skill)
+		}
+		prompt, du, err := s.Images.Direct(ctx, j.SkillText, j.DirBrief, j.Inputs)
+		if err != nil {
+			return imgOut{}, err
+		}
+		if j.Product {
+			prompt += "\n\nImage 1 is the exact product: keep its shape, proportions, cap, label text and branding exactly as photographed."
+		}
+		j.Prompt, dir = prompt, du
+		if dp != nil {
+			dp.Directed(prompt)
+		}
+	}
 	req := imagegen.Request{Model: model, Prompt: j.Prompt, N: j.N, Size: imagegen.SizeFor(j.Aspect), Quality: j.Quality, Images: j.Inputs}
 	var res imagegen.Result
 	if prog != nil {
@@ -242,7 +276,7 @@ func (s *server) runImages(ctx context.Context, j imgJob, keepData bool, prog im
 		sv.Saving()
 	}
 
-	out := imgOut{CostUSD: res.CostUSD}
+	out := imgOut{CostUSD: res.CostUSD, Prompt: j.Prompt, Skill: j.Skill}
 	label := strings.TrimSpace(j.Client)
 	if label == "" {
 		label = "Aftermorphe"
@@ -284,6 +318,10 @@ func (s *server) runImages(ctx context.Context, j imgJob, keepData bool, prog im
 		"kind": j.Kind, "model": res.Model, "quality": res.Quality, "size": res.Size, "images": float64(len(res.Images)), "cost": res.CostUSD,
 		"brief": clipStr(strings.TrimSpace(j.Brief), 1990), "prompt": clipStr(j.Prompt, 31990), "files": clipStr(strings.Join(links, "\n"), 3990),
 		"parent": clipStr(strings.TrimSpace(j.Parent), 290), "created": today()}
+	if j.Skill != "" {
+		rec["skill"] = clipStr(j.Skill, 110)
+		rec["director"] = fmt.Sprintf("%s · %d input + %d output tokens", dir.Model, dir.Input, dir.Output)
+	}
 	saved, err := s.Coll.Create(ctx, "gens", rec)
 	if err != nil {
 		// The money is spent and the files exist; don't fail the request over the log.
@@ -326,7 +364,8 @@ func (s *server) imagesUsage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	aspects := []string{"1:1", "4:5", "9:16", "16:9"}
-	writeJSON(w, http.StatusOK, map[string]any{"enabled": s.Images.Enabled(), "usage": u,
+	skillList, def := s.directorSkills(r.Context())
+	writeJSON(w, http.StatusOK, map[string]any{"enabled": s.Images.Enabled(), "usage": u, "skills": skillList, "defaultSkill": def,
 		"models":     map[string]string{"flare": s.Images.Model("flare"), "sunburst": s.Images.Model("sunburst")},
 		"directions": imagegen.DirectionNames(), "roles": imagegen.Roles, "aspects": aspects})
 }
@@ -344,6 +383,7 @@ type genReq struct {
 	N          int     `json:"n"`
 	Brief      string  `json:"brief"`
 	Approved   bool    `json:"approved"`
+	Skill      string  `json:"skill"` // skill id or name: it writes the prompt (creative director)
 }
 
 // maxBrief is the longest creative brief, in characters. OpenAI accepts
@@ -383,8 +423,44 @@ func (s *server) genJob(ctx context.Context, in genReq) (imgJob, error) {
 		inputs = append(inputs, img)
 		b.Refs = append(b.Refs, ref.Role)
 	}
-	return imgJob{Kind: "Generate", Campaign: in.Campaign, Client: in.Client, Brief: in.Brief, Prompt: b.Prompt(), Tier: in.Model,
-		Quality: in.Quality, Aspect: in.Aspect, N: in.N, Inputs: inputs, Approved: in.Approved}, nil
+	j := imgJob{Kind: "Generate", Campaign: in.Campaign, Client: in.Client, Brief: in.Brief, Prompt: b.Prompt(), Tier: in.Model,
+		Quality: in.Quality, Aspect: in.Aspect, N: in.N, Inputs: inputs, Approved: in.Approved, Product: b.HasProduct}
+	if id := strings.TrimSpace(in.Skill); id != "" {
+		sk, ok := s.findSkill(ctx, id)
+		if !ok {
+			return imgJob{}, fmt.Errorf("no skill %q; pick one from Skills", id)
+		}
+		j.Skill, j.SkillText, j.DirBrief = sk.Name, sk.Instructions, imagegen.DirectorBrief(b)
+	}
+	return j, nil
+}
+
+func (s *server) findSkill(ctx context.Context, id string) (skills.Skill, bool) {
+	for _, sk := range s.allSkills(ctx) {
+		if sk.ID == id || strings.EqualFold(sk.Name, id) {
+			return sk, strings.TrimSpace(sk.Instructions) != ""
+		}
+	}
+	return skills.Skill{}, false
+}
+
+// directorSkills are the skills offered as creative director: your own and
+// imported ones, plus the built-in image skill. The default is a skill whose
+// name mentions an ad campaign, if there is one.
+func (s *server) directorSkills(ctx context.Context) ([]map[string]string, string) {
+	out := []map[string]string{}
+	def := ""
+	for _, sk := range s.allSkills(ctx) {
+		if sk.Src == "Built in" && sk.ID != "b-image" {
+			continue
+		}
+		out = append(out, map[string]string{"id": sk.ID, "name": sk.Name})
+		n := strings.ToLower(sk.Name)
+		if def == "" && sk.Src != "Built in" && (strings.Contains(n, "campaign") || strings.Contains(n, "ad")) {
+			def = sk.ID
+		}
+	}
+	return out, def
 }
 
 func (s *server) imagesGenerate(w http.ResponseWriter, r *http.Request) {
@@ -543,3 +619,9 @@ func (e *ndjson) Partial(i, step int, jpeg []byte) {
 }
 func (e *ndjson) Done(i int) { e.send(map[string]any{"type": "done", "i": i}) }
 func (e *ndjson) Saving()    { e.send(map[string]any{"type": "saving"}) }
+func (e *ndjson) Directing(skill string) {
+	e.send(map[string]any{"type": "directing", "skill": skill})
+}
+func (e *ndjson) Directed(prompt string) {
+	e.send(map[string]any{"type": "directed", "prompt": prompt})
+}

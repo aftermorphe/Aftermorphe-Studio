@@ -145,6 +145,7 @@ var Specs = []Spec{
 		{Key: "cost", Prop: "Cost (USD)", Kind: Number}, {Key: "brief", Prop: "Brief", Kind: Text, Max: 2000},
 		{Key: "prompt", Prop: "Prompt", Kind: Text, Max: 32000}, {Key: "files", Prop: "Drive files", Kind: Text, Max: 4000},
 		{Key: "parent", Prop: "Made from", Kind: Text, Max: 300}, {Key: "created", Prop: "Created", Kind: Date},
+		{Key: "skill", Prop: "Creative director skill", Kind: Text, Max: 120}, {Key: "director", Prop: "Director tokens", Kind: Text, Max: 200},
 	}},
 }
 
