@@ -3,6 +3,12 @@
 package skills
 
 import (
+	"archive/zip"
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -91,4 +97,72 @@ func Parse(text, fallback string) Skill {
 		name = "Imported skill"
 	}
 	return Skill{Name: clip(name, MaxName), Desc: clip(get("description"), MaxDesc), Instructions: clip(body, MaxInstructions), Src: "Imported"}
+}
+
+// Zip limits, to keep a hostile or huge archive from exhausting memory.
+const (
+	MaxZipBytes   = 8 << 20   // the archive itself
+	maxZipEntries = 500       // files listed in it
+	maxFileBytes  = 256 << 10 // one SKILL.md, uncompressed
+	maxTotalBytes = 4 << 20   // all markdown read from one archive
+)
+
+// File is a markdown file read from an import.
+type File struct{ Name, Text string }
+
+// FromZip returns the skills in a .zip: every SKILL.md in it (a skill folder,
+// or a folder of skill folders). An archive with no SKILL.md but a single
+// markdown file is read as that one skill. Other files are ignored.
+func FromZip(data []byte) ([]File, error) {
+	if len(data) > MaxZipBytes {
+		return nil, fmt.Errorf("the zip is larger than %d MB", MaxZipBytes>>20)
+	}
+	zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return nil, errors.New("that isn't a readable .zip file")
+	}
+	if len(zr.File) > maxZipEntries {
+		return nil, fmt.Errorf("the zip has more than %d files", maxZipEntries)
+	}
+	var skillsMD, otherMD []*zip.File
+	for _, f := range zr.File {
+		name := f.Name
+		if f.FileInfo().IsDir() || strings.HasPrefix(name, "__MACOSX/") || strings.Contains(name, "/.") || strings.HasPrefix(path.Base(name), ".") {
+			continue
+		}
+		switch {
+		case strings.EqualFold(path.Base(name), "SKILL.md"):
+			skillsMD = append(skillsMD, f)
+		case strings.EqualFold(path.Ext(name), ".md"):
+			otherMD = append(otherMD, f)
+		}
+	}
+	pick := skillsMD
+	if len(pick) == 0 && len(otherMD) == 1 {
+		pick = otherMD
+	}
+	if len(pick) == 0 {
+		return nil, errors.New("no SKILL.md found in the zip")
+	}
+	var out []File
+	total := 0
+	for _, f := range pick {
+		rc, err := f.Open()
+		if err != nil {
+			return nil, fmt.Errorf("couldn't read %s in the zip", f.Name)
+		}
+		b, err := io.ReadAll(io.LimitReader(rc, maxFileBytes+1))
+		rc.Close()
+		if err != nil {
+			return nil, fmt.Errorf("couldn't read %s in the zip", f.Name)
+		}
+		if len(b) > maxFileBytes {
+			return nil, fmt.Errorf("%s is larger than %d KB", f.Name, maxFileBytes>>10)
+		}
+		if total += len(b); total > maxTotalBytes {
+			return nil, errors.New("the zip holds too much text")
+		}
+		out = append(out, File{Name: f.Name, Text: string(b)})
+	}
+	return out, nil
 }

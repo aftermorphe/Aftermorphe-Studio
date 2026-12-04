@@ -1,6 +1,8 @@
 package skills
 
 import (
+	"archive/zip"
+	"bytes"
 	"strings"
 	"testing"
 )
@@ -33,5 +35,43 @@ func TestBuiltins(t *testing.T) {
 	}
 	if _, ok := Builtin("b-proposal"); !ok {
 		t.Fatal("missing b-proposal")
+	}
+}
+
+func makeZip(t *testing.T, files map[string]string) []byte {
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for name, body := range files {
+		w, _ := zw.Create(name)
+		w.Write([]byte(body))
+	}
+	zw.Close()
+	return buf.Bytes()
+}
+
+func TestFromZip(t *testing.T) {
+	skill := "---\nname: premium-product-ad-campaign\ndescription: Ads\n---\n# Realism first"
+	// A folder of skill folders, with junk alongside.
+	z := makeZip(t, map[string]string{
+		"skills/premium/SKILL.md": skill, "skills/premium/scripts/run.py": "print(1)", "skills/premium/README.md": "readme",
+		"skills/other/SKILL.md": "# Other", "__MACOSX/skills/premium/._SKILL.md": "junk",
+	})
+	files, err := FromZip(z)
+	if err != nil || len(files) != 2 {
+		t.Fatalf("files %v err %v", files, err)
+	}
+	// One markdown file and no SKILL.md: that file is the skill.
+	if files, err := FromZip(makeZip(t, map[string]string{"premium-product-ad-campaign.md": skill})); err != nil || len(files) != 1 {
+		t.Fatalf("single md: %v %v", files, err)
+	}
+	if _, err := FromZip(makeZip(t, map[string]string{"a.txt": "x", "b.png": "x"})); err == nil {
+		t.Fatal("no markdown must fail")
+	}
+	if _, err := FromZip([]byte("not a zip")); err == nil {
+		t.Fatal("garbage must fail")
+	}
+	big := makeZip(t, map[string]string{"x/SKILL.md": strings.Repeat("a", 300<<10)})
+	if _, err := FromZip(big); err == nil || !strings.Contains(err.Error(), "larger than") {
+		t.Fatalf("oversized SKILL.md: %v", err)
 	}
 }
