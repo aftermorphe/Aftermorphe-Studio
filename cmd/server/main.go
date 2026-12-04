@@ -18,6 +18,7 @@ import (
 	"github.com/aftermorphe/aftermorphe-studio/internal/gcp"
 	"github.com/aftermorphe/aftermorphe-studio/internal/google"
 	"github.com/aftermorphe/aftermorphe-studio/internal/httpapi"
+	"github.com/aftermorphe/aftermorphe-studio/internal/imagegen"
 	"github.com/aftermorphe/aftermorphe-studio/internal/leads"
 	"github.com/aftermorphe/aftermorphe-studio/internal/mail"
 	"github.com/aftermorphe/aftermorphe-studio/internal/notion"
@@ -96,6 +97,9 @@ func main() {
 		Mailer:        mailer,
 		PublicURL:     cfg.PublicURL,
 		AI:            &ai.Client{Key: cfg.AnthropicKey, Model: cfg.AnthropicModel},
+		Images:        &imagegen.Client{Key: cfg.OpenAIKey, DraftModel: cfg.ImageDraftModel, FinalModel: cfg.ImageFinalModel, Base: cfg.OpenAIBaseURL},
+		ImageCapUSD:   cfg.ImageMonthlyCapUSD,
+		ImageDaily:    cfg.ImageDailyLimit,
 		Site:          web.Site(),
 		Studio:        web.Studio(),
 		AllowedOrigin: cfg.AllowedOrigin,

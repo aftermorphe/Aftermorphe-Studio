@@ -1,0 +1,465 @@
+package httpapi
+
+// The Generate page and the image tools: campaign images from OpenAI's Image
+// API (GPT Image 2.6 Flare for drafts, Sunburst for finals), saved to the
+// Studio folder on Drive and logged as Generations records in Notion.
+//
+// Spend is guarded three ways: Sunburst runs need explicit approval, new runs
+// stop once the month's spend reaches IMAGE_MONTHLY_CAP_USD, and at most
+// IMAGE_DAILY_LIMIT images are made a day. Costs come from the token usage
+// OpenAI reports, at standard-tier prices.
+
+import (
+	"bytes"
+	"context"
+	"encoding/base64"
+	"errors"
+	"fmt"
+	"math"
+	"net/http"
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/aftermorphe/aftermorphe-studio/internal/coll"
+	"github.com/aftermorphe/aftermorphe-studio/internal/imagegen"
+)
+
+// imgIn is an input image from the browser (base64) or from Drive (file id or link).
+type imgIn struct {
+	Name   string `json:"name"`
+	Data   string `json:"data"` // base64, with or without a data: prefix
+	FileID string `json:"fileId"`
+	Role   string `json:"role"` // references only
+}
+
+func (i imgIn) empty() bool {
+	return strings.TrimSpace(i.Data) == "" && strings.TrimSpace(i.FileID) == ""
+}
+
+var driveIDRe = regexp.MustCompile(`/d/([A-Za-z0-9_-]{10,})|[?&]id=([A-Za-z0-9_-]{10,})`)
+
+// driveID accepts a Drive file id or a Drive link.
+func driveID(s string) string {
+	s = strings.TrimSpace(s)
+	if m := driveIDRe.FindStringSubmatch(s); m != nil {
+		if m[1] != "" {
+			return m[1]
+		}
+		return m[2]
+	}
+	return s
+}
+
+func (s *server) loadInput(ctx context.Context, in imgIn, what string) (imagegen.Input, error) {
+	var b []byte
+	if id := driveID(in.FileID); id != "" {
+		if !s.Google.Configured() {
+			return imagegen.Input{}, errors.New("Google isn't connected, so Studio can't open Drive files")
+		}
+		data, _, err := s.Google.Download(ctx, id)
+		if err != nil {
+			return imagegen.Input{}, fmt.Errorf("%s: %w", what, err)
+		}
+		b = data
+	} else {
+		d := strings.TrimSpace(in.Data)
+		if i := strings.Index(d, ";base64,"); i >= 0 && strings.HasPrefix(d, "data:") {
+			d = d[i+len(";base64,"):]
+		}
+		data, err := base64.StdEncoding.DecodeString(d)
+		if err != nil {
+			return imagegen.Input{}, fmt.Errorf("%s isn't a readable image", what)
+		}
+		b = data
+	}
+	t := imagegen.SniffType(b)
+	if t == "" {
+		return imagegen.Input{}, fmt.Errorf("%s must be a PNG, JPEG or WebP image", what)
+	}
+	if len(b) > imagegen.MaxInputLen {
+		return imagegen.Input{}, fmt.Errorf("%s is larger than 10 MB", what)
+	}
+	return imagegen.Input{Name: clipStr(strings.TrimSpace(in.Name), 80), Type: t, Data: b}, nil
+}
+
+// ---- spend ----
+
+type imgUsage struct {
+	MonthUSD    float64            `json:"monthUSD"`
+	CapUSD      float64            `json:"capUSD"`
+	TodayImages int                `json:"todayImages"`
+	DailyLimit  int                `json:"dailyLimit"`
+	PerImageUSD map[string]float64 `json:"perImageUSD"` // average cost per image, by "model|quality"
+}
+
+func round4(f float64) float64 { return math.Round(f*1e4) / 1e4 }
+
+func (s *server) imageUsage(ctx context.Context) (imgUsage, error) {
+	u := imgUsage{CapUSD: s.ImageCapUSD, DailyLimit: s.ImageDaily, PerImageUSD: map[string]float64{}}
+	list, err := s.listColl(ctx, "gens")
+	if err != nil {
+		return u, err
+	}
+	t := today()
+	month := t[:7]
+	sum, cnt := map[string]float64{}, map[string]float64{}
+	for _, r := range list {
+		cost, _ := r["cost"].(float64)
+		n, _ := r["images"].(float64)
+		d := str(r["created"])
+		if strings.HasPrefix(d, month) {
+			u.MonthUSD += cost
+		}
+		if d == t {
+			u.TodayImages += int(n)
+		}
+		if n > 0 && cost > 0 {
+			k := str(r["model"]) + "|" + str(r["quality"])
+			sum[k] += cost
+			cnt[k] += n
+		}
+	}
+	for k, v := range sum {
+		u.PerImageUSD[k] = round4(v / cnt[k])
+	}
+	u.MonthUSD = round4(u.MonthUSD)
+	return u, nil
+}
+
+// estimate is the expected cost of n images at model and quality, from past
+// runs; nil when there's no history for that combination yet.
+func (u imgUsage) estimate(model, quality string, n int) *float64 {
+	if per, ok := u.PerImageUSD[model+"|"+quality]; ok {
+		v := round4(per * float64(n))
+		return &v
+	}
+	return nil
+}
+
+// ---- running a job ----
+
+type imgJob struct {
+	Kind     string // Generate, Edit or Final
+	Title    string
+	Campaign string
+	Client   string
+	Brief    string
+	Prompt   string
+	Tier     string // flare or sunburst
+	Quality  string
+	Aspect   string
+	N        int
+	Inputs   []imagegen.Input
+	Approved bool
+	Parent   string
+}
+
+type imgFile struct {
+	Name string `json:"name"`
+	ID   string `json:"id,omitempty"`
+	Link string `json:"link,omitempty"`
+}
+
+type imgOut struct {
+	Generation coll.Rec  `json:"generation"`
+	Images     []imgFile `json:"images"`
+	Data       []string  `json:"data,omitempty"` // base64 JPEGs, for the browser only
+	CostUSD    float64   `json:"costUSD"`
+	Usage      imgUsage  `json:"usage"`
+	Warning    string    `json:"warning,omitempty"`
+}
+
+// needApproval is returned for a Sunburst run that hasn't been approved.
+type needApproval struct {
+	Model       string
+	N           int
+	EstimateUSD *float64
+}
+
+func (e *needApproval) Error() string {
+	est := "no cost estimate yet (no earlier runs at this setting)"
+	if e.EstimateUSD != nil {
+		est = fmt.Sprintf("estimated $%.2f", *e.EstimateUSD)
+	}
+	return fmt.Sprintf("Final-quality runs (%s) need your approval first: %d image(s), %s. Ask the user, then call again with approved: true.", e.Model, e.N, est)
+}
+
+var errImagesOff = errors.New("Image generation is off: add OPENAI_API_KEY to the server (see README).")
+
+func (s *server) runImages(ctx context.Context, j imgJob, keepData bool) (imgOut, error) {
+	if !s.Images.Enabled() {
+		return imgOut{}, errImagesOff
+	}
+	if j.N <= 0 {
+		j.N = 1
+	}
+	if j.N > imagegen.MaxImages {
+		return imgOut{}, fmt.Errorf("ask for 1 to %d images at a time", imagegen.MaxImages)
+	}
+	if j.Quality == "" {
+		j.Quality = "medium"
+	}
+	model := s.Images.Model(j.Tier)
+	usage, err := s.imageUsage(ctx)
+	if err != nil {
+		return imgOut{}, fmt.Errorf("couldn't read this month's image spend from Notion, so nothing was generated: %w", err)
+	}
+	if s.Images.IsFinal(model) && !j.Approved {
+		return imgOut{}, &needApproval{Model: model, N: j.N, EstimateUSD: usage.estimate(model, j.Quality, j.N)}
+	}
+	if s.ImageCapUSD > 0 && usage.MonthUSD >= s.ImageCapUSD {
+		return imgOut{}, fmt.Errorf("this month's image budget of $%.2f is used up ($%.2f spent). Raise IMAGE_MONTHLY_CAP_USD to continue", s.ImageCapUSD, usage.MonthUSD)
+	}
+	s.imgMu.Lock()
+	if s.ImageDaily > 0 && usage.TodayImages+s.imgPending+j.N > s.ImageDaily {
+		left := s.ImageDaily - usage.TodayImages - s.imgPending
+		s.imgMu.Unlock()
+		return imgOut{}, fmt.Errorf("that would pass today's limit of %d images (%d left). Raise IMAGE_DAILY_LIMIT to continue", s.ImageDaily, max(left, 0))
+	}
+	s.imgPending += j.N
+	s.imgMu.Unlock()
+	defer func() { s.imgMu.Lock(); s.imgPending -= j.N; s.imgMu.Unlock() }()
+
+	res, err := s.Images.Generate(ctx, imagegen.Request{Model: model, Prompt: j.Prompt, N: j.N, Size: imagegen.SizeFor(j.Aspect), Quality: j.Quality, Images: j.Inputs})
+	if err != nil {
+		return imgOut{}, err
+	}
+
+	out := imgOut{CostUSD: res.CostUSD}
+	label := strings.TrimSpace(j.Client)
+	if label == "" {
+		label = "Aftermorphe"
+	}
+	if c := strings.TrimSpace(j.Campaign); c != "" {
+		label += " – " + c
+	}
+	stamp := time.Now().In(ist).Format("2006-01-02 1504")
+	tok, _ := s.Google.Status(ctx)
+	canSave := s.Google.Configured() && tok.Refresh != ""
+	var links []string
+	for i, img := range res.Images {
+		name := clipStr(fmt.Sprintf("%s – %s %s V%d%s", label, stamp, j.Kind, i+1, imagegen.Ext(img.Type)), 200)
+		f := imgFile{Name: name}
+		if canSave {
+			saved, err := s.Google.Upload(ctx, name, img.Type, bytes.NewReader(img.Data))
+			if err != nil {
+				s.Log.Warn("saving image to Drive", "err", err)
+				out.Warning = "The images were made but couldn't be saved to Drive: " + err.Error()
+			} else {
+				f.ID, f.Link = saved.ID, saved.Link
+				links = append(links, saved.Link)
+			}
+		}
+		out.Images = append(out.Images, f)
+		if keepData {
+			out.Data = append(out.Data, base64.StdEncoding.EncodeToString(img.Data))
+		}
+	}
+	if !canSave {
+		out.Warning = "Google isn't connected, so these images weren't saved to Drive. Download the ones you want to keep."
+	}
+
+	title := strings.TrimSpace(j.Title)
+	if title == "" {
+		title = fmt.Sprintf("%s · %s · %s", j.Kind, label, stamp)
+	}
+	rec := coll.Rec{"title": clipStr(title, 150), "campaign": clipStr(strings.TrimSpace(j.Campaign), 120), "client": clipStr(strings.TrimSpace(j.Client), 120),
+		"kind": j.Kind, "model": res.Model, "quality": res.Quality, "size": res.Size, "images": float64(len(res.Images)), "cost": res.CostUSD,
+		"brief": clipStr(strings.TrimSpace(j.Brief), 1990), "prompt": clipStr(j.Prompt, 7990), "files": clipStr(strings.Join(links, "\n"), 3990),
+		"parent": clipStr(strings.TrimSpace(j.Parent), 290), "created": today()}
+	saved, err := s.Coll.Create(ctx, "gens", rec)
+	if err != nil {
+		// The money is spent and the files exist; don't fail the request over the log.
+		s.Log.Error("saving generation record", "err", err)
+		out.Warning = strings.TrimSpace(out.Warning + " The run wasn't logged in Notion, so this month's spend total may be low.")
+		saved = rec
+	}
+	out.Generation = saved
+	usage.MonthUSD = round4(usage.MonthUSD + res.CostUSD)
+	usage.TodayImages += len(res.Images)
+	out.Usage = usage
+	return out, nil
+}
+
+// ---- HTTP: the Generate page ----
+
+func (s *server) imagesErr(w http.ResponseWriter, err error) {
+	var na *needApproval
+	var oe *imagegen.APIError
+	switch {
+	case errors.As(err, &na):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "needsApproval": true, "model": na.Model, "images": na.N, "estimateUSD": na.EstimateUSD})
+	case errors.Is(err, errImagesOff):
+		writeErr(w, http.StatusServiceUnavailable, err.Error())
+	case errors.As(err, &oe):
+		s.Log.Warn("openai images", "status", oe.Status, "err", oe.Message)
+		writeErr(w, http.StatusBadGateway, err.Error())
+	case strings.HasPrefix(err.Error(), "openai:") || strings.Contains(err.Error(), "OpenAI"):
+		s.Log.Warn("openai images", "err", err)
+		writeErr(w, http.StatusBadGateway, "Couldn't reach OpenAI: "+strings.TrimPrefix(err.Error(), "openai: "))
+	default:
+		writeErr(w, http.StatusBadRequest, err.Error())
+	}
+}
+
+func (s *server) imagesUsage(w http.ResponseWriter, r *http.Request) {
+	u, err := s.imageUsage(r.Context())
+	if err != nil {
+		s.collErr(w, err)
+		return
+	}
+	aspects := []string{"1:1", "4:5", "9:16", "16:9"}
+	writeJSON(w, http.StatusOK, map[string]any{"enabled": s.Images.Enabled(), "usage": u,
+		"models":     map[string]string{"flare": s.Images.Model("flare"), "sunburst": s.Images.Model("sunburst")},
+		"directions": imagegen.DirectionNames(), "roles": imagegen.Roles, "aspects": aspects})
+}
+
+type genReq struct {
+	Campaign   string  `json:"campaign"`
+	Client     string  `json:"client"`
+	Product    imgIn   `json:"product"`
+	Protect    string  `json:"protect"`
+	References []imgIn `json:"references"`
+	Direction  string  `json:"direction"`
+	Aspect     string  `json:"aspect"`
+	Quality    string  `json:"quality"`
+	Model      string  `json:"model"` // flare or sunburst
+	N          int     `json:"n"`
+	Brief      string  `json:"brief"`
+	Approved   bool    `json:"approved"`
+}
+
+const maxImageBody = 40 << 20 // a product photo and three references, base64
+
+func (s *server) genJob(ctx context.Context, in genReq) (imgJob, error) {
+	if len(in.References) > 3 {
+		return imgJob{}, errors.New("use at most 3 reference images")
+	}
+	if strings.TrimSpace(in.Brief) == "" && in.Product.empty() {
+		return imgJob{}, errors.New("add a product photo or a creative brief first")
+	}
+	b := imagegen.Brief{Client: in.Client, Direction: in.Direction, Aspect: in.Aspect, Text: clipStr(in.Brief, 4000), Protect: clipStr(in.Protect, 200)}
+	var inputs []imagegen.Input
+	if !in.Product.empty() {
+		img, err := s.loadInput(ctx, in.Product, "The product photo")
+		if err != nil {
+			return imgJob{}, err
+		}
+		inputs = append(inputs, img)
+		b.HasProduct = true
+	}
+	for i, ref := range in.References {
+		if ref.empty() {
+			continue
+		}
+		img, err := s.loadInput(ctx, ref, fmt.Sprintf("Reference %d", i+1))
+		if err != nil {
+			return imgJob{}, err
+		}
+		inputs = append(inputs, img)
+		b.Refs = append(b.Refs, ref.Role)
+	}
+	return imgJob{Kind: "Generate", Campaign: in.Campaign, Client: in.Client, Brief: in.Brief, Prompt: b.Prompt(), Tier: in.Model,
+		Quality: in.Quality, Aspect: in.Aspect, N: in.N, Inputs: inputs, Approved: in.Approved}, nil
+}
+
+func (s *server) imagesGenerate(w http.ResponseWriter, r *http.Request) {
+	var in genReq
+	if err := readJSON(w, r, &in, maxImageBody); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !s.imgLimit.Allow("studio") {
+		writeErr(w, http.StatusTooManyRequests, "Too many image runs in a row. Wait a minute.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 220*time.Second)
+	defer cancel()
+	j, err := s.genJob(ctx, in)
+	if err != nil {
+		s.imagesErr(w, err)
+		return
+	}
+	out, err := s.runImages(ctx, j, true)
+	if err != nil {
+		s.imagesErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+type editReq struct {
+	Campaign    string `json:"campaign"`
+	Client      string `json:"client"`
+	Source      imgIn  `json:"source"`  // the image to change
+	Product     imgIn  `json:"product"` // optional: the original product photo
+	Protect     string `json:"protect"`
+	Instruction string `json:"instruction"`
+	Final       bool   `json:"final"` // take a draft to final quality
+	Aspect      string `json:"aspect"`
+	Quality     string `json:"quality"`
+	Model       string `json:"model"`
+	N           int    `json:"n"`
+	Approved    bool   `json:"approved"`
+	Parent      string `json:"parent"` // the generation it came from
+}
+
+func (s *server) editJob(ctx context.Context, in editReq) (imgJob, error) {
+	if in.Source.empty() {
+		return imgJob{}, errors.New("choose the image to change")
+	}
+	instr := strings.TrimSpace(clipStr(in.Instruction, 2000))
+	kind := "Edit"
+	if in.Final {
+		kind, instr = "Final", imagegen.FinalInstruction
+		if in.Model == "" {
+			in.Model = "sunburst"
+		}
+		if in.Quality == "" {
+			in.Quality = "high"
+		}
+	}
+	if instr == "" {
+		return imgJob{}, errors.New("say what to change")
+	}
+	src, err := s.loadInput(ctx, in.Source, "The image to change")
+	if err != nil {
+		return imgJob{}, err
+	}
+	inputs := []imagegen.Input{src}
+	if !in.Product.empty() {
+		p, err := s.loadInput(ctx, in.Product, "The product photo")
+		if err != nil {
+			return imgJob{}, err
+		}
+		inputs = append(inputs, p)
+	}
+	return imgJob{Kind: kind, Campaign: in.Campaign, Client: in.Client, Brief: instr, Prompt: imagegen.EditPrompt(instr, len(inputs) > 1, in.Protect),
+		Tier: in.Model, Quality: in.Quality, Aspect: in.Aspect, N: in.N, Inputs: inputs, Approved: in.Approved, Parent: in.Parent}, nil
+}
+
+func (s *server) imagesEdit(w http.ResponseWriter, r *http.Request) {
+	var in editReq
+	if err := readJSON(w, r, &in, maxImageBody); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if !s.imgLimit.Allow("studio") {
+		writeErr(w, http.StatusTooManyRequests, "Too many image runs in a row. Wait a minute.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 220*time.Second)
+	defer cancel()
+	j, err := s.editJob(ctx, in)
+	if err != nil {
+		s.imagesErr(w, err)
+		return
+	}
+	out, err := s.runImages(ctx, j, true)
+	if err != nil {
+		s.imagesErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
+}

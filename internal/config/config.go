@@ -52,6 +52,14 @@ type Config struct {
 	AnthropicKey   string
 	AnthropicModel string
 
+	// Optional: OpenAI Image API for the Generate page and the image tools.
+	OpenAIKey          string
+	OpenAIBaseURL      string  // optional, e.g. a proxy; default https://api.openai.com/v1
+	ImageDraftModel    string  // fast drafts (GPT Image 2.6 Flare)
+	ImageFinalModel    string  // finals (GPT Image 2.6 Sunburst)
+	ImageMonthlyCapUSD float64 // new runs stop once this month's spend reaches it
+	ImageDailyLimit    int     // most images a day
+
 	// TrustProxy uses the proxy's client-IP header (Fly-Client-IP or the first
 	// X-Forwarded-For entry) for rate limiting. Turn on only behind a proxy.
 	TrustProxy bool
@@ -89,6 +97,10 @@ func Load() (Config, error) {
 		SecureCookies:       env("SECURE_COOKIES", "true") != "false",
 		AnthropicKey:        strings.TrimSpace(os.Getenv("ANTHROPIC_API_KEY")),
 		AnthropicModel:      env("ANTHROPIC_MODEL", "claude-sonnet-5-5"),
+		OpenAIKey:           strings.TrimSpace(os.Getenv("OPENAI_API_KEY")),
+		OpenAIBaseURL:       strings.TrimRight(strings.TrimSpace(os.Getenv("OPENAI_BASE_URL")), "/"),
+		ImageDraftModel:     env("OPENAI_IMAGE_DRAFT_MODEL", "gpt-image-2.6-flare"),
+		ImageFinalModel:     env("OPENAI_IMAGE_FINAL_MODEL", "gpt-image-2.6-sunburst"),
 		AllowedOrigin:       strings.TrimRight(os.Getenv("ALLOWED_ORIGIN"), "/"),
 		TrustProxy:          env("TRUST_PROXY", "false") == "true",
 		DevMemoryStore:      env("DEV_MEMORY_STORE", "false") == "true",
@@ -98,6 +110,17 @@ func Load() (Config, error) {
 		return c, errors.New("SYNC_INTERVAL_SECONDS must be a whole number of at least 5")
 	}
 	c.SyncInterval = time.Duration(secs) * time.Second
+
+	capUSD, err := strconv.ParseFloat(env("IMAGE_MONTHLY_CAP_USD", "25"), 64)
+	if err != nil || capUSD < 0 {
+		return c, errors.New("IMAGE_MONTHLY_CAP_USD must be a number of dollars, e.g. 25")
+	}
+	c.ImageMonthlyCapUSD = capUSD
+	daily, err := strconv.Atoi(env("IMAGE_DAILY_LIMIT", "50"))
+	if err != nil || daily < 0 {
+		return c, errors.New("IMAGE_DAILY_LIMIT must be a whole number, e.g. 50")
+	}
+	c.ImageDailyLimit = daily
 
 	if p := os.Getenv("PORT"); p != "" && os.Getenv("ADDR") == "" { // Vercel, Render, Cloud Run
 		c.Addr = ":" + p

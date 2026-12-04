@@ -42,7 +42,7 @@ func TestDeckPPTXAndSkills(t *testing.T) {
 	var list []map[string]any
 	json.NewDecoder(resp.Body).Decode(&list)
 	resp.Body.Close()
-	if len(list) != 7 || list[6]["name"] != "SEO audit" || list[6]["src"] != "Imported" {
+	if len(list) != 8 || list[7]["name"] != "SEO audit" || list[7]["src"] != "Imported" {
 		t.Fatalf("skills %v", list)
 	}
 }

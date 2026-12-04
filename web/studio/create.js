@@ -46,7 +46,8 @@ function pClaude() {
       'Add and update clients, campaigns, invoices, tasks and posts',
       'Use your skills (house styles for carousels, proposals, reports, ad copy)',
       'Send email from Gmail and book calls with Meet links, after you approve them',
-      'Build branded PowerPoint decks and carousels into your Drive folder'].map(t => `<li><span class="ok">✓</span> ${t}</li>`).join('')}</ul>
+      'Build branded PowerPoint decks and carousels into your Drive folder',
+      'Make campaign images with OpenAI (Generate) into your Drive folder, after you approve the brief'].map(t => `<li><span class="ok">✓</span> ${t}</li>`).join('')}</ul>
     <p class="note">Claude asks before using a tool that changes something, unless you’ve told it to always allow that tool. For designs on your Canva brand kit, also turn on the <b>Canva</b> connector in Claude: Claude writes the outline from Studio and builds it in Canva.</p></div>`;
 }
 

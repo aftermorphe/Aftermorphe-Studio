@@ -60,15 +60,21 @@ type Client struct {
 	// Base URLs, overridable in tests.
 	AuthURL, TokenURL, RevokeURL, GmailURL, CalendarURL, DriveURL, UploadURL, SheetsURL string
 
-	mu     sync.Mutex
-	tok    Token
-	loaded time.Time
-	access string
-	expiry time.Time
-	folder string
+	initOnce sync.Once
+	mu       sync.Mutex
+	tok      Token
+	loaded   time.Time
+	access   string
+	expiry   time.Time
+	folder   string
 }
 
-func (c *Client) init() {
+// init fills in default base URLs. Every method that builds a request URL
+// calls it first: building a URL from an empty base gives "/files?..." and the
+// request fails with "unsupported protocol scheme".
+func (c *Client) init() { c.initOnce.Do(c.setDefaults) }
+
+func (c *Client) setDefaults() {
 	def := func(p *string, v string) {
 		if *p == "" {
 			*p = v
@@ -323,6 +329,7 @@ func validAddr(a string) bool {
 
 // SendEmail sends from the connected account and returns Gmail's message id.
 func (c *Client) SendEmail(ctx context.Context, m Email) (string, error) {
+	c.init()
 	var to, cc []string
 	for _, a := range m.To {
 		if a = strings.TrimSpace(a); a != "" {
@@ -420,6 +427,7 @@ func (g gEvent) event() Event {
 // CreateMeeting adds an event to the primary calendar, invites attendees
 // and (when asked) attaches a Google Meet link.
 func (c *Client) CreateMeeting(ctx context.Context, m Meeting) (Event, error) {
+	c.init()
 	if strings.TrimSpace(m.Title) == "" {
 		return Event{}, errors.New("add a title")
 	}
@@ -460,6 +468,7 @@ func (c *Client) CreateMeeting(ctx context.Context, m Meeting) (Event, error) {
 
 // Upcoming lists events on the primary calendar in the next days.
 func (c *Client) Upcoming(ctx context.Context, days int) ([]Event, error) {
+	c.init()
 	now := time.Now()
 	q := url.Values{"timeMin": {now.Format(time.RFC3339)}, "timeMax": {now.AddDate(0, 0, days).Format(time.RFC3339)}, "singleEvents": {"true"}, "orderBy": {"startTime"}, "maxResults": {"25"}}
 	var r struct{ Items []gEvent }
@@ -493,6 +502,7 @@ const fileFields = "id,name,mimeType,size,modifiedTime,webViewLink,iconLink,thum
 const FolderName = "Aftermorphe Studio"
 
 func (c *Client) folderID(ctx context.Context) (string, error) {
+	c.init()
 	c.mu.Lock()
 	id := c.folder
 	c.mu.Unlock()
@@ -561,8 +571,50 @@ func (c *Client) Upload(ctx context.Context, name, mimeType string, data io.Read
 	return f, err
 }
 
+// MaxDownload is the largest Drive file Download reads.
+const MaxDownload = 20 << 20
+
+// Download reads a file's bytes and its type. With the drive.file scope this
+// works only for files Studio created or uploaded (the Studio folder).
+func (c *Client) Download(ctx context.Context, id string) ([]byte, string, error) {
+	c.init()
+	id = strings.TrimSpace(id)
+	if id == "" {
+		return nil, "", errors.New("no Drive file id")
+	}
+	tok, _, err := c.accessToken(ctx)
+	if err != nil {
+		return nil, "", err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.DriveURL+"/files/"+url.PathEscape(id)+"?alt=media", nil)
+	if err != nil {
+		return nil, "", err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	res, err := c.HTTP.Do(req)
+	if err != nil {
+		return nil, "", fmt.Errorf("google: %w", err)
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(res.Body, MaxDownload+1))
+	if err != nil {
+		return nil, "", fmt.Errorf("google: %w", err)
+	}
+	if res.StatusCode/100 != 2 {
+		if res.StatusCode == 404 {
+			return nil, "", &APIError{Status: 404, Message: "that file isn't in the Aftermorphe Studio folder (Studio can only open files it uploaded)"}
+		}
+		return nil, "", &APIError{Status: res.StatusCode, Message: res.Status}
+	}
+	if len(b) > MaxDownload {
+		return nil, "", errors.New("that file is larger than 20 MB")
+	}
+	return b, res.Header.Get("Content-Type"), nil
+}
+
 // Trash moves a Studio file to Drive's bin (restorable for 30 days).
 func (c *Client) Trash(ctx context.Context, id string) error {
+	c.init()
 	return c.callJSON(ctx, http.MethodPatch, c.DriveURL+"/files/"+url.PathEscape(id), map[string]bool{"trashed": true}, nil)
 }
 
@@ -570,6 +622,7 @@ func (c *Client) Trash(ctx context.Context, id string) error {
 
 // ExportSheet creates a Google Sheet in the Studio folder holding rows.
 func (c *Client) ExportSheet(ctx context.Context, title string, rows [][]any) (File, error) {
+	c.init()
 	if len(rows) == 0 {
 		return File{}, errors.New("nothing to export")
 	}
