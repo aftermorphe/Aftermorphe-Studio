@@ -430,7 +430,11 @@ func (s *server) genJob(ctx context.Context, in genReq) (imgJob, error) {
 		if !ok {
 			return imgJob{}, fmt.Errorf("no skill %q; pick one from Skills", id)
 		}
-		j.Skill, j.SkillText, j.DirBrief = sk.Name, sk.Instructions, imagegen.DirectorBrief(b)
+		// The skill is the creative director: the preset Direction is
+		// dropped so it can't override the skill's own instructions.
+		db := b
+		db.Direction = ""
+		j.Skill, j.SkillText, j.DirBrief = sk.Name, sk.Instructions, imagegen.DirectorBrief(db)
 	}
 	return j, nil
 }

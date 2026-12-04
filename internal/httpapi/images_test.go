@@ -29,6 +29,7 @@ type fakeImages struct {
 	inputs, calls       int
 	director            int    // calls to the Responses API (creative director)
 	dirInstructions     string // the instructions it got
+	dirInput            string // the brief text it got
 }
 
 func newFakeImages(t *testing.T) *fakeImages {
@@ -41,6 +42,8 @@ func newFakeImages(t *testing.T) *fakeImages {
 			var b map[string]any
 			json.NewDecoder(r.Body).Decode(&b)
 			f.dirInstructions, _ = b["instructions"].(string)
+			raw, _ := json.Marshal(b["input"])
+			f.dirInput = string(raw)
 			w.Write([]byte(`{"output":[{"type":"message","content":[{"type":"output_text","text":"DIRECTOR PROMPT: candid flash photograph in a gilded hallway"}]}],"usage":{"input_tokens":2000,"output_tokens":300}}`))
 			return
 		}
@@ -320,7 +323,7 @@ func TestSkillAsCreativeDirector(t *testing.T) {
 	if u["defaultSkill"] != sk["_id"] {
 		t.Fatalf("the ad-campaign skill should be the default director: %v", u["defaultSkill"])
 	}
-	body, _ := json.Marshal(map[string]any{"brief": "Man in a suit, flash", "skill": sk["_id"], "n": 1, "product": map[string]string{"data": b64(testPNG)}})
+	body, _ := json.Marshal(map[string]any{"brief": "Man in a suit, flash", "direction": "Luxury editorial", "skill": sk["_id"], "n": 1, "product": map[string]string{"data": b64(testPNG)}})
 	req, _ := http.NewRequest("POST", e.srv.URL+"/api/images/generate", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Studio", "1")
@@ -347,6 +350,9 @@ func TestSkillAsCreativeDirector(t *testing.T) {
 	}
 	if f.director != 1 || !strings.Contains(f.dirInstructions, "Realism first.") {
 		t.Fatalf("director calls %d, instructions %q", f.director, f.dirInstructions)
+	}
+	if strings.Contains(f.dirInput, "Luxury") || strings.Contains(f.dirInput, "DIRECTION PRESET") {
+		t.Fatalf("a preset direction must not reach the skill director: %s", f.dirInput)
 	}
 	if !strings.HasPrefix(f.prompt, "DIRECTOR PROMPT: candid flash") || !strings.Contains(f.prompt, "Image 1 is the exact product") {
 		t.Fatalf("image prompt should be the director's, plus the product guard:\n%s", f.prompt)

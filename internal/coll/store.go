@@ -202,8 +202,9 @@ type NotionBackend struct {
 	C      *notion.Client
 	Parent string
 
-	mu  sync.Mutex
-	dbs map[string]string // title -> id, read once
+	mu      sync.Mutex
+	dbs     map[string]string // title -> id, read once
+	checked map[string]bool   // databases whose columns were checked this run
 }
 
 func (n *NotionBackend) Resolve(ctx context.Context, s Spec) (string, error) {
@@ -217,6 +218,17 @@ func (n *NotionBackend) Resolve(ctx context.Context, s Spec) (string, error) {
 		n.dbs = dbs
 	}
 	if id := n.dbs[s.Title]; id != "" {
+		if !n.checked[id] {
+			// A database made by an older Studio may lack columns added since:
+			// add them, or every save that uses them would be refused.
+			if err := n.addMissing(ctx, id, s); err != nil {
+				return "", fmt.Errorf("adding new columns to the %s database: %w", s.Title, err)
+			}
+			if n.checked == nil {
+				n.checked = map[string]bool{}
+			}
+			n.checked[id] = true
+		}
 		return id, nil
 	}
 	id, err := n.C.CreateDatabase(ctx, n.Parent, s.Title, s.Schema())
@@ -230,6 +242,26 @@ func (n *NotionBackend) Resolve(ctx context.Context, s Spec) (string, error) {
 	}
 	n.dbs[s.Title] = id
 	return id, nil
+}
+
+func (n *NotionBackend) addMissing(ctx context.Context, id string, s Spec) error {
+	have, err := n.C.DatabaseProps(ctx, id)
+	if err != nil {
+		return err
+	}
+	add := map[string]any{}
+	for name, def := range s.Schema() {
+		if !have[name] {
+			if _, isTitle := def.(map[string]any)["title"]; isTitle {
+				continue // a database has exactly one title column; never add another
+			}
+			add[name] = def
+		}
+	}
+	if len(add) == 0 {
+		return nil
+	}
+	return n.C.AddProperties(ctx, id, add)
 }
 
 func (n *NotionBackend) Query(ctx context.Context, db string, since time.Time) ([]notion.Page, error) {

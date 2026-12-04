@@ -231,6 +231,27 @@ func (c *Client) CreateDatabase(ctx context.Context, parentPageID, title string,
 	return out.ID, err
 }
 
+// DatabaseProps returns the names of a database's properties (columns).
+func (c *Client) DatabaseProps(ctx context.Context, dbID string) (map[string]bool, error) {
+	var r struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/databases/"+dbID, nil, &r); err != nil {
+		return nil, err
+	}
+	out := map[string]bool{}
+	for name := range r.Properties {
+		out[name] = true
+	}
+	return out, nil
+}
+
+// AddProperties adds columns to a database. Existing columns aren't touched,
+// so pass only the new ones.
+func (c *Client) AddProperties(ctx context.Context, dbID string, props map[string]any) error {
+	return c.do(ctx, http.MethodPatch, "/databases/"+dbID, map[string]any{"properties": props}, nil)
+}
+
 // ChildDatabases returns the databases placed directly on a page, by title.
 func (c *Client) ChildDatabases(ctx context.Context, pageID string) (map[string]string, error) {
 	out := map[string]string{}
