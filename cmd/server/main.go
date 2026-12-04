@@ -97,7 +97,7 @@ func main() {
 		Mailer:        mailer,
 		PublicURL:     cfg.PublicURL,
 		AI:            &ai.Client{Key: cfg.AnthropicKey, Model: cfg.AnthropicModel},
-		Images:        &imagegen.Client{Key: cfg.OpenAIKey, DraftModel: cfg.ImageDraftModel, FinalModel: cfg.ImageFinalModel, Base: cfg.OpenAIBaseURL},
+		Images:        &imagegen.Client{Key: cfg.OpenAIKey, DraftModel: cfg.ImageDraftModel, FinalModel: cfg.ImageFinalModel, DirectorModel: cfg.DirectorModel, Base: cfg.OpenAIBaseURL},
 		ImageCapUSD:   cfg.ImageMonthlyCapUSD,
 		ImageDaily:    cfg.ImageDailyLimit,
 		Site:          web.Site(),

@@ -20,6 +20,7 @@ const roles = () => (GN.usage && GN.usage.roles) || ['Composition', 'Lighting & 
 async function loadUsage() {
   if (GN.loading) return; GN.loading = true;
   try { GN.usage = await api('GET', '/api/images/usage'); } catch (e) { GN.usage = { enabled: false, error: e.message }; }
+  if (GN.skill === undefined) GN.skill = (GN.usage && GN.usage.defaultSkill) || '';
   GN.loading = false; if (P.page() === 'gen') render();
 }
 
@@ -60,6 +61,9 @@ function briefPanel() {
   return `<section class="spanel gbrief" aria-label="Brief">
   <div class="dform"><label>Client<select data-ga="field" data-k="client">${opts(clientNames(), GN.client, 'Aftermorphe (own brand)')}</select></label>
   <label>Campaign<select data-ga="field" data-k="campaign">${opts(campaignNames(), GN.campaign, 'No campaign')}</select></label></div>
+  <h3>Creative director</h3>
+  <select class="gskill" data-ga="field" data-k="skill" aria-label="Creative director"><option value="">Studio template (no skill)</option>${(GN.usage.skills || []).map(k => `<option value="${esc(k.id)}"${k.id === GN.skill ? ' selected' : ''}>${esc(k.name)}</option>`).join('')}</select>
+  <p class="note" style="margin:6px 0 0">${GN.skill ? 'Your skill reads the brief and the photos with a ChatGPT model, writes the art direction and the final prompt, then GPT Image makes the images.' : 'Studio builds the prompt from your settings and sends it straight to GPT Image.'}</p>
   <h3>Product <span>kept as the subject</span></h3>
   ${GN.product ? `<div class="gprod"><img src="${GN.product.url}" alt="Product photo"><div><b>${esc(GN.product.name)}</b><label class="gprot">Don’t change<input data-ga="field" data-k="protect" value="${esc(GN.protect)}" placeholder="e.g. bottle, label, cap" maxlength="200"></label></div><label class="sbtn ghost sm2">Replace<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-ga="up-product"></label></div>`
     : `<label class="drop gdrop"><input type="file" accept="image/png,image/jpeg,image/webp" hidden data-ga="up-product"><b>Upload the product photo</b><br>PNG, JPEG or WebP. Optional: without one, the image is made from the brief alone.</label>`}
@@ -99,8 +103,10 @@ function progTick() {
 function progEvent(ev) {
   const G = GN.prog; if (!G) return;
   const v = G.vars[ev.i];
-  if (ev.type === 'begin') { G.steps = ev.steps || 2; G.phase = 'drawing'; for (const x of G.vars) x.next = MILE.started; }
-  if (ev.type === 'started' && v) { v.floor = MILE.started; v.next = partialMile(1); }
+  if (ev.type === 'begin') { G.steps = ev.steps || 2; }
+  if (ev.type === 'directing') { G.phase = 'directing'; G.skill = ev.skill; for (const x of G.vars) { x.floor = 6; x.next = 14; } }
+  if (ev.type === 'directed') { G.phase = 'sending'; G.prompt = ev.prompt; for (const x of G.vars) { x.floor = 12; x.next = MILE.started; } }
+  if (ev.type === 'started' && v) { G.phase = 'drawing'; v.floor = MILE.started; v.next = partialMile(1); }
   if (ev.type === 'partial' && v) { v.step = ev.step; v.img = ev.data; v.floor = partialMile(ev.step); v.next = ev.step >= G.steps ? MILE.done : partialMile(ev.step + 1); }
   if (ev.type === 'done' && v) { v.done = true; v.floor = MILE.done; v.next = 97; }
   if (ev.type === 'saving') { G.phase = 'saving'; for (const x of G.vars) { x.floor = Math.max(x.floor, 94); x.next = 99; } }
@@ -109,7 +115,8 @@ function progEvent(ev) {
 const progPct = () => { const G = GN.prog; return G ? Math.min(99, Math.round(G.vars.reduce((a, v) => a + v.pct, 0) / G.n)) : 0; };
 function progPhase() {
   const G = GN.prog, secs = Math.round((Date.now() - G.t0) / 1000);
-  if (G.phase === 'sending') return 'Sending your brief to OpenAI…';
+  if (G.phase === 'directing') return `Your skill “${G.skill}” is writing the art direction… · ${secs}s`;
+  if (G.phase === 'sending') return (G.prompt ? 'Art direction ready. Sending it to GPT Image…' : 'Sending your brief to OpenAI…') + ` · ${secs}s`;
   if (G.phase === 'saving') return 'Saving to Drive and logging the run…';
   const any = G.vars.some(v => v.img), all = G.vars.every(v => v.done);
   return (all ? 'Finishing up' : any ? 'Refining details' : 'OpenAI is composing the scene') + ` · ${secs}s`;
@@ -145,6 +152,7 @@ function resultsPanel() {
   return `<section class="gresults"><div class="spanel"><div class="shd" style="margin-bottom:12px"><div><h2 style="margin:0">${esc(g.kind || 'Round')}</h2><p>${esc([g.model, g.quality, g.size].filter(Boolean).join(' · '))} · ${usd(R.cost)}</p></div></div>
   ${R.warning ? `<p class="adminnote">${esc(R.warning)}</p>` : ''}
   <div class="ggrid">${tiles}</div>
+  ${R.prompt ? `<details class="gprompt"><summary>${R.skill ? 'Prompt written by ' + esc(R.skill) : 'Prompt sent to GPT Image'}</summary><p>${esc(R.prompt)}</p><button type="button" class="sbtn ghost sm2" data-ga="copy-prompt">Copy prompt</button></details>` : ''}
   <div class="gacts"><b>V${GN.sel + 1} selected</b><span class="gsp"></span>
   <a class="sbtn ghost sm2" download="${esc(f.name || 'image.jpg')}" href="data:image/jpeg;base64,${R.data[GN.sel]}">Download</a>
   ${f.link ? `<a class="sbtn ghost sm2" href="${esc(f.link)}" target="_blank" rel="noopener">Open in Drive</a>` : ''}
@@ -172,7 +180,7 @@ function pGen() {
 function genBody() {
   return {
     client: GN.client, campaign: GN.campaign, brief: GN.brief, direction: GN.direction, aspect: GN.aspect, n: GN.n, model: GN.model, quality: GN.quality,
-    protect: GN.protect, product: GN.product ? { name: GN.product.name, data: GN.product.data } : {}, references: GN.refs.map(r => ({ name: r.name, data: r.data, role: r.role })),
+    skill: GN.skill || '', protect: GN.protect, product: GN.product ? { name: GN.product.name, data: GN.product.data } : {}, references: GN.refs.map(r => ({ name: r.name, data: r.data, role: r.role })),
   };
 }
 function editBody(extra) {
@@ -211,7 +219,7 @@ async function run(path, body, busy) {
   GN.busy = busy; GN.msg = ''; progStart(body.n || 1, body.aspect || '1:1'); render();
   try {
     const out = await streamApi(path, body, progEvent);
-    GN.round = { generation: out.generation, images: out.images || [], data: out.data || [], cost: out.costUSD, warning: out.warning || '', aspect: body.aspect || '1:1' };
+    GN.round = { generation: out.generation, images: out.images || [], data: out.data || [], cost: out.costUSD, warning: out.warning || '', aspect: body.aspect || '1:1', prompt: out.prompt || '', skill: out.skill || '' };
     GN.sel = 0;
     if (out.generation && out.generation._id) upsert('gens', out.generation);
     if (out.usage && GN.usage) GN.usage.usage = out.usage;
@@ -266,12 +274,13 @@ document.addEventListener('click', e => {
   }
   if (a === 'more') return run('/api/images/edit', editBody({ instruction: 'Make a fresh variation of this image: a different camera angle and arrangement of the scene, same mood, lighting style and colours.', model: 'flare', quality: GN.quality, n: 2 }), 'edit');
   if (a === 'final') return run('/api/images/edit', editBody({ final: true }), 'edit');
+  if (a === 'copy-prompt') { const t = GN.round && GN.round.prompt; if (t && navigator.clipboard) navigator.clipboard.writeText(t).then(() => toast('Prompt copied.')); return; }
 });
 document.addEventListener('change', e => {
   const t = e.target, a = t.dataset && t.dataset.ga; if (!a) return;
   if (a === 'up-product' || a === 'up-ref') { const fl = [...t.files]; t.value = ''; return addFiles(fl, a === 'up-product' ? 'product' : 'ref'); }
   if (a === 'role') { const r = GN.refs[+t.dataset.i]; if (r) r.role = t.value; return; }
-  if (a === 'field') { GN[t.dataset.k] = t.value; if (t.dataset.k === 'campaign') render(); }
+  if (a === 'field') { GN[t.dataset.k] = t.value; if (t.dataset.k === 'campaign' || t.dataset.k === 'skill') render(); }
 });
 document.addEventListener('input', e => { const t = e.target; if (t.dataset && t.dataset.ga === 'field') GN[t.dataset.k] = t.value; });
 ['dragover', 'drop'].forEach(ev => document.addEventListener(ev, e => {

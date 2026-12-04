@@ -26,6 +26,8 @@ type fakeImages struct {
 	mu                  sync.Mutex // requests arrive in parallel (one per variation)
 	path, model, prompt string
 	inputs, calls       int
+	director            int    // calls to the Responses API (creative director)
+	dirInstructions     string // the instructions it got
 }
 
 func newFakeImages(t *testing.T) *fakeImages {
@@ -33,6 +35,14 @@ func newFakeImages(t *testing.T) *fakeImages {
 	f.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		defer f.mu.Unlock()
+		if r.URL.Path == "/responses" {
+			f.director++
+			var b map[string]any
+			json.NewDecoder(r.Body).Decode(&b)
+			f.dirInstructions, _ = b["instructions"].(string)
+			w.Write([]byte(`{"output":[{"type":"message","content":[{"type":"output_text","text":"DIRECTOR PROMPT: candid flash photograph in a gilded hallway"}]}],"usage":{"input_tokens":2000,"output_tokens":300}}`))
+			return
+		}
 		f.calls++
 		f.path = r.URL.Path
 		n, stream := 1, false
@@ -299,5 +309,61 @@ func TestStreamedSunburstStillAsksApproval(t *testing.T) {
 	json.NewDecoder(resp.Body).Decode(&out)
 	if resp.StatusCode != 409 || out["needsApproval"] != true || f.calls != 0 {
 		t.Fatalf("want a plain 409 before streaming: %d %v", resp.StatusCode, out)
+	}
+}
+
+func TestSkillAsCreativeDirector(t *testing.T) {
+	e, f := imageEnv(t, 25, 50)
+	_, sk := e.do(t, "POST", "/api/c/skills", map[string]any{"name": "premium-product-ad-campaign", "desc": "ads", "instructions": "Realism first. Product truth second.", "src": "Imported"}, true)
+	_, u := e.do(t, "GET", "/api/images/usage", nil, true)
+	if u["defaultSkill"] != sk["_id"] {
+		t.Fatalf("the ad-campaign skill should be the default director: %v", u["defaultSkill"])
+	}
+	body, _ := json.Marshal(map[string]any{"brief": "Man in a suit, flash", "skill": sk["_id"], "n": 1, "product": map[string]string{"data": b64(testPNG)}})
+	req, _ := http.NewRequest("POST", e.srv.URL+"/api/images/generate", bytes.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("X-Studio", "1")
+	req.Header.Set("Accept", "application/x-ndjson")
+	resp, err := e.c.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var types []string
+	var result map[string]any
+	sc := bufio.NewScanner(resp.Body)
+	sc.Buffer(make([]byte, 1<<20), 16<<20)
+	for sc.Scan() {
+		var ev map[string]any
+		json.Unmarshal(sc.Bytes(), &ev)
+		types = append(types, ev["type"].(string))
+		if ev["type"] == "result" {
+			result = ev["result"].(map[string]any)
+		}
+	}
+	if len(types) < 3 || types[1] != "directing" || types[2] != "directed" {
+		t.Fatalf("director events should come first: %v", types)
+	}
+	if f.director != 1 || !strings.Contains(f.dirInstructions, "Realism first.") {
+		t.Fatalf("director calls %d, instructions %q", f.director, f.dirInstructions)
+	}
+	if !strings.HasPrefix(f.prompt, "DIRECTOR PROMPT: candid flash") || !strings.Contains(f.prompt, "Image 1 is the exact product") {
+		t.Fatalf("image prompt should be the director's, plus the product guard:\n%s", f.prompt)
+	}
+	g := result["generation"].(map[string]any)
+	if result["skill"] != "premium-product-ad-campaign" || g["skill"] != "premium-product-ad-campaign" || !strings.Contains(g["director"].(string), "2000 input") {
+		t.Fatalf("result %v", g)
+	}
+}
+
+func TestDirectorNotRunWhenRefused(t *testing.T) {
+	e, f := imageEnv(t, 25, 50)
+	_, sk := e.do(t, "POST", "/api/c/skills", map[string]any{"name": "ads", "instructions": "x", "src": "Custom"}, true)
+	resp, _ := e.do(t, "POST", "/api/images/generate", map[string]any{"brief": "x", "skill": sk["_id"], "model": "sunburst"}, true)
+	if resp.StatusCode != 409 || f.director != 0 {
+		t.Fatalf("an unapproved run must not pay for art direction: %d, director calls %d", resp.StatusCode, f.director)
+	}
+	if resp, out := e.do(t, "POST", "/api/images/generate", map[string]any{"brief": "x", "skill": "nope"}, true); resp.StatusCode != 400 {
+		t.Fatalf("unknown skill: %d %v", resp.StatusCode, out)
 	}
 }

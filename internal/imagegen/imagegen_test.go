@@ -140,7 +140,7 @@ func TestAPIErrorMessage(t *testing.T) {
 
 func TestPrompt(t *testing.T) {
 	p := Brief{Client: "Sunrise Bakery", Direction: "Clean studio", Aspect: "4:5", Text: "Croissant on marble", HasProduct: true, Protect: "box, logo", Refs: []string{"Composition", "Lighting & style"}}.Prompt()
-	for _, want := range []string{"for Sunrise Bakery", "Image 1 is the real product", "box, logo", "Image 2 is a reference: use it only for framing", "Image 3 is a reference: use it only for lighting", "Clean studio product shot", "Brief: Croissant on marble", "4:5 frame"} {
+	for _, want := range []string{"for Sunrise Bakery", "Image 1 is the real product", "box, logo", "Image 2 is a reference: use it only for framing", "Image 3 is a reference: use it only for lighting", "Clean studio product photograph", "Brief: Croissant on marble", "4:5 frame"} {
 		if !strings.Contains(p, want) {
 			t.Fatalf("prompt lacks %q:\n%s", want, p)
 		}
@@ -225,5 +225,45 @@ func TestGenerateStreamFallsBack(t *testing.T) {
 	res, err := c.GenerateStream(context.Background(), Request{Prompt: "p", N: 1}, &recProgress{})
 	if err != nil || len(res.Images) != 1 {
 		t.Fatalf("fallback to a plain request: %v %+v", err, res)
+	}
+}
+
+func TestPromptLooksPhotographed(t *testing.T) {
+	p := Brief{Text: "x", Refs: []string{"Whole look"}}.Prompt()
+	if strings.Contains(p, "high detail") || strings.Contains(p, "magazine finish") || !strings.Contains(p, "photographed, not generated") {
+		t.Fatalf("template must push for photographic realism:\n%s", p)
+	}
+	if !strings.Contains(p, "match its overall look") {
+		t.Fatalf("whole-look role:\n%s", p)
+	}
+}
+
+func TestDirect(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/responses" {
+			w.WriteHeader(404)
+			return
+		}
+		json.NewDecoder(r.Body).Decode(&got)
+		w.Write([]byte(`{"output":[{"type":"reasoning"},{"type":"message","content":[{"type":"output_text","text":"Prompt: A real flash photograph in a gilded hallway. Image 1 is the exact Hawas bottle."}]}],"usage":{"input_tokens":2400,"output_tokens":350}}`))
+	}))
+	defer srv.Close()
+	c := &Client{Key: "sk-test", Base: srv.URL}
+	b := Brief{Text: "Man in a suit, flash photo", HasProduct: true, Protect: "bottle, cap", Refs: []string{"Whole look"}, Aspect: "4:5"}
+	prompt, u, err := c.Direct(context.Background(), "# My skill\nRealism first.", DirectorBrief(b), []Input{{Type: "image/png", Data: pngBytes}, {Type: "image/jpeg", Data: jpgBytes}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if prompt != "A real flash photograph in a gilded hallway. Image 1 is the exact Hawas bottle." || u.Model != DefaultDirectorModel || u.Input != 2400 || u.Output != 350 {
+		t.Fatalf("prompt %q usage %+v", prompt, u)
+	}
+	if got["model"] != DefaultDirectorModel || !strings.Contains(got["instructions"].(string), "Realism first.") {
+		t.Fatalf("request: %v", got)
+	}
+	content := got["input"].([]any)[0].(map[string]any)["content"].([]any)
+	text := content[0].(map[string]any)["text"].(string)
+	if len(content) != 3 || !strings.Contains(text, "Image 1: exact product reference") || !strings.Contains(text, "Must not change: bottle, cap") || !strings.Contains(text, "Image 2: whole look reference") {
+		t.Fatalf("director input: %v", content)
 	}
 }

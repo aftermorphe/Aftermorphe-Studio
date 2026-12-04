@@ -133,6 +133,10 @@ For Canva designs on the brand kit, turn on Canva's own connector in Claude; Cla
 - Pick a variation, then **Edit with prompt**, **More like this**, or **Final in Sunburst**.
 - Every image is saved to the "Aftermorphe Studio" Drive folder (when Google is connected) and every run is logged in the Notion **Generations** database with its model, quality, size, prompt and cost.
 
+**Creative director (your skill).** Pick a skill in **Creative director** (your imported ones, such as an ad-campaign skill, are offered; one whose name mentions a campaign is the default). Studio then runs it the way ChatGPT does: an OpenAI chat model (`OPENAI_DIRECTOR_MODEL`, default `chat-latest`, the latest model used in ChatGPT) reads the skill, your brief and the photos, writes the art direction and the final prompt, and GPT Image makes the images from that prompt. The prompt is shown under the results and saved in the Generations log, with the director's token use. The director runs only after the approval and budget checks pass, so a refused run costs nothing. Its tokens are logged but not yet counted in the image cost. Choose "Studio template" to skip it.
+
+Reference roles: Composition, **Whole look** (framing plus light, flash, grain and mood), Model & styling, Lighting & style, Mood & setting.
+
 **Spend controls.** Costs are worked out from the token usage OpenAI reports, at standard-tier prices (December 2026: image output $30, image input $8, text input $5 per million tokens, the same for Flare and Sunburst). Sunburst runs need an explicit approval, with an estimate once there's history at that setting. New runs stop once the month's spend reaches `IMAGE_MONTHLY_CAP_USD` (default $25), and at most `IMAGE_DAILY_LIMIT` images (default 50) are made a day. Also set a monthly budget on your OpenAI project, because Studio's total only counts runs it made.
 
 **Setup.**
@@ -173,6 +177,7 @@ New passwords are stored as PBKDF2 hashes, never in plain text; older versions a
 | `ANTHROPIC_MODEL` | no | Defaults to `claude-sonnet-5-5` |
 | `OPENAI_API_KEY` | no | Turns on Generate and the image tools (OpenAI API billing) |
 | `OPENAI_IMAGE_DRAFT_MODEL`, `OPENAI_IMAGE_FINAL_MODEL` | no | Default `gpt-image-2.6-flare` and `gpt-image-2.6-sunburst` |
+| `OPENAI_DIRECTOR_MODEL` | no | Chat model that runs a skill as creative director (default `chat-latest`) |
 | `IMAGE_MONTHLY_CAP_USD` | no | New image runs stop once this month's spend reaches it (default 25; 0 = no cap) |
 | `IMAGE_DAILY_LIMIT` | no | Most images a day (default 50; 0 = no limit) |
 | `OPENAI_BASE_URL` | no | Only for a proxy or tests; default `https://api.openai.com/v1` |

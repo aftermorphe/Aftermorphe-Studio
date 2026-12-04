@@ -8,8 +8,8 @@ import (
 // Directions are the creative presets on the Generate page, each with the
 // line it adds to the prompt.
 var Directions = []struct{ Name, Line string }{
-	{"Luxury editorial", "Luxury editorial product photography: refined, quiet composition, rich natural materials, soft directional light, shallow depth of field, magazine finish."},
-	{"Clean studio", "Clean studio product shot: seamless background, even soft lighting, crisp detail, true-to-life colour, e-commerce ready."},
+	{"Luxury editorial", "Luxury campaign photograph shot on a real set: intentional but not mechanically perfect composition, rich real materials, a clearly motivated light source, natural depth of field."},
+	{"Clean studio", "Clean studio product photograph: seamless background, soft directional light with natural shadow falloff, true-to-life colour."},
 	{"Lifestyle", "Lifestyle photography: the product in a real, lived-in setting that fits its audience, natural light, candid and believable."},
 	{"Bold flat colour", "Bold graphic look: saturated flat colour background, hard light and clean shadows, strong simple shapes, scroll-stopping."},
 	{"UGC phone shot", "User-generated look: shot on a phone, handheld, natural home or street setting, imperfect framing, authentic and unpolished."},
@@ -33,11 +33,16 @@ func directionLine(name string) string {
 	return ""
 }
 
-// Reference roles a reference image can play.
-var Roles = []string{"Composition", "Lighting & style", "Mood & setting"}
+// Reference roles a reference image can play. "Whole look" carries the
+// reference's light, camera feel, grain and mood as well as its framing.
+var Roles = []string{"Composition", "Whole look", "Model & styling", "Lighting & style", "Mood & setting"}
 
 func roleLine(role string) string {
 	switch strings.ToLower(strings.TrimSpace(role)) {
+	case "whole look":
+		return "match its overall look: framing, pose, lighting, flash, camera feel, grain, colour and mood"
+	case "model & styling", "model":
+		return "use it for the model's general appearance, styling, hair and expression, without reproducing a real person's identity"
 	case "lighting & style", "lighting", "style":
 		return "use it only for lighting, colour grade and visual style"
 	case "mood & setting", "mood", "setting":
@@ -45,6 +50,15 @@ func roleLine(role string) string {
 	default:
 		return "use it only for framing, camera angle and where things sit in the frame"
 	}
+}
+
+func roleName(role string) string {
+	for _, r := range Roles {
+		if strings.EqualFold(r, strings.TrimSpace(role)) {
+			return r
+		}
+	}
+	return "Composition"
 }
 
 // Brief is what the Generate page (or Claude) describes.
@@ -90,7 +104,7 @@ func (b Brief) Prompt() string {
 	if a := strings.TrimSpace(b.Aspect); a != "" {
 		p.WriteString("Format: " + a + " frame; compose for it, with nothing important cut off at the edges.\n")
 	}
-	p.WriteString("No added words, logos or watermarks unless the brief asks for them. Photorealistic, high detail.")
+	p.WriteString("It must look photographed, not generated: natural skin texture and real imperfections, believable light and shadows, the product physically present in the scene. No airbrushed skin, CGI look or added words, logos or watermarks unless the brief asks for them.")
 	return p.String()
 }
 

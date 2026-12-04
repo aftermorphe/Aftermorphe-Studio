@@ -147,8 +147,10 @@ type Client struct {
 	Key        string
 	DraftModel string
 	FinalModel string
-	Base       string // tests only; default https://api.openai.com/v1
-	HTTP       *http.Client
+	// DirectorModel runs a skill as creative director (Responses API).
+	DirectorModel string
+	Base          string // tests only; default https://api.openai.com/v1
+	HTTP          *http.Client
 }
 
 // Enabled reports whether a key is configured.
