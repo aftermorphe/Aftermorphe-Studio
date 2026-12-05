@@ -161,7 +161,7 @@ func TestAuditEndToEnd(t *testing.T) {
 	if a["status"] != "Ready" || a["headline"] != "Reels carry @tallyfield" || !strings.Contains(a["writeup"].(string), "## Recommendations") {
 		t.Fatalf("audit after analyze: %v", a)
 	}
-	if p := pub(); !strings.Contains(p, "Reels carry @tallyfield") || !strings.Contains(p, "What to do next") || !strings.Contains(p, "Three reels a week") || !strings.Contains(p, "When to post") {
+	if p := pub(); !strings.Contains(p, "Reels carry @tallyfield") || !strings.Contains(p, "Recommendations") || !strings.Contains(p, "Three reels a week") || !strings.Contains(p, "When to post") {
 		t.Fatal("the client's page should now show the report")
 	}
 

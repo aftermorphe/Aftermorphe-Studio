@@ -29,17 +29,17 @@ func TestReportAdsOnly(t *testing.T) {
 	if os.Getenv("AUDIT_PAGE_OUT") != "" {
 		os.WriteFile(os.Getenv("AUDIT_PAGE_OUT"), b.Bytes(), 0o644)
 	}
-	for _, want := range []string{"@tallyfield <span>audit</span>", "Tallyfield · 6 Sep – 5 Dec 2026 · prepared", "15.6 L", "₹16.7k", "Cost per click"} {
+	for _, want := range []string{"@tallyfield <span>audit</span>", "6 Sep – 5 Dec 2026", "Executive summary", "Paid performance", "Definitions", "15.6 L", "₹16.7k", "Cost per click"} {
 		if !strings.Contains(page, want) {
 			t.Errorf("page is missing %q", want)
 		}
 	}
-	for _, bad := range []string{"Followers", "Posts a week", "Caption length", " · · ", ">ROAS<", "Return on ad spend"} {
+	for _, bad := range []string{"Followers", "Posts a week", "Caption length", " · · ", `<th class="n">ROAS</th>`, "Return on ad spend</small>", "Account overview"} {
 		if strings.Contains(page, bad) {
 			t.Errorf("page should not contain %q", bad)
 		}
 	}
-	if n := strings.Count(page, ">Spend</small>"); n != 1 {
+	if n := strings.Count(page, ">Spend</small>"); n != 1 { // in the Paid performance section only
 		t.Errorf("ad numbers shown %d times, want once", n)
 	}
 }
