@@ -152,6 +152,28 @@ Reference roles: Composition, **Whole look** (framing plus light, flash, grain a
 
 Claude can do the same through the connector: it reads the **Ad image prompts** skill, shows you the brief, and calls `generate_images`. Product photos and references must be in the Studio Drive folder (upload them on the **Files** page). Sunburst calls need your yes.
 
+## Audits: Instagram & Meta Ads
+
+**Clients → Audits** runs an end-to-end audit of a client's Instagram and Meta ads.
+
+1. **New audit** gives you a private link for the client (`/a/<token>`, not indexed). On that page the client either **shares read-only access** with Aftermorphe's Business ID (their Facebook Page, Instagram account and ad account, as a partner in Business Settings) or **uploads two CSV exports** (Meta Business Suite → Insights → Content → Export; Ads Manager → Ads → Export → CSV).
+2. In Studio, **Pull data** reads the client's posts, reel insights, account totals and ad results through Meta's official Graph API (read-only), or you use their uploads. Every pull and upload is saved as a new JSON file in the Studio Drive folder, so you keep history beyond Meta's 90-day window.
+3. Studio works out the numbers: formats compared, posting rhythm, best days and times (IST), caption length, hashtags, calls to action, reels watch time and skip rate, best and worst posts with their hooks, and for ads spend, CTR, CPC, CPM, ROAS, cost per result, campaigns, ads that spent with nothing to show and ads shown too often.
+4. **Write the analysis** has an AI turn those numbers into findings, recommendations and a 4-week plan, following an **audit skill**: your own skill whose name mentions an Instagram, social or Meta audit, or the built-in "Instagram & Meta Ads audit". It uses Claude when `ANTHROPIC_API_KEY` is set, otherwise OpenAI's `OPENAI_DIRECTOR_MODEL`. The AI is told to use only the numbers Studio worked out.
+5. The client's link then shows the branded **report** (with Save as PDF), and **Make a deck in Drive** builds a PowerPoint.
+
+In Claude, the connector has `create_audit`, `run_audit`, `audit_data`, `save_audit_analysis` and `make_audit_deck`, so Claude can run the audit and write the analysis itself.
+
+### Set up Meta (once)
+
+Uploads work without any of this. To pull data automatically:
+
+1. **Business portfolio:** create one at business.facebook.com (free). Its **Business ID** is under Settings → Business info. Clients add this ID as a partner.
+2. **Developer app:** at developers.facebook.com create an app of type **Business** and connect it to your business portfolio. Add the Marketing API (ad performance) and Instagram API (with Facebook Login) use cases. No app review is needed: Studio only reads assets shared with your own business, which standard access allows (rate-limited, which is fine for audits).
+3. **System user:** Business Settings → Users → System users → Add a system user (e.g. "Studio"). Generate a token for your app with expiry **Never** and these permissions: `ads_read`, `business_management`, `pages_show_list`, `pages_read_engagement`, `instagram_basic`, `instagram_manage_insights`, `read_insights`.
+4. **Server settings:** put the token in Secret Manager as `META_ACCESS_TOKEN` and reference it in Cloud Run, set `META_BUSINESS_ID`, and set `PUBLIC_URL` so the client links use your address.
+5. **Each new client:** after they share access, go to Business Settings → System users → Studio → **Assign assets** and add their Page, Instagram account and ad account (view/insights only). In Studio, **Find their accounts** lists what's shared and whether it's assigned yet.
+
 ## Admin password: change, forgot, reset
 
 - **Change it in Studio:** sidebar → **Change password**. Every other signed-in device is signed out.
@@ -183,6 +205,9 @@ New passwords are stored as PBKDF2 hashes, never in plain text; older versions a
 | `ANTHROPIC_MODEL` | no | Defaults to `claude-sonnet-5-5` |
 | `OPENAI_API_KEY` | no | Turns on Generate and the image tools (OpenAI API billing) |
 | `OPENAI_IMAGE_DRAFT_MODEL`, `OPENAI_IMAGE_FINAL_MODEL`, `OPENAI_IMAGE_GPT2_MODEL` | no | Default `gpt-image-2.6-flare`, `gpt-image-2.6-sunburst` and `gpt-image-2` |
+| `META_ACCESS_TOKEN` | for audits from Meta | System user token from your Business Manager (read-only permissions; see Audits) |
+| `META_BUSINESS_ID` | for audits from Meta | Your Business ID, shown to clients on their audit page |
+| `META_GRAPH_VERSION` | no | Default `v25.0` |
 | `OPENAI_DIRECTOR_MODEL` | no | Chat model that runs a skill as creative director (default `chat-latest`) |
 | `IMAGE_MONTHLY_CAP_USD` | no | New image runs stop once this month's spend reaches it (default 25; 0 = no cap) |
 | `IMAGE_DAILY_LIMIT` | no | Most images a day (default 50; 0 = no limit) |

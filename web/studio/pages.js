@@ -26,7 +26,7 @@ const invStatus = x => x.status === 'Paid' ? 'Paid' : (x.status === 'Sent' && x.
 const NAV = [
   [null, [['Home', 'home']]],
   ['Plan', [['Content planner', 'plan'], ['Tasks', 'tasks']]],
-  ['Clients', [['Leads', 'leads'], ['Clients', 'clients'], ['Campaigns', 'camps']]],
+  ['Clients', [['Leads', 'leads'], ['Clients', 'clients'], ['Campaigns', 'camps'], ['Audits', 'audits']]],
   ['Money', [['Numbers', 'numbers'], ['Invoices', 'inv']]],
   ['Website', [['Testimonials', 'site-t'], ['Work', 'site-w'], ['Prices', 'site-p']]],
   ['Create', [['Generate', 'gen'], ['Decks & carousels', 'decks'], ['Files', 'files'], ['Skills', 'skills']]],
@@ -35,7 +35,7 @@ const NAV = [
 const PAGES = NAV.flatMap(g => g[1].map(x => x[1]));
 
 let SPECS = {};          // key -> spec from /api/specs
-let D = { clients: [], camps: [], inv: [], posts: [], tasks: [], testimonials: [], work: [], prices: [], skills: [], designs: [], gens: [] };
+let D = { clients: [], camps: [], inv: [], posts: [], tasks: [], testimonials: [], work: [], prices: [], skills: [], designs: [], gens: [], audits: [] };
 let loaded = false, loadErr = '';
 let page = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home';
 let sview = 'week', sweek = 0, smon = 0, smod = null, busy = false;

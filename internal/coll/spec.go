@@ -147,7 +147,22 @@ var Specs = []Spec{
 		{Key: "parent", Prop: "Made from", Kind: Text, Max: 300}, {Key: "created", Prop: "Created", Kind: Date},
 		{Key: "skill", Prop: "Creative director skill", Kind: Text, Max: 120}, {Key: "director", Prop: "Director tokens", Kind: Text, Max: 200},
 	}},
+	{Key: "audits", Title: "Audits", Fields: []Field{
+		{Key: "title", Prop: "Audit", Kind: Title, Max: 160}, {Key: "client", Prop: "Client", Kind: Text, Max: 120},
+		{Key: "handle", Prop: "Instagram", Kind: Text, Max: 60},
+		{Key: "status", Prop: "Status", Kind: Select, Options: AuditStatuses},
+		{Key: "token", Prop: "Link token", Kind: Text, Max: 80}, {Key: "ig", Prop: "Instagram account ID", Kind: Text, Max: 40},
+		{Key: "adAccount", Prop: "Ad account", Kind: Text, Max: 40}, {Key: "days", Prop: "Days", Kind: Number},
+		{Key: "dataFile", Prop: "Data file", Kind: Text, Max: 120}, {Key: "reportFile", Prop: "Report file", Kind: Text, Max: 120},
+		{Key: "deck", Prop: "Deck", Kind: Text, Max: 300}, {Key: "headline", Prop: "Headline", Kind: Text, Max: 500},
+		{Key: "writeup", Prop: "Analysis", Kind: Text, Max: 32000}, {Key: "skill", Prop: "Audit skill", Kind: Text, Max: 120},
+		{Key: "sources", Prop: "Data sources", Kind: Text, Max: 200}, {Key: "notes", Prop: "Notes", Kind: Text, Max: 2000},
+		{Key: "updated", Prop: "Updated", Kind: Text, Max: 40}, {Key: "created", Prop: "Created", Kind: Date},
+	}},
 }
+
+// AuditStatuses are the steps of an audit.
+var AuditStatuses = []string{"Waiting for data", "Access given", "Data in", "Ready", "Shared"}
 
 // DesignTypes are the kinds of deck the deck builder makes.
 var DesignTypes = []string{"Proposal & deliverables", "Business plan deck", "Services overview deck", "Monthly report deck", "Instagram carousel"}

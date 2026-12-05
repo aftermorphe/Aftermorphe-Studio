@@ -91,7 +91,7 @@ func TestMCPAuthAndTransport(t *testing.T) {
 		t.Fatalf("wrong token: %d", code)
 	}
 	c.token = ""
-	if code, out := c.raw("tools/list", nil, nil, "/mcp/"+good); code != 200 || len(out["result"].(map[string]any)["tools"].([]any)) != 16 {
+	if code, out := c.raw("tools/list", nil, nil, "/mcp/"+good); code != 200 || len(out["result"].(map[string]any)["tools"].([]any)) != 21 {
 		t.Fatalf("token in path: %d %v", code, out)
 	}
 	c.token = good
@@ -187,7 +187,7 @@ func TestMCPTools(t *testing.T) {
 	if r, ok := c.call("get_skill", map[string]any{"id": "b-carousel"}); !ok || !strings.Contains(r["instructions"].(string), "hook") {
 		t.Fatalf("skill %v", r)
 	}
-	if r, _ := c.call("list_skills", nil); len(r["skills"].([]any)) != 7 {
+	if r, _ := c.call("list_skills", nil); len(r["skills"].([]any)) != 8 {
 		t.Fatalf("skills %v", r)
 	}
 	if r, ok := c.call("build_deck", map[string]any{"title": "Plan", "slides": []any{map[string]any{"title": "a"}}}); ok || !strings.Contains(r["error"].(string), "Google") {

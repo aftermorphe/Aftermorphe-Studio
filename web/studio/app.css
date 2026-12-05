@@ -422,3 +422,12 @@ label.sbtn{display:inline-flex;align-items:center;justify-content:center;cursor:
 .gvnav.l{left:12px;top:50%;transform:translateY(-50%)}.gvnav.r{right:12px;top:50%;transform:translateY(-50%)}.gvclose{top:14px;right:14px}
 @media (max-width:760px){.gent{grid-template-columns:1fr}.gent-imgs{grid-template-columns:repeat(2,minmax(0,1fr))!important}.gref2,.gadd2{width:64px;height:48px}.gbar-tr .gpill:not(.gsq) span{max-width:100px}
 .gview{grid-template-columns:1fr;grid-template-rows:55vh auto;overflow:auto}.gv-side{order:2}.gv-stage{padding:12px 52px}}
+/* Audits */
+.aulist{display:grid;gap:2px}
+.aurow{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:left;padding:12px;border:0;border-radius:14px;background:transparent;color:var(--ink);font:inherit;cursor:pointer}
+.aurow:hover{background:var(--bg)}
+.austeps{margin:0;padding-left:20px}.austeps li{margin:6px 0}
+.aulink{display:grid;gap:10px}.aulinkrow{display:flex;gap:8px;flex-wrap:wrap}.aulinkrow input{flex:1 1 320px;min-height:44px;border:1px solid var(--line);border-radius:12px;padding:0 12px;font:14px ui-monospace,monospace;background:var(--bg);color:var(--ink)}
+.aukpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:12px 0}.aukpis div{background:var(--bg);border-radius:14px;padding:10px 12px}.aukpis small{display:block;color:var(--mute);font-size:12px}.aukpis b{font:700 24px var(--hd)}
+a.sbtn{display:inline-flex;align-items:center;justify-content:center;text-decoration:none}
+.auh{font:600 15px var(--tx);text-transform:none;margin:14px 0 6px}

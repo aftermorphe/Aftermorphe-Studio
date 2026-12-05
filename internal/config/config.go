@@ -58,6 +58,9 @@ type Config struct {
 	ImageDraftModel    string  // fast drafts (GPT Image 2.6 Flare)
 	ImageFinalModel    string  // finals (GPT Image 2.6 Sunburst)
 	ImageGPT2Model     string  // GPT Image 2, the third option
+	MetaToken          string  // system user token for Instagram and Meta Ads audits
+	MetaBusiness       string  // Aftermorphe Business Manager ID clients share assets with
+	MetaVersion        string  // Graph API version
 	DirectorModel      string  // chat model that runs a skill as creative director
 	ImageMonthlyCapUSD float64 // new runs stop once this month's spend reaches it
 	ImageDailyLimit    int     // most images a day
@@ -104,6 +107,9 @@ func Load() (Config, error) {
 		ImageDraftModel:     env("OPENAI_IMAGE_DRAFT_MODEL", "gpt-image-2.6-flare"),
 		ImageFinalModel:     env("OPENAI_IMAGE_FINAL_MODEL", "gpt-image-2.6-sunburst"),
 		ImageGPT2Model:      env("OPENAI_IMAGE_GPT2_MODEL", "gpt-image-2"),
+		MetaToken:           strings.TrimSpace(os.Getenv("META_ACCESS_TOKEN")),
+		MetaBusiness:        strings.TrimSpace(os.Getenv("META_BUSINESS_ID")),
+		MetaVersion:         env("META_GRAPH_VERSION", "v25.0"),
 		DirectorModel:       env("OPENAI_DIRECTOR_MODEL", "chat-latest"),
 		AllowedOrigin:       strings.TrimRight(os.Getenv("ALLOWED_ORIGIN"), "/"),
 		TrustProxy:          env("TRUST_PROXY", "false") == "true",
