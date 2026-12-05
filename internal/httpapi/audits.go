@@ -273,7 +273,7 @@ func (s *server) analyzeAudit(ctx context.Context, rec coll.Rec, write bool, ski
 		return nil, auditView{}, errors.New("there's no data yet: pull it from Meta or upload the client's exports first")
 	}
 	since := time.Now().AddDate(0, 0, -days(rec))
-	r := audit.Analyze(d, since, time.Time{})
+	r := audit.Analyze(d, since, time.Now())
 	if r.Posts == 0 && len(d.Posts) > 0 {
 		r = audit.Analyze(d, time.Time{}, time.Time{}) // exports may be older than the period
 		r.Notes = append(r.Notes, "No posts fell in the last "+fmt.Sprint(days(rec))+" days, so all posts in the data were used.")
@@ -560,6 +560,15 @@ func pointsOf(ps []audit.Point) []string {
 	return out
 }
 
+// adsResultLine is the deck's results line: sales when they are tracked,
+// otherwise reach and clicks.
+func adsResultLine(a *audit.AdsReport) string {
+	if a.Purchases > 0 {
+		return fmt.Sprintf("Purchases: %s, revenue %s %s, return on ad spend %.2fx", fmtNum(a.Purchases), a.Currency, fmtNum(a.Revenue), a.ROAS)
+	}
+	return fmt.Sprintf("Reach: %s people, %s impressions, %s clicks (no purchases tracked)", fmtNum(a.Reach), fmtNum(a.Impr), fmtNum(a.Clicks))
+}
+
 // makeAuditDeck builds a branded deck from the report and saves it to Drive.
 func (s *server) makeAuditDeck(ctx context.Context, rec coll.Rec) (string, coll.Rec, error) {
 	v, ok := s.loadView(ctx, rec)
@@ -568,12 +577,14 @@ func (s *server) makeAuditDeck(ctx context.Context, rec coll.Rec) (string, coll.
 	}
 	rp, wu := v.Report, v.Writeup
 	sl := []pptx.Slide{{Title: wu.Headline, Points: []string{wu.Summary}}}
-	snap := []string{fmt.Sprintf("Followers: %s", fmtNum(rp.Account.Followers)), fmt.Sprintf("Posts in the period: %d (%.1f a week)", rp.Posts, rp.PerWeek),
-		fmt.Sprintf("Average reach: %s", fmtNum(rp.AvgReach)), fmt.Sprintf("Engagement rate: %.2f%%", rp.AvgER), fmt.Sprintf("Reels: %.0f%% of posts", rp.ReelShare)}
-	if rp.BestDay != "" {
-		snap = append(snap, "Best day: "+rp.BestDay+", best time: "+rp.BestHour+" (IST)")
+	if rp.Posts > 0 {
+		snap := []string{fmt.Sprintf("Followers: %s", fmtNum(rp.Account.Followers)), fmt.Sprintf("Posts in the period: %d (%.1f a week)", rp.Posts, rp.PerWeek),
+			fmt.Sprintf("Average reach: %s", fmtNum(rp.AvgReach)), fmt.Sprintf("Engagement rate: %.2f%%", rp.AvgER), fmt.Sprintf("Reels: %.0f%% of posts", rp.ReelShare)}
+		if rp.BestDay != "" {
+			snap = append(snap, "Best day: "+rp.BestDay+", best time: "+rp.BestHour+" (IST)")
+		}
+		sl = append(sl, pptx.Slide{Title: "The account at a glance", Points: snap})
 	}
-	sl = append(sl, pptx.Slide{Title: "The account at a glance", Points: snap})
 	add := func(t string, ps []string) {
 		for len(ps) > 0 {
 			n := min(5, len(ps))
@@ -593,7 +604,7 @@ func (s *server) makeAuditDeck(ctx context.Context, rec coll.Rec) (string, coll.
 	if rp.Ads != nil {
 		a := rp.Ads
 		add("Ads at a glance", []string{fmt.Sprintf("Spend: %s %s across %d ads", a.Currency, fmtNum(a.Spend), a.Ads), fmt.Sprintf("CTR %.2f%%, cost per click %s %.2f, CPM %s %.2f", a.CTR, a.Currency, a.CPC, a.Currency, a.CPM),
-			fmt.Sprintf("Purchases: %s, revenue %s %s, return on ad spend %.2fx", fmtNum(a.Purchases), a.Currency, fmtNum(a.Revenue), a.ROAS)})
+			adsResultLine(a)})
 		add("Ads", pointsOf(wu.Ads))
 	}
 	var recs []string
@@ -614,7 +625,11 @@ func (s *server) makeAuditDeck(ctx context.Context, rec coll.Rec) (string, coll.
 	if client != "" {
 		sub = "Prepared for " + client + " by Aftermorphe"
 	}
-	d := pptx.Deck{Title: "Instagram & ads audit: @" + rp.Account.Username, Label: "Audit", Subtitle: sub, Footer: "AFTERMORPHE", Date: time.Now().In(ist), Theme: pptx.ThemeNamed("aftermorphe"), Slides: sl}
+	who := str(rec["client"])
+	if h := auditHandle(rec, rp); h != "" {
+		who = "@" + h
+	}
+	d := pptx.Deck{Title: strings.TrimSuffix("Instagram & ads audit: "+who, ": "), Label: "Audit", Subtitle: sub, Footer: "AFTERMORPHE", Date: time.Now().In(ist), Theme: pptx.ThemeNamed("aftermorphe"), Slides: sl}
 	b, err := pptx.Build(d)
 	if err != nil {
 		return "", nil, err
