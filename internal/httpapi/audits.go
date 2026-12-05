@@ -430,6 +430,14 @@ func (s *server) pullAudit(ctx context.Context, rec coll.Rec, ig, act string, n 
 	defer cancel()
 	since := time.Now().AddDate(0, 0, -n)
 	var nd audit.Dataset
+	if ig == "" {
+		// No Instagram account chosen: find the one the client's ads run as
+		// (this also finds accounts that have no Facebook Page).
+		if found, err := s.Meta.AdInstagramAccounts(ctx, act); err == nil && len(found) > 0 {
+			ig = found[0].ID
+			nd.Notes = append(nd.Notes, "Instagram account @"+found[0].Username+" was found through the ad account.")
+		}
+	}
 	if ig != "" {
 		d, err := s.Meta.Instagram(ctx, ig, since)
 		if err != nil {
@@ -441,6 +449,18 @@ func (s *server) pullAudit(ctx context.Context, rec coll.Rec, ig, act string, n 
 		d, err := s.Meta.Ads(ctx, act, since, time.Now())
 		if err != nil {
 			return nil, nd, fmt.Errorf("ads: %w", err)
+		}
+		if ig != "" && len(d.Ads) > 0 {
+			// The ad account may also run ads for other brands: keep only
+			// ads that promote this account's own posts.
+			if own, err := s.Meta.OwnMedia(ctx, ig); err == nil && len(own) > 0 {
+				var dropped []string
+				d.Ads, dropped = audit.KeepOwnAds(d.Ads, own)
+				if len(dropped) > 0 {
+					d.Excluded = dropped
+					d.Notes = append(d.Notes, fmt.Sprintf("%d ad%s promoting other accounts' posts %s left out.", len(dropped), map[bool]string{true: "", false: "s"}[len(dropped) == 1], map[bool]string{true: "was", false: "were"}[len(dropped) == 1]))
+				}
+			}
 		}
 		nd.Merge(d)
 	}
@@ -584,6 +604,13 @@ func (s *server) makeAuditDeck(ctx context.Context, rec coll.Rec) (string, coll.
 			snap = append(snap, "Best day: "+rp.BestDay+", best time: "+rp.BestHour+" (IST)")
 		}
 		sl = append(sl, pptx.Slide{Title: "The account at a glance", Points: snap})
+		var tot []string
+		for _, k := range totalKPIs(rp.Totals) {
+			tot = append(tot, k.Label+": "+k.Val)
+		}
+		if len(tot) > 0 {
+			sl = append(sl, pptx.Slide{Title: "The account, last 30 days (organic + ads)", Points: tot})
+		}
 	}
 	add := func(t string, ps []string) {
 		for len(ps) > 0 {
@@ -603,8 +630,14 @@ func (s *server) makeAuditDeck(ctx context.Context, rec coll.Rec) (string, coll.
 	add("Hooks, captions and timing", pointsOf(wu.Content))
 	if rp.Ads != nil {
 		a := rp.Ads
-		add("Ads at a glance", []string{fmt.Sprintf("Spend: %s %s across %d ads", a.Currency, fmtNum(a.Spend), a.Ads), fmt.Sprintf("CTR %.2f%%, cost per click %s %.2f, CPM %s %.2f", a.CTR, a.Currency, a.CPC, a.Currency, a.CPM),
-			adsResultLine(a)})
+		glance := []string{fmt.Sprintf("Spend: %s across %d ads", money(a.Currency, a.Spend), a.Ads), fmt.Sprintf("CTR %.2f%%, cost per click %s, CPM %s", a.CTR, money(a.Currency, a.CPC), money(a.Currency, a.CPM)), adsResultLine(a)}
+		if a.Interactions > 0 {
+			glance = append(glance, fmt.Sprintf("Interactions: %s (%s likes, %s comments, %s saves, %s shares) at %s each", fmtNum(a.Interactions), fmtNum(a.Likes), fmtNum(a.Comments), fmtNum(a.Saves), fmtNum(a.Shares), money(a.Currency, a.CPI)))
+		}
+		if a.Hidden > 0 {
+			glance = append(glance, fmt.Sprintf("Only ads for this account are counted: %d for other accounts were left out", a.Hidden))
+		}
+		add("Ads at a glance", glance)
 		add("Ads", pointsOf(wu.Ads))
 	}
 	var recs []string
