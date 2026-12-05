@@ -233,7 +233,7 @@ func (s *server) importLeads(w http.ResponseWriter, r *http.Request) {
 
 // ---- public website form ----
 
-// publicLead accepts the website's "free audit" form. It is open to the
+// publicLead accepts the website's audit request form. It is open to the
 // internet, so it checks origin, rate-limits by IP, uses a honeypot field and
 // a minimum fill time to stop bots, and only ever creates New leads.
 func (s *server) publicLead(w http.ResponseWriter, r *http.Request) {

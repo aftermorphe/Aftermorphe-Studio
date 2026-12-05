@@ -2,7 +2,7 @@
 
 The Aftermorphe website and **Studio**, the agency's lead CRM — one fast Go binary, with **Notion as the database**.
 
-- **Public site** (`/`): served as pre-compressed static files with ETags. The "free audit" form writes leads straight into Notion.
+- **Public site** (`/`): served as pre-compressed static files with ETags. The audit request form (₹999 audit) writes leads straight into Notion.
 - **Studio** (`/studio/`): a password-protected pipeline board with 7 stages, drag and drop, lead scoring, Hot/Warm/Cold temperature, a weighted forecast, filters, a table view, a detailed lead profile with an activity timeline, CSV import (Meta lead ads, Google Ads lead forms, Typeform, Sheets), and optional Claude features (qualify a lead, read a pasted DM or email into fields).
 - **Notion**: the source of truth. Everything Studio saves lands in your Notion Leads and Activities databases. Edits made in Notion show up in Studio within `SYNC_INTERVAL_SECONDS`.
 
@@ -156,7 +156,7 @@ Claude can do the same through the connector: it reads the **Ad image prompts** 
 
 **Clients → Audits** runs an end-to-end audit of a client's Instagram and Meta ads.
 
-1. **New audit** gives you a private link for the client (`/a/<token>`, not indexed). On that page the client either **shares read-only access** with Aftermorphe's Business ID (their Facebook Page, Instagram account and ad account, as a partner in Business Settings) or **uploads two CSV exports** (Meta Business Suite → Insights → Content → Export; Ads Manager → Ads → Export → CSV).
+1. **New audit** gives you a private link for the client (`/a/<token>`, not indexed). On that page the client either **shares read-only access** with Aftermorphe's Business ID (their Facebook Page, Instagram account and ad account, as a partner in Business Settings) or **uploads two CSV exports** (Meta Business Suite → Insights → Content → Export; Ads Manager → Ads → Export → CSV). The page links a downloadable step-by-step PDF, `web/site/guides/aftermorphe-audit-connection-guide.pdf` (served at `/guides/aftermorphe-audit-connection-guide.pdf`). The audit is a paid service (₹999).
 2. In Studio, **Pull data** reads the client's posts, reel insights, account totals and ad results through Meta's official Graph API (read-only), or you use their uploads. Every pull and upload is saved as a new JSON file in the Studio Drive folder, so you keep history beyond Meta's 90-day window.
 3. Studio works out the numbers: formats compared, posting rhythm, best days and times (IST), caption length, hashtags, calls to action, reels watch time and skip rate, best and worst posts with their hooks, and for ads spend, CTR, CPC, CPM, ROAS, cost per result, campaigns, ads that spent with nothing to show and ads shown too often.
 4. **Write the analysis** has an AI turn those numbers into findings, recommendations and a 4-week plan, following an **audit skill**: your own skill whose name mentions an Instagram, social or Meta audit, or the built-in "Instagram & Meta Ads audit". It uses Claude when `ANTHROPIC_API_KEY` is set, otherwise OpenAI's `OPENAI_DIRECTOR_MODEL`. The AI is told to use only the numbers Studio worked out.
