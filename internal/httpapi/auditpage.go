@@ -491,7 +491,7 @@ dl.defs{display:grid;grid-template-columns:180px minmax(0,1fr);gap:8px 16px;font
 <div><h3>What we’ll see</h3><ul class="small" style="margin:6px 0 0;padding-left:18px"><li>Reach, views, saves, shares and reel watch time for your posts</li><li>Your ad and boost results: spend, clicks, engagement</li></ul></div>
 <div><h3>What we can’t do</h3><ul class="small" style="margin:6px 0 0;padding-left:18px"><li>Post, comment, message or change anything</li><li>Spend money or see your payment details</li><li>Keep access if you remove it: <b>Settings → Partners</b> at any time</li></ul></div>
 </div></div>
-<p class="small mute" style="margin-top:10px">As soon as access comes through, we pull your data automatically; this page updates by itself.</p>
+<p class="small mute" style="margin-top:10px">Once you’ve shared, Aftermorphe connects it on our side (usually within a few hours) and your data is pulled automatically; this page updates by itself.</p>
 </section>
 
 <details class="card" style="margin-top:22px"><summary style="cursor:pointer;font-weight:600">Prefer not to share access? Upload your exports instead</summary>
@@ -508,7 +508,7 @@ dl.defs{display:grid;grid-template-columns:180px minmax(0,1fr);gap:8px 16px;font
  function el(id){return document.getElementById(id)}
  function msg(id,ok,text){var e=el(id);if(!e)return;e.className=ok?'ok':'err';e.textContent=text;}
  var c=el('copyId');if(c)c.onclick=function(){navigator.clipboard&&navigator.clipboard.writeText(el('bid').textContent).then(function(){c.textContent='Copied'});};
- var L={connected:['Connected','good'],shared:['Shared, connecting…','wait'],requested:['Waiting for your approval','wait'],waiting:['Waiting','idle'],none:['Not added','idle']};
+ var L={connected:['Connected','good'],shared:['Shared: Aftermorphe is connecting it','wait'],requested:['Waiting for your approval','wait'],waiting:['Waiting','idle'],none:['Not added','idle']};
  function show(id,v){var e=el(id);if(!e)return;var x=L[v]||L.waiting;e.textContent=x[0];e.className='state '+x[1];}
  function poll(){fetch('/a/'+t+'/status').then(function(r){return r.json()}).then(function(j){var s=j.connect||{};show('st-ig',s.instagram);show('st-ad',s.adAccount);
    if(s.pulling){el('banner').innerHTML='<p class="ok">Connected. We’re pulling your data now…</p>';}

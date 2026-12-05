@@ -179,6 +179,8 @@ var (
 	connectCache = map[string]connectState{}
 	pulling      = map[string]bool{}
 	systemUser   string
+	assignDenied bool                // the system user may not assign (Employee role): stop trying
+	notified     = map[string]bool{} // shared assets Aftermorphe has been emailed about
 )
 
 var adAcctRe = regexp.MustCompile(`^(act_)?[0-9]{5,25}$`)
@@ -341,22 +343,14 @@ func (s *server) syncAccess(ctx context.Context, rec coll.Rec) connectState {
 			switch {
 			case a.Kind == "instagram" && !igOK && handle != "" && strings.EqualFold(a.Username, handle):
 				c.Instagram = "shared"
-				if uid != "" {
-					if err := s.Meta.Assign(ctx, a, uid); err != nil {
-						c.Note = err.Error()
-					}
-				}
+				s.assignOrNotify(ctx, rec, a, uid, &c)
 			case a.Kind == "ad_account" && !adOK && act != "" && a.ID == act:
 				if a.Pending {
 					c.AdAccount = "requested"
 					continue
 				}
 				c.AdAccount = "shared"
-				if uid != "" {
-					if err := s.Meta.Assign(ctx, a, uid); err != nil {
-						c.Note = err.Error()
-					}
-				}
+				s.assignOrNotify(ctx, rec, a, uid, &c)
 			}
 		}
 		igOK = igOK || (igID != "" && c.Instagram == "shared" && s.Meta.Readable(ctx, igID))
@@ -373,6 +367,58 @@ func (s *server) syncAccess(ctx context.Context, rec coll.Rec) connectState {
 		c.Pulling = true
 	}
 	return c
+}
+
+// assignOrNotify gives Studio's system user access to a shared asset. When
+// Meta won't let it (the system user has the Employee role, which is the
+// safer choice), it stops trying and emails Aftermorphe once with the page
+// where the asset is assigned by hand.
+func (s *server) assignOrNotify(ctx context.Context, rec coll.Rec, a meta.ClientAsset, uid string, c *connectState) {
+	connectMu.Lock()
+	denied := assignDenied
+	connectMu.Unlock()
+	if !denied && uid != "" {
+		err := s.Meta.Assign(ctx, a, uid)
+		if err == nil {
+			return
+		}
+		var me *meta.Error
+		if errors.As(err, &me) && (me.Code == 200 || me.Code == 10 || me.Code == 3) {
+			connectMu.Lock()
+			assignDenied = true
+			connectMu.Unlock()
+		} else {
+			c.Note = err.Error()
+			return
+		}
+	}
+	c.Note = "Shared with Aftermorphe: assign it to Studio's system user in Business Settings (Aftermorphe has been emailed)."
+	key := a.Kind + ":" + a.ID
+	connectMu.Lock()
+	done := notified[key]
+	notified[key] = true
+	connectMu.Unlock()
+	if done || s.Mailer == nil || s.AdminEmail == "" {
+		return
+	}
+	what, page := "ad account "+a.Name+" ("+a.ID+")", "ad_accounts"
+	if a.Kind == "instagram" {
+		what, page = "Instagram account @"+a.Username, "instagram_account"
+	} else if a.Kind == "page" {
+		what, page = "Facebook Page "+a.Name, "pages"
+	}
+	link := "https://business.facebook.com/latest/settings/" + page + "?business_id=" + s.Meta.Business
+	body := auditName(rec) + " has shared their " + what + " with Aftermorphe.\n\n" +
+		"Assign it to the Studio system user (read-only: Insights / View performance):\n" + link + "\n" +
+		"Select it → Assign people → System users → your Studio system user.\n\n" +
+		"Studio checks again every minute while the client's page is open, and pulls the data as soon as it can read it. You can also press Check access on the audit.\n"
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		defer cancel()
+		if err := s.Mailer.Send(ctx, s.AdminEmail, "Assign "+what+" to Studio", body); err != nil {
+			s.Log.Error("assign email", "err", err)
+		}
+	}()
 }
 
 func (s *server) systemUserID(ctx context.Context) string {
