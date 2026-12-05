@@ -85,7 +85,7 @@ func reportPage(rec coll.Rec, v auditView) map[string]any {
 	out := map[string]any{
 		"Name": auditName(rec), "Client": str(rec["client"]), "Handle": auditHandle(rec, r), "Account": r.Account,
 		"Byline": byline(str(rec["client"]), periodStr(r.From, r.To), "prepared "+w.Made.In(ist).Format("2 January 2006")),
-		"W":      w, "R": r, "KPIs": kp, "HasIG": hasIG,
+		"W":      w, "R": r, "KPIs": kp, "HasIG": hasIG, "TotalKPIs": totalKPIs(r.Totals),
 		"Formats": bars(fmts, bestFmt), "FormatRows": r.Formats, "Days": bars(r.Days, r.BestDay), "Hours": nonEmpty(r.Hours, r.BestHour),
 		"CapLen": nonEmpty(r.CaptionLen, ""), "Tags": nonEmpty(r.Hashtags, ""), "CTA": nonEmpty(r.CTA, ""),
 		"Durations": bars(r.Reels.Durations, ""), "Sources": strings.Join(r.Sources, ", "), "Notes": r.Notes,
@@ -103,6 +103,9 @@ func reportPage(rec coll.Rec, v auditView) map[string]any {
 	if a := r.Ads; a != nil {
 		out["AdKPIs"] = adKPIs(a)
 		out["HasROAS"] = a.ROAS > 0
+		if len(a.Daily) > 1 {
+			out["SpendBars"] = spendBars(a.Daily, a.Currency)
+		}
 		if !hasIG {
 			// No Instagram data: lead with the ad numbers instead of empty cards.
 			out["KPIs"], out["AdsInTop"] = out["AdKPIs"], true
@@ -113,19 +116,73 @@ func reportPage(rec coll.Rec, v auditView) map[string]any {
 	return out
 }
 
-// adKPIs are the headline ad numbers. Without purchase tracking, return on
-// ad spend and purchases would only ever read n/a and 0, so reach and clicks
-// take their place.
+// adKPIs are the six headline ad numbers. Without purchase tracking, return
+// on ad spend and purchases would only ever read n/a and 0, so reach and
+// clicks take their place; when the ads earned likes, saves and shares,
+// interactions and their cost are shown.
 func adKPIs(a *audit.AdsReport) []kpi {
 	cur := func(v float64) string { return money(a.Currency, v) }
-	ks := []kpi{{"Spend", cur(a.Spend), fmt.Sprintf("%d ad%s", a.Ads, plural(a.Ads)), "peach"}}
-	if a.Purchases > 0 {
-		ks = append(ks, kpi{"Return on ad spend", roasStr(a.ROAS), "revenue ÷ spend", "butter"}, kpi{"Purchases", fmtNum(a.Purchases), costPer(a), "lav"})
-	} else {
-		ks = append(ks, kpi{"Reach", fmtNum(a.Reach), "people who saw the ads", "butter"}, kpi{"Clicks", fmtNum(a.Clicks), fmtNum(a.Impr) + " impressions", "lav"})
+	spend := kpi{"Spend", cur(a.Spend), fmt.Sprintf("%d ad%s · %s impressions", a.Ads, plural(a.Ads), fmtNum(a.Impr)), "peach"}
+	inter := kpi{"Interactions", fmtNum(a.Interactions), fmt.Sprintf("%s likes · %s comments · %s saves · %s shares", fmtNum(a.Likes), fmtNum(a.Comments), fmtNum(a.Saves), fmtNum(a.Shares)), "sage"}
+	clicks := kpi{"Link clicks", fmtNum(a.Clicks), pctStr(a.CTR) + " click-through", "sky"}
+	cpc := kpi{"Cost per click", cur(a.CPC), cur(a.CPM) + " per 1,000 impressions", "pink"}
+	switch {
+	case a.Purchases > 0 && a.Interactions > 0:
+		return []kpi{spend, {"Return on ad spend", roasStr(a.ROAS), "revenue ÷ spend", "butter"}, {"Purchases", fmtNum(a.Purchases), costPer(a), "lav"}, inter, clicks, cpc}
+	case a.Purchases > 0:
+		return []kpi{spend, {"Return on ad spend", roasStr(a.ROAS), "revenue ÷ spend", "butter"}, {"Purchases", fmtNum(a.Purchases), costPer(a), "lav"},
+			{"Reach", fmtNum(a.Reach), "people who saw the ads", "sage"}, clicks, cpc}
+	case a.Interactions > 0:
+		return []kpi{spend, {"Reach", fmtNum(a.Reach), "people who saw the ads", "butter"}, inter, clicks, {"Cost per interaction", cur(a.CPI), "", "lav"}, cpc}
 	}
-	return append(ks, kpi{"Click-through rate", pctStr(a.CTR), "clicks ÷ impressions", "sky"},
-		kpi{"Cost per click", cur(a.CPC), "", "sage"}, kpi{"CPM", cur(a.CPM), "cost per 1,000 impressions", "pink"})
+	return []kpi{spend, {"Reach", fmtNum(a.Reach), "people who saw the ads", "butter"}, {"Clicks", fmtNum(a.Clicks), "", "lav"},
+		{"Click-through rate", pctStr(a.CTR), "clicks ÷ impressions", "sky"}, {"Cost per click", cur(a.CPC), "", "sage"}, {"CPM", cur(a.CPM), "cost per 1,000 impressions", "pink"}}
+}
+
+// totalKPIs are Instagram's account totals for the last 30 days. They
+// include activity from ads.
+func totalKPIs(t map[string]float64) []kpi {
+	defs := []struct{ key, label, sub, col string }{
+		{"reach_30d", "Reach", "unique accounts", "butter"}, {"views_30d", "Views", "", "lav"},
+		{"accounts_engaged_30d", "Accounts engaged", "", "sage"}, {"total_interactions_30d", "Interactions", "likes, comments, saves, shares", "pink"},
+		{"profile_views_30d", "Profile views", "", "sky"}, {"website_clicks_30d", "Website clicks", "from the profile", "peach"},
+	}
+	var ks []kpi
+	for _, d := range defs {
+		if v, ok := t[d.key]; ok {
+			ks = append(ks, kpi{d.label, fmtNum(v), d.sub, d.col})
+		}
+	}
+	return ks
+}
+
+type spendBar struct {
+	Day, Label, Val string
+	H               int
+}
+
+// spendBars turns daily spend into bar heights, with a date label on about
+// six evenly spaced days.
+func spendBars(ds []audit.DaySpend, cur string) []spendBar {
+	mx := 0.0
+	for _, d := range ds {
+		mx = math.Max(mx, d.Spend)
+	}
+	step := max(1, len(ds)/6)
+	out := make([]spendBar, 0, len(ds))
+	for i, d := range ds {
+		b := spendBar{Day: d.Day, Val: money(cur, d.Spend)}
+		if mx > 0 {
+			b.H = int(math.Round(d.Spend / mx * 100))
+		}
+		if i%step == 0 {
+			if t, err := time.Parse("2006-01-02", d.Day); err == nil {
+				b.Label = t.Format("2 Jan")
+			}
+		}
+		out = append(out, b)
+	}
+	return out
 }
 
 // money writes an amount with its currency symbol where there's a common one.
@@ -215,7 +272,7 @@ func periodStr(a, b time.Time) string {
 }
 
 var auditTmpl = template.Must(template.New("audit").Funcs(template.FuncMap{
-	"num": fmtNum, "pct": pctStr, "roas": roasStr, "type": niceType,
+	"num": fmtNum, "money": money, "pct": pctStr, "roas": roasStr, "type": niceType,
 	"date": func(t time.Time) string {
 		if t.IsZero() {
 			return ""
@@ -242,6 +299,7 @@ h2{font-size:clamp(28px,4vw,40px);margin:46px 0 14px}h3{font-size:22px;margin:0 
 .mute{color:var(--mute)}.small{font-size:13px}
 .card{background:var(--paper);border:1px solid var(--line);border-radius:22px;padding:20px}
 .grid{display:grid;gap:12px}.g2{grid-template-columns:repeat(2,minmax(0,1fr))}.g3{grid-template-columns:repeat(3,minmax(0,1fr))}.g4{grid-template-columns:repeat(4,minmax(0,1fr))}
+.spend{display:flex;align-items:flex-end;gap:2px;height:150px;margin-top:10px;border-bottom:1px solid var(--line)}.spend span{flex:1;background:var(--ink);border-radius:3px 3px 0 0;min-height:1px;opacity:.85}.spendx{display:flex;gap:2px;font-size:11px;opacity:.7;margin-top:4px}.spendx span{flex:1;white-space:nowrap}
 .kpi{border-radius:20px;padding:16px 18px;color:#141312}.kpi small{display:block;font-size:13px;font-weight:600}.kpi b{display:block;font:700 40px/1.05 var(--hd);margin:6px 0 2px}.kpi i{font-style:normal;font-size:12px;opacity:.75}
 .pt{padding:12px 0;border-top:1px solid var(--line)}.pt:first-of-type{border-top:0}.pt b{display:block;margin-bottom:2px}
 .bars{display:grid;gap:10px}.bar{display:grid;grid-template-columns:150px minmax(0,1fr) 70px;gap:10px;align-items:center;font-size:14px}
@@ -321,13 +379,14 @@ footer{margin-top:50px;padding-top:18px;border-top:1px solid var(--line);color:v
 {{define "points"}}{{range .}}<div class="pt"><b>{{.Title}}</b>{{.Detail}}</div>{{end}}{{end}}
 {{define "kpis"}}{{range .}}<div class="kpi" style="background:var(--{{.Col}})"><small>{{.Label}}</small><b>{{.Val}}</b><i>{{.Sub}}</i></div>{{end}}{{end}}
 {{define "post"}}<div class="post">{{if .Thumb}}<a class="th" href="{{.Permalink}}" target="_blank" rel="noopener" style="background-image:url('{{.Thumb}}')"></a>{{else}}<a class="th" href="{{.Permalink}}" target="_blank" rel="noopener"></a>{{end}}
-<div><p>{{if .Hook}}“{{.Hook}}”{{else}}<span class="mute">No caption</span>{{end}}</p><span class="tag">{{type .Type}}</span><span class="tag">{{date .Time}}</span><span class="tag">Reach {{num .Reach}}</span>{{if gt .Views 0.0}}<span class="tag">Views {{num .Views}}</span>{{end}}{{if gt .ER 0.0}}<span class="tag">{{pct .ER}} engagement</span>{{end}}{{if gt .Saves 0.0}}<span class="tag">{{num .Saves}} saves</span>{{end}}{{if gt .Shares 0.0}}<span class="tag">{{num .Shares}} shares</span>{{end}}</div></div>{{end}}
+<div><p>{{if .Hook}}“{{.Hook}}”{{else}}<span class="mute">No caption</span>{{end}}</p><span class="tag">{{type .Type}}</span><span class="tag">{{date .Time}}</span><span class="tag">Reach {{num .Reach}}</span>{{if gt .Views 0.0}}<span class="tag">Views {{num .Views}}</span>{{end}}{{if gt .ER 0.0}}<span class="tag">{{pct .ER}} engagement</span>{{end}}{{if gt .Saves 0.0}}<span class="tag">{{num .Saves}} saves</span>{{end}}{{if gt .Shares 0.0}}<span class="tag">{{num .Shares}} shares</span>{{end}}{{if gt .PaidSpend 0.0}}<span class="tag" style="background:var(--butter)">Boosted {{money .PaidCur .PaidSpend}} · {{num .PaidImpr}} paid impressions{{if gt .PaidInteractions 0.0}} · {{num .PaidInteractions}} paid interactions{{end}}</span>{{end}}</div></div>{{end}}
 
 {{define "report"}}{{template "head" .Name}}
 <h1>{{if .Handle}}@{{.Handle}}{{else}}{{.Client}}{{end}} <span>audit</span></h1>
 <p class="mute" style="margin:10px 0 0">{{.Byline}}</p>
 <p class="lead">{{.W.Headline}}</p><p style="max-width:70ch">{{.W.Summary}}</p>
 {{if .KPIs}}<div class="grid g3" style="margin-top:22px">{{template "kpis" .KPIs}}</div>{{end}}
+{{if and .HasIG .TotalKPIs}}<h2>The account, last 30 days</h2><p class="small mute" style="margin:-6px 0 12px">Instagram’s account totals. They include activity from ads; reach counts each person once.</p><div class="grid g3">{{template "kpis" .TotalKPIs}}</div>{{end}}
 
 <h2>What’s working</h2><div class="grid g2"><div class="card">{{template "points" .W.Working}}</div>
 <div class="card"><h3>What isn’t</h3>{{template "points" .W.NotWorking}}</div></div>
@@ -349,7 +408,8 @@ footer{margin-top:50px;padding-top:18px;border-top:1px solid var(--line);color:v
 {{if .R.Top}}<h2>Top posts</h2><div class="grid g2"><div class="card"><h3>Reached the most people</h3>{{range .R.Top}}{{template "post" .}}{{end}}</div>
 {{if .R.Bottom}}<div class="card"><h3>Reached the fewest</h3>{{range .R.Bottom}}{{template "post" .}}{{end}}</div>{{end}}</div>{{end}}
 
-{{with .R.Ads}}<h2>Ads</h2>{{if not $.AdsInTop}}<div class="grid g3">{{template "kpis" $.AdKPIs}}</div>{{end}}
+{{with .R.Ads}}<h2>Ads</h2>{{if .Hidden}}<p class="small mute" style="margin:-6px 0 12px">Only ads promoting {{if $.Handle}}@{{$.Handle}}{{else}}the account’s own{{end}} posts are counted: {{.Hidden}} ad{{if ne .Hidden 1}}s{{end}} for other accounts {{if eq .Hidden 1}}was{{else}}were{{end}} left out.</p>{{end}}{{if not $.AdsInTop}}<div class="grid g3">{{template "kpis" $.AdKPIs}}</div>{{end}}
+{{if $.SpendBars}}<div class="card" style="margin-top:12px"><h3>Spend per day</h3><div class="spend">{{range $.SpendBars}}<span style="height:{{.H}}%" title="{{.Day}}: {{.Val}}"></span>{{end}}</div><div class="spendx">{{range $.SpendBars}}<span>{{.Label}}</span>{{end}}</div></div>{{end}}
 <div class="grid g2" style="margin-top:12px"><div class="card">{{template "points" $.W.Ads}}</div>
 <div class="card"><h3>Campaigns</h3><table><tr><th>Campaign</th><th class="n">Spend</th><th class="n">CTR</th><th class="n">{{if $.HasROAS}}ROAS{{else}}Cost per click{{end}}</th></tr>
 {{range .Campaigns}}<tr><td>{{.Name}}</td><td class="n">{{num .Spend}}</td><td class="n">{{pct .CTR}}</td><td class="n">{{if $.HasROAS}}{{roas .ROAS}}{{else}}{{num .CPC}}{{end}}</td></tr>{{end}}</table></div></div>

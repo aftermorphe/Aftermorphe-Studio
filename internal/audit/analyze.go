@@ -40,6 +40,19 @@ type PostCard struct {
 	ER        float64   `json:"er"`
 	Saves     float64   `json:"saves"`
 	Shares    float64   `json:"shares"`
+	// Paid results from ads promoting this post (Instagram's own post
+	// numbers count organic activity only).
+	PaidSpend        float64 `json:"paidSpend,omitempty"`
+	PaidImpr         float64 `json:"paidImpressions,omitempty"`
+	PaidInteractions float64 `json:"paidInteractions,omitempty"`
+	PaidCur          string  `json:"paidCur,omitempty"`
+}
+
+// DaySpend is total ad spend on one day.
+type DaySpend struct {
+	Day   string  `json:"day"`
+	Spend float64 `json:"spend"`
+	Impr  float64 `json:"impressions"`
 }
 
 // AdCard is an ad in the best/worst lists.
@@ -56,23 +69,33 @@ type AdCard struct {
 
 // AdsReport sums up paid performance.
 type AdsReport struct {
-	Currency  string   `json:"currency"`
-	Ads       int      `json:"ads"`
-	Spend     float64  `json:"spend"`
-	Impr      float64  `json:"impressions"`
-	Reach     float64  `json:"reach"`
-	Clicks    float64  `json:"clicks"`
-	CTR       float64  `json:"ctr"` // percent
-	CPC       float64  `json:"cpc"`
-	CPM       float64  `json:"cpm"`
-	Purchases float64  `json:"purchases"`
-	Revenue   float64  `json:"revenue"`
-	ROAS      float64  `json:"roas"`
-	CPA       float64  `json:"cpa"`
-	Campaigns []AdCard `json:"campaigns"`
-	Top       []AdCard `json:"top"`
-	Waste     []AdCard `json:"waste"`    // spent with little to show
-	Fatigued  []AdCard `json:"fatigued"` // frequency above 3
+	Currency  string  `json:"currency"`
+	Ads       int     `json:"ads"`
+	Spend     float64 `json:"spend"`
+	Impr      float64 `json:"impressions"`
+	Reach     float64 `json:"reach"`
+	Clicks    float64 `json:"clicks"`
+	CTR       float64 `json:"ctr"` // percent
+	CPC       float64 `json:"cpc"`
+	CPM       float64 `json:"cpm"`
+	Purchases float64 `json:"purchases"`
+	Revenue   float64 `json:"revenue"`
+	ROAS      float64 `json:"roas"`
+	CPA       float64 `json:"cpa"`
+	// Engagement the ads earned (likes, comments, saves, shares).
+	Likes        float64 `json:"likes"`
+	Comments     float64 `json:"comments"`
+	Saves        float64 `json:"saves"`
+	Shares       float64 `json:"shares"`
+	Interactions float64 `json:"interactions"`
+	CPI          float64 `json:"costPerInteraction"`
+	// Hidden counts ads left out because they promote other accounts' posts.
+	Hidden    int        `json:"hidden,omitempty"`
+	Daily     []DaySpend `json:"daily,omitempty"`
+	Campaigns []AdCard   `json:"campaigns"`
+	Top       []AdCard   `json:"top"`
+	Waste     []AdCard   `json:"waste"`    // spent with little to show
+	Fatigued  []AdCard   `json:"fatigued"` // frequency above 3
 }
 
 // Report is the worked-out audit. Every number in the written analysis
@@ -334,7 +357,15 @@ func Analyze(d Dataset, from, to time.Time) Report {
 	r.Reels = reelsReport(reels, fol)
 	r.Top, r.Bottom = ranked(posts, fol)
 	if len(d.Ads) > 0 {
-		r.Ads = adsReport(d)
+		r.Ads = adsReport(d, r.From, r.To)
+		paid := paidByPost(d.Ads, posts)
+		for _, l := range [][]PostCard{r.Top, r.Bottom} {
+			for i := range l {
+				if p, ok := paid[l[i].ID]; ok {
+					l[i].PaidSpend, l[i].PaidImpr, l[i].PaidInteractions, l[i].PaidCur = round2(p.Spend), p.Impr, p.Likes, r.Ads.Currency
+				}
+			}
+		}
 	}
 	if r.Posts > 0 && !known(mean(reaches)) {
 		r.Notes = append(r.Notes, "Reach wasn't available, so posts are compared by views.")
@@ -409,8 +440,43 @@ func ranked(posts []Post, fol float64) (top, bottom []PostCard) {
 	return top, bottom
 }
 
-func adsReport(d Dataset) *AdsReport {
-	a := &AdsReport{Currency: d.Currency, Ads: len(d.Ads)}
+// paidByPost adds up the ads promoting each post (by media id or link). The
+// returned AdRow's Likes holds all interactions.
+func paidByPost(ads []AdRow, posts []Post) map[string]AdRow {
+	byLink := map[string]string{}
+	ids := map[string]bool{}
+	for _, p := range posts {
+		ids[p.ID] = true
+		if p.Permalink != "" {
+			byLink[NormPermalink(p.Permalink)] = p.ID
+		}
+	}
+	out := map[string]AdRow{}
+	for _, a := range ads {
+		pid := ""
+		for _, id := range a.MediaIDs {
+			if ids[id] {
+				pid = id
+				break
+			}
+		}
+		if pid == "" && a.Permalink != "" {
+			pid = byLink[NormPermalink(a.Permalink)]
+		}
+		if pid == "" {
+			continue
+		}
+		cur := out[pid]
+		cur.Spend += add(a.Spend)
+		cur.Impr += add(a.Impr)
+		cur.Likes += add(a.Likes) + add(a.Comments) + add(a.Saves) + add(a.Shares)
+		out[pid] = cur
+	}
+	return out
+}
+
+func adsReport(d Dataset, from, to time.Time) *AdsReport {
+	a := &AdsReport{Currency: d.Currency, Ads: len(d.Ads), Hidden: len(d.Excluded)}
 	if a.Currency == "" {
 		a.Currency = "INR"
 	}
@@ -423,6 +489,10 @@ func adsReport(d Dataset) *AdsReport {
 		a.Clicks += add(x.Clicks)
 		a.Purchases += add(x.Purchases)
 		a.Revenue += add(x.Revenue)
+		a.Likes += add(x.Likes)
+		a.Comments += add(x.Comments)
+		a.Saves += add(x.Saves)
+		a.Shares += add(x.Shares)
 		c := card(x)
 		cards = append(cards, c)
 		k := x.Campaign
@@ -453,6 +523,11 @@ func adsReport(d Dataset) *AdsReport {
 	if a.Purchases > 0 {
 		a.CPA = round2(a.Spend / a.Purchases)
 	}
+	a.Interactions = a.Likes + a.Comments + a.Saves + a.Shares
+	if a.Interactions > 0 {
+		a.CPI = round2(a.Spend / a.Interactions)
+	}
+	a.Daily = dailySpend(d, from, to)
 	a.Spend, a.Revenue = round2(a.Spend), round2(a.Revenue)
 	for _, cp := range camps {
 		rev, impr, clicks := cp.ROAS, cp.CTR, cp.CPC
@@ -516,4 +591,61 @@ func card(x AdRow) AdCard {
 		c.ROAS = round2(x.Revenue / x.Spend)
 	}
 	return c
+}
+
+// dailySpend totals spend per day for the ads that are counted, filling
+// days without spend so the chart keeps its shape.
+func dailySpend(d Dataset, from, to time.Time) []DaySpend {
+	if len(d.AdDaily) == 0 {
+		return nil
+	}
+	counted := map[string]bool{}
+	for _, a := range d.Ads {
+		counted[a.ID] = true
+	}
+	byDay := map[string]*DaySpend{}
+	first, last := "", ""
+	for _, r := range d.AdDaily {
+		if !counted[r.AdID] || r.Day == "" {
+			continue
+		}
+		x := byDay[r.Day]
+		if x == nil {
+			x = &DaySpend{Day: r.Day}
+			byDay[r.Day] = x
+		}
+		x.Spend += r.Spend
+		x.Impr += r.Impr
+		if first == "" || r.Day < first {
+			first = r.Day
+		}
+		if r.Day > last {
+			last = r.Day
+		}
+	}
+	if first == "" {
+		return nil
+	}
+	start, _ := time.Parse("2006-01-02", first)
+	end, _ := time.Parse("2006-01-02", last)
+	if !from.IsZero() {
+		if f := from.UTC().Truncate(24 * time.Hour); f.Before(start) {
+			start = f
+		}
+	}
+	if !to.IsZero() {
+		if t := to.UTC().Truncate(24 * time.Hour); t.After(end) {
+			end = t
+		}
+	}
+	var out []DaySpend
+	for day := start; !day.After(end) && len(out) < 400; day = day.AddDate(0, 0, 1) {
+		k := day.Format("2006-01-02")
+		if x := byDay[k]; x != nil {
+			out = append(out, DaySpend{Day: k, Spend: round2(x.Spend), Impr: x.Impr})
+		} else {
+			out = append(out, DaySpend{Day: k})
+		}
+	}
+	return out
 }

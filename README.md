@@ -172,7 +172,9 @@ Uploads work without any of this. To pull data automatically:
 2. **Developer app:** at developers.facebook.com create an app of type **Business** and connect it to your business portfolio. Add the Marketing API (ad performance) and Instagram API (with Facebook Login) use cases. No app review is needed: Studio only reads assets shared with your own business, which standard access allows (rate-limited, which is fine for audits).
 3. **System user:** Business Settings → Users → System users → Add a system user (e.g. "Studio"). Generate a token for your app with expiry **Never** and these permissions: `ads_read`, `business_management`, `pages_show_list`, `pages_read_engagement`, `instagram_basic`, `instagram_manage_insights`, `read_insights`.
 4. **Server settings:** put the token in Secret Manager as `META_ACCESS_TOKEN` and reference it in Cloud Run, set `META_BUSINESS_ID`, and set `PUBLIC_URL` so the client links use your address.
-5. **Each new client:** after they share access, go to Business Settings → System users → Studio → **Assign assets** and add their Page, Instagram account and ad account (view/insights only). In Studio, **Find their accounts** lists what's shared and whether it's assigned yet.
+5. **Each new client:** after they share access, go to Business Settings → System users → Studio → **Assign assets** and add their Instagram account (Insights), ad account (View performance) and Page if they have one. In Studio, **Find their accounts** lists what's shared and whether it's assigned yet.
+   - **No Facebook Page is needed.** Studio reads Instagram straight from the account ID (a `17841…` number). Accounts without a Page are found through the ads that run as them; if the client runs no ads, paste the account ID when pulling.
+   - **Shared ad accounts:** when an ad account also runs ads for other brands, Studio keeps only the ads that promote the client's own posts (matched by post ID or link) and says how many were left out.
 
 ## Admin password: change, forgot, reset
 
