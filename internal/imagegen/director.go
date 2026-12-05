@@ -42,6 +42,25 @@ Studio, not you, sends the result to the image model (GPT Image), so:
 // Direct runs a skill as creative director: the chat model reads the brief
 // and the images (in order) and returns the image prompt.
 func (c *Client) Direct(ctx context.Context, skill, brief string, images []Input) (string, DirectorUsage, error) {
+	text, u, err := c.respond(ctx, directorFrame+strings.TrimSpace(skill), brief, images, 3*time.Minute)
+	if err != nil {
+		return "", u, err
+	}
+	prompt := cleanPrompt(text)
+	if prompt == "" {
+		return "", DirectorUsage{}, errors.New("the creative director returned no prompt")
+	}
+	return prompt, u, nil
+}
+
+// Respond sends instructions and a text input to the Responses API with the
+// director model and returns the reply text (used for audit write-ups).
+func (c *Client) Respond(ctx context.Context, instructions, input string) (string, error) {
+	t, _, err := c.respond(ctx, instructions, input, nil, 4*time.Minute)
+	return t, err
+}
+
+func (c *Client) respond(ctx context.Context, instructions, input string, images []Input, timeout time.Duration) (string, DirectorUsage, error) {
 	if !c.Enabled() {
 		return "", DirectorUsage{}, ErrDisabled
 	}
@@ -55,16 +74,16 @@ func (c *Client) Direct(ctx context.Context, skill, brief string, images []Input
 	}
 	hc := c.HTTP
 	if hc == nil {
-		hc = &http.Client{Timeout: 3 * time.Minute}
+		hc = &http.Client{Timeout: timeout}
 	}
-	content := []map[string]any{{"type": "input_text", "text": brief}}
+	content := []map[string]any{{"type": "input_text", "text": input}}
 	for _, in := range images {
 		content = append(content, map[string]any{"type": "input_image", "detail": "high",
 			"image_url": "data:" + in.Type + ";base64," + base64.StdEncoding.EncodeToString(in.Data)})
 	}
 	body, _ := json.Marshal(map[string]any{
 		"model":        model,
-		"instructions": directorFrame + strings.TrimSpace(skill),
+		"instructions": instructions,
 		"input":        []any{map[string]any{"role": "user", "content": content}},
 		"store":        false,
 	})
@@ -77,7 +96,7 @@ func (c *Client) Direct(ctx context.Context, skill, brief string, images []Input
 	res, err := hc.Do(req)
 	if err != nil {
 		if ctx.Err() != nil {
-			return "", DirectorUsage{}, errors.New("the creative director took too long")
+			return "", DirectorUsage{}, errors.New("the AI took too long to answer")
 		}
 		return "", DirectorUsage{}, fmt.Errorf("openai: %w", err)
 	}
@@ -118,11 +137,7 @@ func (c *Client) Direct(ctx context.Context, skill, brief string, images []Input
 			}
 		}
 	}
-	prompt := cleanPrompt(text.String())
-	if prompt == "" {
-		return "", DirectorUsage{}, errors.New("the creative director returned no prompt")
-	}
-	return prompt, DirectorUsage{Model: model, Input: out.Usage.Input, Output: out.Usage.Output}, nil
+	return text.String(), DirectorUsage{Model: model, Input: out.Usage.Input, Output: out.Usage.Output}, nil
 }
 
 // cleanPrompt strips wrappers a chat model sometimes adds anyway.

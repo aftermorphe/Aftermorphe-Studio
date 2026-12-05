@@ -21,6 +21,7 @@ import (
 	"github.com/aftermorphe/aftermorphe-studio/internal/imagegen"
 	"github.com/aftermorphe/aftermorphe-studio/internal/leads"
 	"github.com/aftermorphe/aftermorphe-studio/internal/mail"
+	"github.com/aftermorphe/aftermorphe-studio/internal/meta"
 	"github.com/aftermorphe/aftermorphe-studio/internal/notion"
 	"github.com/aftermorphe/aftermorphe-studio/web"
 )
@@ -97,6 +98,7 @@ func main() {
 		Mailer:        mailer,
 		PublicURL:     cfg.PublicURL,
 		AI:            &ai.Client{Key: cfg.AnthropicKey, Model: cfg.AnthropicModel},
+		Meta:          &meta.Client{Token: cfg.MetaToken, Business: cfg.MetaBusiness, Version: cfg.MetaVersion},
 		Images:        &imagegen.Client{Key: cfg.OpenAIKey, DraftModel: cfg.ImageDraftModel, FinalModel: cfg.ImageFinalModel, GPT2Model: cfg.ImageGPT2Model, DirectorModel: cfg.DirectorModel, Base: cfg.OpenAIBaseURL},
 		ImageCapUSD:   cfg.ImageMonthlyCapUSD,
 		ImageDaily:    cfg.ImageDailyLimit,

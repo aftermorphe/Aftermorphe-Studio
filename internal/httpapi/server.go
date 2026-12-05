@@ -24,6 +24,7 @@ import (
 	"github.com/aftermorphe/aftermorphe-studio/internal/google"
 	"github.com/aftermorphe/aftermorphe-studio/internal/imagegen"
 	"github.com/aftermorphe/aftermorphe-studio/internal/leads"
+	"github.com/aftermorphe/aftermorphe-studio/internal/meta"
 	"github.com/aftermorphe/aftermorphe-studio/internal/ratelimit"
 )
 
@@ -39,6 +40,7 @@ type Deps struct {
 	PublicURL     string // base for emailed links
 	AI            *ai.Client
 	Images        *imagegen.Client // OpenAI Image API; nil or no key: image generation off
+	Meta          *meta.Client     // Graph API for audits; nil or no token: audits use uploaded exports only
 	ImageCapUSD   float64          // monthly image spend cap in USD (0 = no cap)
 	ImageDaily    int              // most images a day (0 = no limit)
 	Site          fs.FS            // public website files
@@ -58,6 +60,8 @@ type server struct {
 	resetLimit  *ratelimit.Limiter
 	mcpLimit    *ratelimit.Limiter
 	imgLimit    *ratelimit.Limiter
+	auditLimit  *ratelimit.Limiter // client uploads on audit pages
+	auditCache  auditCacheT
 	site        *static
 	studio      *static
 
@@ -93,6 +97,7 @@ func New(d Deps) (http.Handler, error) {
 		resetLimit:  ratelimit.New(5, time.Minute),     // reset-link attempts
 		mcpLimit:    ratelimit.New(60, time.Second),    // Claude connector: bursts of tool calls
 		imgLimit:    ratelimit.New(6, time.Minute),     // image runs cost money: 6, then 1 a minute
+		auditLimit:  ratelimit.New(10, time.Minute),
 	}
 	var err error
 	if s.site, err = loadStatic(d.Site, true); err != nil {
@@ -108,6 +113,9 @@ func New(d Deps) (http.Handler, error) {
 
 	mux.HandleFunc("POST /api/public/lead", s.publicLead)
 	mux.HandleFunc("GET /api/public/site", s.publicSite)
+	mux.HandleFunc("GET /a/{token}", s.auditPublic)
+	mux.HandleFunc("POST /a/{token}/upload", s.auditPublicUpload)
+	mux.HandleFunc("POST /a/{token}/shared", s.auditPublicShared)
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.logout)
 	mux.HandleFunc("POST /api/password/forgot", s.forgotPassword)
@@ -155,6 +163,13 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("POST /api/images/generate", s.imagesGenerate)
 	api.HandleFunc("POST /api/images/edit", s.imagesEdit)
 	api.HandleFunc("GET /api/images/thumb/{id}", s.imagesThumb)
+	api.HandleFunc("GET /api/audits/meta", s.auditsMeta)
+	api.HandleFunc("POST /api/audits/new", s.auditsNew)
+	api.HandleFunc("GET /api/audits/{id}", s.auditGet)
+	api.HandleFunc("POST /api/audits/{id}/pull", s.auditPull)
+	api.HandleFunc("POST /api/audits/{id}/upload", s.auditUpload)
+	api.HandleFunc("POST /api/audits/{id}/analyze", s.auditAnalyze)
+	api.HandleFunc("POST /api/audits/{id}/deck", s.auditDeck)
 	mux.Handle("/api/", s.requireAuth(api))
 
 	mux.HandleFunc("GET /studio/login", func(w http.ResponseWriter, r *http.Request) {

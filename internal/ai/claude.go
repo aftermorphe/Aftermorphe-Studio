@@ -29,10 +29,11 @@ var ErrDisabled = errors.New("Claude features are off: set ANTHROPIC_API_KEY")
 // Enabled reports whether a key is configured.
 func (c *Client) Enabled() bool { return c != nil && c.Key != "" }
 
-// JSON sends one prompt and decodes Claude's reply (a JSON object) into out.
-func (c *Client) JSON(ctx context.Context, system, prompt string, out any) error {
+// Text sends one prompt and returns Claude's text reply, with up to maxTokens
+// of output and the given timeout.
+func (c *Client) Text(ctx context.Context, system, prompt string, maxTokens int, timeout time.Duration) (string, error) {
 	if !c.Enabled() {
-		return ErrDisabled
+		return "", ErrDisabled
 	}
 	base := c.Base
 	if base == "" {
@@ -40,27 +41,27 @@ func (c *Client) JSON(ctx context.Context, system, prompt string, out any) error
 	}
 	hc := c.HTTP
 	if hc == nil {
-		hc = &http.Client{Timeout: 60 * time.Second}
+		hc = &http.Client{Timeout: timeout}
 	}
 	body, _ := json.Marshal(map[string]any{
-		"model": c.Model, "max_tokens": 1500, "system": system,
+		"model": c.Model, "max_tokens": maxTokens, "system": system,
 		"messages": []any{map[string]any{"role": "user", "content": prompt}},
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/messages", bytes.NewReader(body))
 	if err != nil {
-		return err
+		return "", err
 	}
 	req.Header.Set("x-api-key", c.Key)
 	req.Header.Set("anthropic-version", "2023-06-01")
 	req.Header.Set("content-type", "application/json")
 	resp, err := hc.Do(req)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer resp.Body.Close()
 	data, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("claude: %d %s", resp.StatusCode, strings.TrimSpace(string(data[:min(len(data), 300)])))
+		return "", fmt.Errorf("claude: %d %s", resp.StatusCode, strings.TrimSpace(string(data[:min(len(data), 300)])))
 	}
 	var r struct {
 		Content []struct {
@@ -69,7 +70,7 @@ func (c *Client) JSON(ctx context.Context, system, prompt string, out any) error
 		} `json:"content"`
 	}
 	if err := json.Unmarshal(data, &r); err != nil {
-		return err
+		return "", err
 	}
 	var text strings.Builder
 	for _, b := range r.Content {
@@ -77,7 +78,15 @@ func (c *Client) JSON(ctx context.Context, system, prompt string, out any) error
 			text.WriteString(b.Text)
 		}
 	}
-	s := text.String()
+	return text.String(), nil
+}
+
+// JSON sends one prompt and decodes Claude's reply (a JSON object) into out.
+func (c *Client) JSON(ctx context.Context, system, prompt string, out any) error {
+	s, err := c.Text(ctx, system, prompt, 1500, 60*time.Second)
+	if err != nil {
+		return err
+	}
 	i, j := strings.Index(s, "{"), strings.LastIndex(s, "}")
 	if i < 0 || j <= i {
 		return errors.New("claude did not return JSON")
