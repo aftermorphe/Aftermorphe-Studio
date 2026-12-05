@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -430,6 +431,14 @@ func (s *server) pullAudit(ctx context.Context, rec coll.Rec, ig, act string, n 
 	defer cancel()
 	since := time.Now().AddDate(0, 0, -n)
 	var nd audit.Dataset
+	if ig == "" {
+		// No Instagram account chosen: find the one the client's ads run as
+		// (this also finds accounts that have no Facebook Page).
+		if found, err := s.Meta.AdInstagramAccounts(ctx, act); err == nil && len(found) > 0 {
+			ig = found[0].ID
+			nd.Notes = append(nd.Notes, "Instagram account @"+found[0].Username+" was found through the ad account.")
+		}
+	}
 	if ig != "" {
 		d, err := s.Meta.Instagram(ctx, ig, since)
 		if err != nil {
@@ -441,6 +450,18 @@ func (s *server) pullAudit(ctx context.Context, rec coll.Rec, ig, act string, n 
 		d, err := s.Meta.Ads(ctx, act, since, time.Now())
 		if err != nil {
 			return nil, nd, fmt.Errorf("ads: %w", err)
+		}
+		if ig != "" && len(d.Ads) > 0 {
+			// The ad account may also run ads for other brands: keep only
+			// ads that promote this account's own posts.
+			if own, err := s.Meta.OwnMedia(ctx, ig); err == nil && len(own) > 0 {
+				var dropped []string
+				d.Ads, dropped = audit.KeepOwnAds(d.Ads, own)
+				if len(dropped) > 0 {
+					d.Excluded = dropped
+					d.Notes = append(d.Notes, fmt.Sprintf("%d ad%s promoting other accounts' posts %s left out.", len(dropped), map[bool]string{true: "", false: "s"}[len(dropped) == 1], map[bool]string{true: "was", false: "were"}[len(dropped) == 1]))
+				}
+			}
 		}
 		nd.Merge(d)
 	}
@@ -584,6 +605,13 @@ func (s *server) makeAuditDeck(ctx context.Context, rec coll.Rec) (string, coll.
 			snap = append(snap, "Best day: "+rp.BestDay+", best time: "+rp.BestHour+" (IST)")
 		}
 		sl = append(sl, pptx.Slide{Title: "The account at a glance", Points: snap})
+		var tot []string
+		for _, k := range totalKPIs(rp.Totals) {
+			tot = append(tot, k.Label+": "+k.Val)
+		}
+		if len(tot) > 0 {
+			sl = append(sl, pptx.Slide{Title: "The account, last 30 days (organic + ads)", Points: tot})
+		}
 	}
 	add := func(t string, ps []string) {
 		for len(ps) > 0 {
@@ -603,8 +631,14 @@ func (s *server) makeAuditDeck(ctx context.Context, rec coll.Rec) (string, coll.
 	add("Hooks, captions and timing", pointsOf(wu.Content))
 	if rp.Ads != nil {
 		a := rp.Ads
-		add("Ads at a glance", []string{fmt.Sprintf("Spend: %s %s across %d ads", a.Currency, fmtNum(a.Spend), a.Ads), fmt.Sprintf("CTR %.2f%%, cost per click %s %.2f, CPM %s %.2f", a.CTR, a.Currency, a.CPC, a.Currency, a.CPM),
-			adsResultLine(a)})
+		glance := []string{fmt.Sprintf("Spend: %s across %d ads", money(a.Currency, a.Spend), a.Ads), fmt.Sprintf("CTR %.2f%%, cost per click %s, CPM %s", a.CTR, money(a.Currency, a.CPC), money(a.Currency, a.CPM)), adsResultLine(a)}
+		if a.Interactions > 0 {
+			glance = append(glance, fmt.Sprintf("Interactions: %s (%s likes, %s comments, %s saves, %s shares) at %s each", fmtNum(a.Interactions), fmtNum(a.Likes), fmtNum(a.Comments), fmtNum(a.Saves), fmtNum(a.Shares), money(a.Currency, a.CPI)))
+		}
+		if a.Hidden > 0 {
+			glance = append(glance, fmt.Sprintf("Only ads for this account are counted: %d for other accounts were left out", a.Hidden))
+		}
+		add("Ads at a glance", glance)
 		add("Ads", pointsOf(wu.Ads))
 	}
 	var recs []string
@@ -658,6 +692,11 @@ func (s *server) auditPublic(w http.ResponseWriter, r *http.Request) {
 	st := str(rec["status"])
 	if (st == "Ready" || st == "Shared") && s.Google != nil && s.Google.Configured() {
 		if v, ok := s.loadView(r.Context(), rec); ok && v.Writeup != nil {
+			if s.Meta.Configured() {
+				// Post pictures through Studio, so they don't expire.
+				v.Report.Top = proxiedThumbs(v.Report.Top, r.PathValue("token"))
+				v.Report.Bottom = proxiedThumbs(v.Report.Bottom, r.PathValue("token"))
+			}
 			auditTmpl.ExecuteTemplate(w, "report", reportPage(rec, v))
 			return
 		}
@@ -668,6 +707,92 @@ func (s *server) auditPublic(w http.ResponseWriter, r *http.Request) {
 	}
 	auditTmpl.ExecuteTemplate(w, "intake", map[string]any{"Name": auditName(rec), "Client": str(rec["client"]), "Handle": strings.TrimPrefix(str(rec["handle"]), "@"),
 		"Token": r.PathValue("token"), "Status": st, "Business": business, "Sources": str(rec["sources"])})
+}
+
+// proxiedThumbs points the pictures of posts read from the Instagram API
+// (numeric ids) at /a/{token}/thumb/{id}. It copies the slice: the report is
+// shared through the cache.
+func proxiedThumbs(cards []audit.PostCard, token string) []audit.PostCard {
+	out := make([]audit.PostCard, len(cards))
+	for i, c := range cards {
+		if isDigits(c.ID) {
+			c.Thumb = "/a/" + url.PathEscape(token) + "/thumb/" + c.ID
+		}
+		out[i] = c
+	}
+	return out
+}
+
+func isDigits(s string) bool {
+	if s == "" || len(s) > 30 {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+type igThumbEntry struct {
+	url string
+	at  time.Time
+}
+
+var (
+	igThumbMu sync.Mutex
+	igThumbs  = map[string]igThumbEntry{}
+)
+
+// auditThumb redirects to a fresh picture link for one of the report's posts.
+// Only posts in the report are served, so this can't be used to look up
+// anything else through Studio's Meta token.
+func (s *server) auditThumb(w http.ResponseWriter, r *http.Request) {
+	rec, ok := s.auditByToken(r.PathValue("token"))
+	id := r.PathValue("id")
+	if !ok || !isDigits(id) || !s.Meta.Configured() {
+		http.NotFound(w, r)
+		return
+	}
+	v, ok := s.loadView(r.Context(), rec)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	saved := ""
+	found := false
+	for _, c := range append(append([]audit.PostCard{}, v.Report.Top...), v.Report.Bottom...) {
+		if c.ID == id {
+			found, saved = true, c.Thumb
+		}
+	}
+	if !found {
+		http.NotFound(w, r)
+		return
+	}
+	igThumbMu.Lock()
+	e, hit := igThumbs[id]
+	igThumbMu.Unlock()
+	if !hit || time.Since(e.at) > 6*time.Hour {
+		if u, err := s.Meta.MediaThumb(r.Context(), id); err == nil && u != "" {
+			e = igThumbEntry{u, time.Now()}
+			igThumbMu.Lock()
+			if len(igThumbs) > 5000 {
+				igThumbs = map[string]igThumbEntry{}
+			}
+			igThumbs[id] = e
+			igThumbMu.Unlock()
+		} else if e.url == "" {
+			e.url = saved
+		}
+	}
+	if !strings.HasPrefix(e.url, "https://") {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	http.Redirect(w, r, e.url, http.StatusFound)
 }
 
 func (s *server) auditPublicUpload(w http.ResponseWriter, r *http.Request) {

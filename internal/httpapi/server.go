@@ -114,6 +114,7 @@ func New(d Deps) (http.Handler, error) {
 	mux.HandleFunc("POST /api/public/lead", s.publicLead)
 	mux.HandleFunc("GET /api/public/site", s.publicSite)
 	mux.HandleFunc("GET /a/{token}", s.auditPublic)
+	mux.HandleFunc("GET /a/{token}/thumb/{id}", s.auditThumb)
 	mux.HandleFunc("POST /a/{token}/upload", s.auditPublicUpload)
 	mux.HandleFunc("POST /a/{token}/shared", s.auditPublicShared)
 	mux.HandleFunc("POST /api/login", s.login)

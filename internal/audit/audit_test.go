@@ -118,3 +118,46 @@ func TestWriteupRoundTrip(t *testing.T) {
 		t.Fatal("garbage must be refused")
 	}
 }
+
+func TestAdsEngagementDailyAndPaidPosts(t *testing.T) {
+	now := time.Now()
+	d := Dataset{Currency: "INR",
+		Posts: []Post{
+			{ID: "m1", Type: "REEL", Permalink: "https://www.instagram.com/reel/AAA/", Time: now.AddDate(0, 0, -3), Reach: 900, Views: 1000, Likes: 10, Comments: 1, Saves: 5, Shares: 2, AvgWatchSec: -1, SkipRate: -1, DurationSec: -1, Follows: -1},
+			{ID: "m2", Type: "CAROUSEL", Permalink: "https://www.instagram.com/p/BBB/", Time: now.AddDate(0, 0, -5), Reach: 300, Views: 400, Likes: 3, Comments: 0, Saves: 1, Shares: 0, AvgWatchSec: -1, SkipRate: -1, DurationSec: -1, Follows: -1},
+		},
+		Ads: []AdRow{
+			{ID: "a1", Spend: 40, Impr: 4000, Clicks: 80, Likes: 30, Comments: 2, Saves: 5, Shares: 3, MediaIDs: []string{"m1"}},
+			{ID: "a2", Spend: 60, Impr: 6000, Clicks: 60, Likes: 10, Permalink: "https://instagram.com/tallyfield/p/BBB/?utm=x"},
+			{ID: "old", Spend: 999, Impr: 1},
+		},
+		AdDaily: []AdDay{{Day: now.AddDate(0, 0, -2).Format("2006-01-02"), AdID: "a1", Spend: 40}, {Day: now.AddDate(0, 0, -2).Format("2006-01-02"), AdID: "old", Spend: 999}},
+	}
+	// A later pull that left "old" out (another brand's ad) removes it.
+	d.Merge(Dataset{Excluded: []string{"old"}})
+	if len(d.Ads) != 2 {
+		t.Fatalf("excluded ad should be dropped: %d ads", len(d.Ads))
+	}
+	r := Analyze(d, now.AddDate(0, 0, -7), now)
+	a := r.Ads
+	if a.Spend != 100 || a.Interactions != 50 || a.CPI != 2 || a.Hidden != 1 {
+		t.Fatalf("ads %+v", a)
+	}
+	if len(a.Daily) < 7 {
+		t.Fatalf("days without spend should be filled: %d", len(a.Daily))
+	}
+	total := 0.0
+	for _, x := range a.Daily {
+		total += x.Spend
+	}
+	if total != 40 {
+		t.Fatalf("daily spend should count only kept ads: %v", total)
+	}
+	paid := map[string]float64{}
+	for _, c := range append(r.Top, r.Bottom...) {
+		paid[c.ID] = c.PaidSpend
+	}
+	if paid["m1"] != 40 || paid["m2"] != 60 {
+		t.Fatalf("paid per post (by media id and by link): %v", paid)
+	}
+}

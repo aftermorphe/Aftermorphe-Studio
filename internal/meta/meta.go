@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -221,6 +222,22 @@ func (c *Client) Assets(ctx context.Context) ([]IGAccount, []AdAccount, error) {
 		return igs, nil, err
 	}
 	addAds(myAds, true)
+	// Instagram accounts without a Facebook Page, found through the ads that
+	// run as them (a few ad accounts, to keep this quick).
+	tried := 0
+	for _, a := range ads {
+		if !a.Ready || tried >= 5 {
+			continue
+		}
+		tried++
+		found, _ := c.AdInstagramAccounts(ctx, a.ID)
+		for _, g := range found {
+			if _, ok := seenIG[g.ID]; !ok {
+				seenIG[g.ID] = len(igs)
+				igs = append(igs, g)
+			}
+		}
+	}
 	if c.Business != "" {
 		for _, edge := range []string{"client_pages", "owned_pages"} {
 			if ps, err := all[pageNode](ctx, c, c.Business+"/"+edge, pf, 500, nil); err == nil {
@@ -247,8 +264,15 @@ type mediaNode struct {
 	Permalink string `json:"permalink"`
 	Thumb     string `json:"thumbnail_url"`
 	URL       string `json:"media_url"`
-	Likes     *int   `json:"like_count"`
-	Comments  *int   `json:"comments_count"`
+	Children  *struct {
+		Data []struct {
+			Type  string `json:"media_type"`
+			URL   string `json:"media_url"`
+			Thumb string `json:"thumbnail_url"`
+		} `json:"data"`
+	} `json:"children"`
+	Likes    *int `json:"like_count"`
+	Comments *int `json:"comments_count"`
 }
 
 type insightNode struct {
@@ -296,7 +320,7 @@ func (c *Client) Instagram(ctx context.Context, igID string, since time.Time) (a
 		return d, err
 	}
 	d.Account = audit.Account{ID: acct.ID, Username: acct.Username, Name: acct.Name, Bio: acct.Bio, Followers: acct.Followers, Following: acct.Follows, Media: acct.Media, Picture: acct.Picture, Website: acct.Website}
-	media, err := all[mediaNode](ctx, c, igID+"/media", url.Values{"fields": {"id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url,like_count,comments_count"}, "limit": {"50"}}, 300, func(m mediaNode) bool {
+	media, err := all[mediaNode](ctx, c, igID+"/media", url.Values{"fields": {"id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url,children{media_type,media_url,thumbnail_url},like_count,comments_count"}, "limit": {"50"}}, 300, func(m mediaNode) bool {
 		t, _ := time.Parse(metaTime, m.Timestamp)
 		return !since.IsZero() && t.Before(since)
 	})
@@ -312,10 +336,7 @@ func (c *Client) Instagram(ctx context.Context, igID string, since time.Time) (a
 		t, _ := time.Parse(metaTime, m.Timestamp)
 		p := audit.Post{ID: m.ID, Caption: m.Caption, Permalink: m.Permalink, Time: t, Views: -1, Reach: -1, Likes: -1, Comments: -1, Saves: -1, Shares: -1, Follows: -1, AvgWatchSec: -1, SkipRate: -1, DurationSec: -1}
 		p.Type = mediaType(m)
-		p.Thumb = m.Thumb
-		if p.Thumb == "" && m.Type == "IMAGE" {
-			p.Thumb = m.URL
-		}
+		p.Thumb = thumbOf(m)
 		if m.Likes != nil {
 			p.Likes = float64(*m.Likes)
 		}
@@ -346,6 +367,38 @@ func (c *Client) Instagram(ctx context.Context, igID string, since time.Time) (a
 		d.Notes = append(d.Notes, "Account-level totals weren't available: "+err.Error())
 	}
 	return d, nil
+}
+
+// thumbOf picks a picture for a post: a video's cover, an image itself, or
+// for a carousel its own cover or first slide.
+func thumbOf(m mediaNode) string {
+	if m.Thumb != "" {
+		return m.Thumb
+	}
+	if m.Type != "VIDEO" && m.URL != "" {
+		return m.URL // images, and carousels whose first slide is an image
+	}
+	if m.Children != nil {
+		for _, c := range m.Children.Data {
+			if c.Thumb != "" {
+				return c.Thumb
+			}
+			if c.Type != "VIDEO" && c.URL != "" {
+				return c.URL
+			}
+		}
+	}
+	return ""
+}
+
+// MediaThumb reads a fresh picture link for one post. Instagram's links
+// expire after a few days, so saved reports ask for a new one when shown.
+func (c *Client) MediaThumb(ctx context.Context, id string) (string, error) {
+	var m mediaNode
+	if err := c.get(ctx, id, url.Values{"fields": {"media_type,thumbnail_url,media_url,children{media_type,media_url,thumbnail_url}"}}, &m); err != nil {
+		return "", err
+	}
+	return thumbOf(m), nil
 }
 
 func mediaType(m mediaNode) string {
@@ -496,9 +549,21 @@ func (c *Client) Ads(ctx context.Context, act string, since, until time.Time) (a
 		return d, err
 	}
 	purchase := []string{"omni_purchase", "purchase", "offsite_conversion.fb_pixel_purchase", "onsite_web_purchase"}
+	creatives, cerr := c.adCreatives(ctx, act)
+	if cerr != nil {
+		d.Notes = append(d.Notes, "Couldn't read which posts the ads promote, so ads for other accounts can't be left out: "+cerr.Error())
+	}
 	for _, r := range rows {
 		a := audit.AdRow{ID: r.AdID, Name: r.AdName, AdSet: r.AdSet, Campaign: r.Campaign, Spend: f(r.Spend), Impr: f(r.Impr), Reach: f(r.Reach), Frequency: f(r.Freq), Clicks: f(r.Link),
-			Purchases: pick(r.Actions, purchase...), Revenue: pick(r.Values, purchase...)}
+			Purchases: pick(r.Actions, purchase...), Revenue: pick(r.Values, purchase...),
+			Likes: sum(r.Actions, "post_reaction", "onsite_conversion.post_net_like"), Comments: sum(r.Actions, "comment"),
+			Saves: sum(r.Actions, "onsite_conversion.post_save", "onsite_conversion.post_net_save"), Shares: sum(r.Actions, "post")}
+		if a.Clicks < 0 {
+			a.Clicks = pick(r.Actions, "link_click")
+		}
+		if cr, ok := creatives[r.AdID]; ok {
+			a.MediaIDs, a.Permalink, a.Thumb, a.IGUser = cr.media(), cr.Creative.Permalink, cr.Creative.Thumb, cr.Creative.IGUser
+		}
 		switch {
 		case a.Purchases > 0:
 			a.Results, a.ResultType = a.Purchases, "Purchases"
@@ -514,5 +579,130 @@ func (c *Client) Ads(ctx context.Context, act string, since, until time.Time) (a
 	if len(rows) == 0 {
 		d.Notes = append(d.Notes, "The ad account had no ad delivery in the period.")
 	}
+	type dayRow struct {
+		AdID  string `json:"ad_id"`
+		Day   string `json:"date_start"`
+		Spend string `json:"spend"`
+		Impr  string `json:"impressions"`
+	}
+	if days, err := all[dayRow](ctx, c, act+"/insights", url.Values{
+		"level": {"ad"}, "time_range": {string(tr)}, "time_increment": {"1"}, "limit": {"500"}, "fields": {"ad_id,spend,impressions"},
+	}, 5000, nil); err == nil {
+		for _, r := range days {
+			d.AdDaily = append(d.AdDaily, audit.AdDay{Day: r.Day, AdID: r.AdID, Spend: max(f(r.Spend), 0), Impr: max(f(r.Impr), 0)})
+		}
+	}
 	return d, nil
+}
+
+// sum adds up every action of the given types (Meta reports some under more
+// than one name), 0 when none.
+func sum(as []action, types ...string) float64 {
+	t := 0.0
+	for _, a := range as {
+		for _, want := range types {
+			if a.Type == want {
+				var v float64
+				fmt.Sscan(a.Value, &v)
+				t += v
+			}
+		}
+	}
+	return t
+}
+
+type adNode struct {
+	ID       string `json:"id"`
+	Creative struct {
+		Media     string `json:"effective_instagram_media_id"`
+		Source    string `json:"source_instagram_media_id"`
+		Permalink string `json:"instagram_permalink_url"`
+		Thumb     string `json:"thumbnail_url"`
+		IGUser    string `json:"instagram_user_id"`
+	} `json:"creative"`
+}
+
+func (n adNode) media() []string {
+	var ids []string
+	for _, id := range []string{n.Creative.Media, n.Creative.Source} {
+		if id != "" && (len(ids) == 0 || ids[0] != id) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
+}
+
+// adCreatives maps each ad in the account to the Instagram post it promotes.
+// instagram_user_id isn't offered on every API version, so it is dropped if
+// Meta refuses it.
+func (c *Client) adCreatives(ctx context.Context, act string) (map[string]adNode, error) {
+	fields := "creative{effective_instagram_media_id,source_instagram_media_id,instagram_permalink_url,thumbnail_url,instagram_user_id}"
+	nodes, err := all[adNode](ctx, c, act+"/ads", url.Values{"fields": {fields}, "limit": {"100"}}, 1000, nil)
+	var me *Error
+	if err != nil && errors.As(err, &me) && me.Code == 100 {
+		fields = "creative{effective_instagram_media_id,source_instagram_media_id,instagram_permalink_url,thumbnail_url}"
+		nodes, err = all[adNode](ctx, c, act+"/ads", url.Values{"fields": {fields}, "limit": {"100"}}, 1000, nil)
+	}
+	out := make(map[string]adNode, len(nodes))
+	for _, n := range nodes {
+		out[n.ID] = n
+	}
+	return out, err
+}
+
+// OwnMedia lists the account's posts (id and link only, up to 1,000), to tell
+// its ads apart from ads for other accounts in the same ad account.
+func (c *Client) OwnMedia(ctx context.Context, igID string) ([]audit.MediaRef, error) {
+	return all[audit.MediaRef](ctx, c, igID+"/media", url.Values{"fields": {"id,permalink"}, "limit": {"100"}}, 1000, nil)
+}
+
+// AdInstagramAccounts finds the Instagram accounts an ad account's ads run
+// as. It works for accounts without a Facebook Page, which Pages-based
+// discovery misses: from the ad creatives' instagram_user_id, else from the
+// owner of the posts the ads promote. Most-used account first.
+func (c *Client) AdInstagramAccounts(ctx context.Context, act string) ([]IGAccount, error) {
+	if !strings.HasPrefix(act, "act_") {
+		act = "act_" + act
+	}
+	creatives, err := c.adCreatives(ctx, act)
+	if err != nil && len(creatives) == 0 {
+		return nil, err
+	}
+	count := map[string]int{}
+	tried := 0
+	for _, n := range creatives {
+		id := n.Creative.IGUser
+		if id == "" && tried < 10 {
+			if m := n.media(); len(m) > 0 {
+				tried++
+				var owner struct {
+					Owner struct {
+						ID string `json:"id"`
+					} `json:"owner"`
+				}
+				if c.get(ctx, m[0], url.Values{"fields": {"owner"}}, &owner) == nil {
+					id = owner.Owner.ID
+				}
+			}
+		}
+		if id != "" {
+			count[id]++
+		}
+	}
+	ids := make([]string, 0, len(count))
+	for id := range count {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return count[ids[i]] > count[ids[j]] })
+	var out []IGAccount
+	for _, id := range ids {
+		var u struct {
+			Username string `json:"username"`
+		}
+		if c.get(ctx, id, url.Values{"fields": {"username"}}, &u) != nil || u.Username == "" {
+			continue // not readable by Studio's token
+		}
+		out = append(out, IGAccount{ID: id, Username: u.Username, Page: "found through ad account " + act, Ready: true})
+	}
+	return out, nil
 }
