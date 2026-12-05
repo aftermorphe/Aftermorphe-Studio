@@ -58,6 +58,7 @@ type kpi struct{ Label, Val, Sub, Col string }
 func reportPage(rec coll.Rec, v auditView) map[string]any {
 	r, w := v.Report, v.Writeup
 	cols := []string{"pink", "lav", "butter", "sage", "peach", "sky"}
+	hasIG := r.Posts > 0
 	fol, folSub := fmtNum(r.Account.Followers), ""
 	if r.Account.Followers <= 0 {
 		fol, folSub = "n/a", "not in the uploaded data"
@@ -82,8 +83,9 @@ func reportPage(rec coll.Rec, v auditView) map[string]any {
 		bestFmt = niceType(r.Formats[0].Type)
 	}
 	out := map[string]any{
-		"Name": auditName(rec), "Client": str(rec["client"]), "Handle": r.Account.Username, "Account": r.Account,
-		"Period": periodStr(r.From, r.To), "Made": w.Made.In(ist).Format("2 January 2006"), "W": w, "R": r, "KPIs": kp,
+		"Name": auditName(rec), "Client": str(rec["client"]), "Handle": auditHandle(rec, r), "Account": r.Account,
+		"Byline": byline(str(rec["client"]), periodStr(r.From, r.To), "prepared "+w.Made.In(ist).Format("2 January 2006")),
+		"W":      w, "R": r, "KPIs": kp, "HasIG": hasIG,
 		"Formats": bars(fmts, bestFmt), "FormatRows": r.Formats, "Days": bars(r.Days, r.BestDay), "Hours": nonEmpty(r.Hours, r.BestHour),
 		"CapLen": nonEmpty(r.CaptionLen, ""), "Tags": nonEmpty(r.Hashtags, ""), "CTA": nonEmpty(r.CTA, ""),
 		"Durations": bars(r.Reels.Durations, ""), "Sources": strings.Join(r.Sources, ", "), "Notes": r.Notes,
@@ -99,11 +101,68 @@ func reportPage(rec coll.Rec, v auditView) map[string]any {
 		out["ReelKPIs"] = rk
 	}
 	if a := r.Ads; a != nil {
-		out["AdKPIs"] = []kpi{{"Spend", a.Currency + " " + fmtNum(a.Spend), fmt.Sprintf("%d ads", a.Ads), "peach"}, {"Click-through rate", pctStr(a.CTR), "link clicks ÷ impressions", "sky"},
-			{"Cost per click", a.Currency + " " + fmtNum(a.CPC), "", "sage"}, {"Return on ad spend", roasStr(a.ROAS), "revenue ÷ spend", "butter"},
-			{"Purchases", fmtNum(a.Purchases), costPer(a), "lav"}, {"CPM", a.Currency + " " + fmtNum(a.CPM), "cost per 1,000 impressions", "pink"}}
+		out["AdKPIs"] = adKPIs(a)
+		out["HasROAS"] = a.ROAS > 0
+		if !hasIG {
+			// No Instagram data: lead with the ad numbers instead of empty cards.
+			out["KPIs"], out["AdsInTop"] = out["AdKPIs"], true
+		}
+	} else if !hasIG {
+		out["KPIs"] = nil
 	}
 	return out
+}
+
+// adKPIs are the headline ad numbers. Without purchase tracking, return on
+// ad spend and purchases would only ever read n/a and 0, so reach and clicks
+// take their place.
+func adKPIs(a *audit.AdsReport) []kpi {
+	cur := func(v float64) string { return money(a.Currency, v) }
+	ks := []kpi{{"Spend", cur(a.Spend), fmt.Sprintf("%d ad%s", a.Ads, plural(a.Ads)), "peach"}}
+	if a.Purchases > 0 {
+		ks = append(ks, kpi{"Return on ad spend", roasStr(a.ROAS), "revenue ÷ spend", "butter"}, kpi{"Purchases", fmtNum(a.Purchases), costPer(a), "lav"})
+	} else {
+		ks = append(ks, kpi{"Reach", fmtNum(a.Reach), "people who saw the ads", "butter"}, kpi{"Clicks", fmtNum(a.Clicks), fmtNum(a.Impr) + " impressions", "lav"})
+	}
+	return append(ks, kpi{"Click-through rate", pctStr(a.CTR), "clicks ÷ impressions", "sky"},
+		kpi{"Cost per click", cur(a.CPC), "", "sage"}, kpi{"CPM", cur(a.CPM), "cost per 1,000 impressions", "pink"})
+}
+
+// money writes an amount with its currency symbol where there's a common one.
+func money(cur string, v float64) string {
+	switch strings.ToUpper(cur) {
+	case "INR":
+		return "₹" + fmtNum(v)
+	case "USD":
+		return "$" + fmtNum(v)
+	case "EUR":
+		return "€" + fmtNum(v)
+	case "GBP":
+		return "£" + fmtNum(v)
+	case "":
+		return fmtNum(v)
+	}
+	return cur + " " + fmtNum(v)
+}
+
+// auditHandle is the Instagram handle to show: the pulled profile's, else the
+// one the audit was created with.
+func auditHandle(rec coll.Rec, r audit.Report) string {
+	if r.Account.Username != "" {
+		return r.Account.Username
+	}
+	return strings.TrimPrefix(strings.TrimSpace(str(rec["handle"])), "@")
+}
+
+// byline joins the parts that are set with " · ".
+func byline(parts ...string) string {
+	var out []string
+	for _, p := range parts {
+		if p = strings.TrimSpace(p); p != "" {
+			out = append(out, p)
+		}
+	}
+	return strings.Join(out, " · ")
 }
 
 func niceType(t string) string {
@@ -265,10 +324,10 @@ footer{margin-top:50px;padding-top:18px;border-top:1px solid var(--line);color:v
 <div><p>{{if .Hook}}“{{.Hook}}”{{else}}<span class="mute">No caption</span>{{end}}</p><span class="tag">{{type .Type}}</span><span class="tag">{{date .Time}}</span><span class="tag">Reach {{num .Reach}}</span>{{if gt .Views 0.0}}<span class="tag">Views {{num .Views}}</span>{{end}}{{if gt .ER 0.0}}<span class="tag">{{pct .ER}} engagement</span>{{end}}{{if gt .Saves 0.0}}<span class="tag">{{num .Saves}} saves</span>{{end}}{{if gt .Shares 0.0}}<span class="tag">{{num .Shares}} shares</span>{{end}}</div></div>{{end}}
 
 {{define "report"}}{{template "head" .Name}}
-<h1>@{{.Handle}} <span>audit</span></h1>
-<p class="mute" style="margin:10px 0 0">{{if .Client}}{{.Client}} · {{end}}{{.Period}} · prepared {{.Made}}</p>
+<h1>{{if .Handle}}@{{.Handle}}{{else}}{{.Client}}{{end}} <span>audit</span></h1>
+<p class="mute" style="margin:10px 0 0">{{.Byline}}</p>
 <p class="lead">{{.W.Headline}}</p><p style="max-width:70ch">{{.W.Summary}}</p>
-<div class="grid g3" style="margin-top:22px">{{template "kpis" .KPIs}}</div>
+{{if .KPIs}}<div class="grid g3" style="margin-top:22px">{{template "kpis" .KPIs}}</div>{{end}}
 
 <h2>What’s working</h2><div class="grid g2"><div class="card">{{template "points" .W.Working}}</div>
 <div class="card"><h3>What isn’t</h3>{{template "points" .W.NotWorking}}</div></div>
@@ -284,18 +343,18 @@ footer{margin-top:50px;padding-top:18px;border-top:1px solid var(--line);color:v
 {{if .ReelKPIs}}<h2>Reels</h2><div class="grid g4">{{template "kpis" .ReelKPIs}}</div>
 <div class="grid g2" style="margin-top:12px"><div class="card">{{template "points" .W.Reels}}</div>{{if .Durations}}<div class="card"><h3>Reach by length</h3>{{template "bars" .Durations}}</div>{{end}}</div>{{end}}
 
-<h2>Hooks, captions &amp; timing</h2><div class="grid g2"><div class="card">{{template "points" .W.Content}}</div>
-<div class="card"><h3>Caption length</h3>{{template "bars" .CapLen}}<h3 style="margin-top:18px">Hashtags</h3>{{template "bars" .Tags}}<h3 style="margin-top:18px">Call to action</h3>{{template "bars" .CTA}}</div></div>
+{{if or .HasIG .W.Content}}<h2>Hooks, captions &amp; timing</h2><div class="grid g2">{{if .W.Content}}<div class="card">{{template "points" .W.Content}}</div>{{end}}
+{{if .HasIG}}<div class="card"><h3>Caption length</h3>{{template "bars" .CapLen}}<h3 style="margin-top:18px">Hashtags</h3>{{template "bars" .Tags}}<h3 style="margin-top:18px">Call to action</h3>{{template "bars" .CTA}}</div>{{end}}</div>{{end}}
 
 {{if .R.Top}}<h2>Top posts</h2><div class="grid g2"><div class="card"><h3>Reached the most people</h3>{{range .R.Top}}{{template "post" .}}{{end}}</div>
 {{if .R.Bottom}}<div class="card"><h3>Reached the fewest</h3>{{range .R.Bottom}}{{template "post" .}}{{end}}</div>{{end}}</div>{{end}}
 
-{{with .R.Ads}}<h2>Ads</h2><div class="grid g3">{{template "kpis" $.AdKPIs}}</div>
+{{with .R.Ads}}<h2>Ads</h2>{{if not $.AdsInTop}}<div class="grid g3">{{template "kpis" $.AdKPIs}}</div>{{end}}
 <div class="grid g2" style="margin-top:12px"><div class="card">{{template "points" $.W.Ads}}</div>
-<div class="card"><h3>Campaigns</h3><table><tr><th>Campaign</th><th class="n">Spend</th><th class="n">CTR</th><th class="n">ROAS</th></tr>
-{{range .Campaigns}}<tr><td>{{.Name}}</td><td class="n">{{num .Spend}}</td><td class="n">{{pct .CTR}}</td><td class="n">{{roas .ROAS}}</td></tr>{{end}}</table></div></div>
+<div class="card"><h3>Campaigns</h3><table><tr><th>Campaign</th><th class="n">Spend</th><th class="n">CTR</th><th class="n">{{if $.HasROAS}}ROAS{{else}}Cost per click{{end}}</th></tr>
+{{range .Campaigns}}<tr><td>{{.Name}}</td><td class="n">{{num .Spend}}</td><td class="n">{{pct .CTR}}</td><td class="n">{{if $.HasROAS}}{{roas .ROAS}}{{else}}{{num .CPC}}{{end}}</td></tr>{{end}}</table></div></div>
 {{if or .Top .Waste .Fatigued}}<div class="grid g3" style="margin-top:12px">
-{{if .Top}}<div class="card"><h3>Best ads</h3>{{range .Top}}<div class="pt"><b>{{.Name}}</b><span class="small mute">{{num .Spend}} spent · CTR {{pct .CTR}} · ROAS {{roas .ROAS}}</span></div>{{end}}</div>{{end}}
+{{if .Top}}<div class="card"><h3>Best ads</h3>{{range .Top}}<div class="pt"><b>{{.Name}}</b><span class="small mute">{{num .Spend}} spent · CTR {{pct .CTR}} · {{if $.HasROAS}}ROAS {{roas .ROAS}}{{else}}{{num .CPC}} a click{{end}}</span></div>{{end}}</div>{{end}}
 {{if .Waste}}<div class="card"><h3>Spent with little to show</h3>{{range .Waste}}<div class="pt"><b>{{.Name}}</b><span class="small mute">{{num .Spend}} spent · CTR {{pct .CTR}}</span></div>{{end}}</div>{{end}}
 {{if .Fatigued}}<div class="card"><h3>Shown too often</h3>{{range .Fatigued}}<div class="pt"><b>{{.Name}}</b><span class="small mute">Frequency {{num .Freq}} · CTR {{pct .CTR}}</span></div>{{end}}</div>{{end}}
 </div>{{end}}{{end}}
