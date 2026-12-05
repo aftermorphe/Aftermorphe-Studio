@@ -264,8 +264,15 @@ type mediaNode struct {
 	Permalink string `json:"permalink"`
 	Thumb     string `json:"thumbnail_url"`
 	URL       string `json:"media_url"`
-	Likes     *int   `json:"like_count"`
-	Comments  *int   `json:"comments_count"`
+	Children  *struct {
+		Data []struct {
+			Type  string `json:"media_type"`
+			URL   string `json:"media_url"`
+			Thumb string `json:"thumbnail_url"`
+		} `json:"data"`
+	} `json:"children"`
+	Likes    *int `json:"like_count"`
+	Comments *int `json:"comments_count"`
 }
 
 type insightNode struct {
@@ -313,7 +320,7 @@ func (c *Client) Instagram(ctx context.Context, igID string, since time.Time) (a
 		return d, err
 	}
 	d.Account = audit.Account{ID: acct.ID, Username: acct.Username, Name: acct.Name, Bio: acct.Bio, Followers: acct.Followers, Following: acct.Follows, Media: acct.Media, Picture: acct.Picture, Website: acct.Website}
-	media, err := all[mediaNode](ctx, c, igID+"/media", url.Values{"fields": {"id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url,like_count,comments_count"}, "limit": {"50"}}, 300, func(m mediaNode) bool {
+	media, err := all[mediaNode](ctx, c, igID+"/media", url.Values{"fields": {"id,caption,media_type,media_product_type,timestamp,permalink,thumbnail_url,media_url,children{media_type,media_url,thumbnail_url},like_count,comments_count"}, "limit": {"50"}}, 300, func(m mediaNode) bool {
 		t, _ := time.Parse(metaTime, m.Timestamp)
 		return !since.IsZero() && t.Before(since)
 	})
@@ -329,10 +336,7 @@ func (c *Client) Instagram(ctx context.Context, igID string, since time.Time) (a
 		t, _ := time.Parse(metaTime, m.Timestamp)
 		p := audit.Post{ID: m.ID, Caption: m.Caption, Permalink: m.Permalink, Time: t, Views: -1, Reach: -1, Likes: -1, Comments: -1, Saves: -1, Shares: -1, Follows: -1, AvgWatchSec: -1, SkipRate: -1, DurationSec: -1}
 		p.Type = mediaType(m)
-		p.Thumb = m.Thumb
-		if p.Thumb == "" && m.Type == "IMAGE" {
-			p.Thumb = m.URL
-		}
+		p.Thumb = thumbOf(m)
 		if m.Likes != nil {
 			p.Likes = float64(*m.Likes)
 		}
@@ -363,6 +367,38 @@ func (c *Client) Instagram(ctx context.Context, igID string, since time.Time) (a
 		d.Notes = append(d.Notes, "Account-level totals weren't available: "+err.Error())
 	}
 	return d, nil
+}
+
+// thumbOf picks a picture for a post: a video's cover, an image itself, or
+// for a carousel its own cover or first slide.
+func thumbOf(m mediaNode) string {
+	if m.Thumb != "" {
+		return m.Thumb
+	}
+	if m.Type != "VIDEO" && m.URL != "" {
+		return m.URL // images, and carousels whose first slide is an image
+	}
+	if m.Children != nil {
+		for _, c := range m.Children.Data {
+			if c.Thumb != "" {
+				return c.Thumb
+			}
+			if c.Type != "VIDEO" && c.URL != "" {
+				return c.URL
+			}
+		}
+	}
+	return ""
+}
+
+// MediaThumb reads a fresh picture link for one post. Instagram's links
+// expire after a few days, so saved reports ask for a new one when shown.
+func (c *Client) MediaThumb(ctx context.Context, id string) (string, error) {
+	var m mediaNode
+	if err := c.get(ctx, id, url.Values{"fields": {"media_type,thumbnail_url,media_url,children{media_type,media_url,thumbnail_url}"}}, &m); err != nil {
+		return "", err
+	}
+	return thumbOf(m), nil
 }
 
 func mediaType(m mediaNode) string {

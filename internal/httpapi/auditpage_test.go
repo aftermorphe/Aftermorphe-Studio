@@ -59,3 +59,14 @@ func TestReportWithPosts(t *testing.T) {
 		}
 	}
 }
+
+func TestProxiedThumbs(t *testing.T) {
+	in := []audit.PostCard{{ID: "18113702360609492", Thumb: "https://cdn/old.jpg"}, {ID: "csv-1", Thumb: "https://cdn/x.jpg"}}
+	out := proxiedThumbs(in, "tok_1")
+	if out[0].Thumb != "/a/tok_1/thumb/18113702360609492" || out[1].Thumb != "https://cdn/x.jpg" {
+		t.Fatalf("%+v", out)
+	}
+	if in[0].Thumb != "https://cdn/old.jpg" {
+		t.Fatal("the cached report must not be changed")
+	}
+}

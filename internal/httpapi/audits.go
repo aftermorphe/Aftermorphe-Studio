@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -691,6 +692,11 @@ func (s *server) auditPublic(w http.ResponseWriter, r *http.Request) {
 	st := str(rec["status"])
 	if (st == "Ready" || st == "Shared") && s.Google != nil && s.Google.Configured() {
 		if v, ok := s.loadView(r.Context(), rec); ok && v.Writeup != nil {
+			if s.Meta.Configured() {
+				// Post pictures through Studio, so they don't expire.
+				v.Report.Top = proxiedThumbs(v.Report.Top, r.PathValue("token"))
+				v.Report.Bottom = proxiedThumbs(v.Report.Bottom, r.PathValue("token"))
+			}
 			auditTmpl.ExecuteTemplate(w, "report", reportPage(rec, v))
 			return
 		}
@@ -701,6 +707,92 @@ func (s *server) auditPublic(w http.ResponseWriter, r *http.Request) {
 	}
 	auditTmpl.ExecuteTemplate(w, "intake", map[string]any{"Name": auditName(rec), "Client": str(rec["client"]), "Handle": strings.TrimPrefix(str(rec["handle"]), "@"),
 		"Token": r.PathValue("token"), "Status": st, "Business": business, "Sources": str(rec["sources"])})
+}
+
+// proxiedThumbs points the pictures of posts read from the Instagram API
+// (numeric ids) at /a/{token}/thumb/{id}. It copies the slice: the report is
+// shared through the cache.
+func proxiedThumbs(cards []audit.PostCard, token string) []audit.PostCard {
+	out := make([]audit.PostCard, len(cards))
+	for i, c := range cards {
+		if isDigits(c.ID) {
+			c.Thumb = "/a/" + url.PathEscape(token) + "/thumb/" + c.ID
+		}
+		out[i] = c
+	}
+	return out
+}
+
+func isDigits(s string) bool {
+	if s == "" || len(s) > 30 {
+		return false
+	}
+	for _, r := range s {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+type igThumbEntry struct {
+	url string
+	at  time.Time
+}
+
+var (
+	igThumbMu sync.Mutex
+	igThumbs  = map[string]igThumbEntry{}
+)
+
+// auditThumb redirects to a fresh picture link for one of the report's posts.
+// Only posts in the report are served, so this can't be used to look up
+// anything else through Studio's Meta token.
+func (s *server) auditThumb(w http.ResponseWriter, r *http.Request) {
+	rec, ok := s.auditByToken(r.PathValue("token"))
+	id := r.PathValue("id")
+	if !ok || !isDigits(id) || !s.Meta.Configured() {
+		http.NotFound(w, r)
+		return
+	}
+	v, ok := s.loadView(r.Context(), rec)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	saved := ""
+	found := false
+	for _, c := range append(append([]audit.PostCard{}, v.Report.Top...), v.Report.Bottom...) {
+		if c.ID == id {
+			found, saved = true, c.Thumb
+		}
+	}
+	if !found {
+		http.NotFound(w, r)
+		return
+	}
+	igThumbMu.Lock()
+	e, hit := igThumbs[id]
+	igThumbMu.Unlock()
+	if !hit || time.Since(e.at) > 6*time.Hour {
+		if u, err := s.Meta.MediaThumb(r.Context(), id); err == nil && u != "" {
+			e = igThumbEntry{u, time.Now()}
+			igThumbMu.Lock()
+			if len(igThumbs) > 5000 {
+				igThumbs = map[string]igThumbEntry{}
+			}
+			igThumbs[id] = e
+			igThumbMu.Unlock()
+		} else if e.url == "" {
+			e.url = saved
+		}
+	}
+	if !strings.HasPrefix(e.url, "https://") {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	http.Redirect(w, r, e.url, http.StatusFound)
 }
 
 func (s *server) auditPublicUpload(w http.ResponseWriter, r *http.Request) {

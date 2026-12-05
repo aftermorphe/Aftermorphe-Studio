@@ -189,3 +189,24 @@ func TestPagelessInstagramThroughAds(t *testing.T) {
 		t.Fatalf("a1 matches by media id, a2 by link (reel vs /username/reel/), a3 is another brand's: kept %d dropped %v", len(kept), dropped)
 	}
 }
+
+func TestThumbOf(t *testing.T) {
+	var carousel mediaNode
+	json.Unmarshal([]byte(`{"media_type":"CAROUSEL_ALBUM","children":{"data":[{"media_type":"VIDEO","thumbnail_url":"https://cdn/v.jpg"},{"media_type":"IMAGE","media_url":"https://cdn/i.jpg"}]}}`), &carousel)
+	if got := thumbOf(carousel); got != "https://cdn/v.jpg" {
+		t.Fatalf("carousel without its own picture should use its first slide: %q", got)
+	}
+	for _, c := range []struct {
+		m    mediaNode
+		want string
+	}{
+		{mediaNode{Type: "CAROUSEL_ALBUM", URL: "https://cdn/c.jpg"}, "https://cdn/c.jpg"},
+		{mediaNode{Type: "VIDEO", URL: "https://cdn/v.mp4", Thumb: "https://cdn/cover.jpg"}, "https://cdn/cover.jpg"},
+		{mediaNode{Type: "VIDEO", URL: "https://cdn/v.mp4"}, ""},
+		{mediaNode{Type: "IMAGE", URL: "https://cdn/i.jpg"}, "https://cdn/i.jpg"},
+	} {
+		if got := thumbOf(c.m); got != c.want {
+			t.Errorf("%+v: %q, want %q", c.m, got, c.want)
+		}
+	}
+}
