@@ -385,7 +385,7 @@ form{grid-template-columns:minmax(0,1fr)}.proof b{font-size:24px}.ctop{justify-c
 <div class="wrap cgrid">
 <div class="cside">
 <h2>Ready to morph? <span>Let’s talk.</span></h2>
-<p>Tell us where you are and where you want to be. We’ll come back with a free audit of your ads, search presence and website.</p>
+<p>Tell us where you are and where you want to be. We’ll come back with a detailed audit of your ads, search presence and website, for ₹999.</p>
 <div class="line"><span class="chip">MORPHE</span><span>Comment it on any Instagram post</span></div>
 <div class="line"><span>DM</span><a href="https://instagram.com/aftermorphe">@aftermorphe</a></div>
 <div class="line"><span>Reply</span><span>Within one working day</span></div>
@@ -403,7 +403,7 @@ form{grid-template-columns:minmax(0,1fr)}.proof b{font-size:24px}.ctop{justify-c
 <label class="f full">Tell us a bit more<textarea id="fMsg" placeholder="Goals, timeline, what’s worked so far…"></textarea></label>
 <label class="f full" style="display:flex;gap:10px;align-items:center;font-weight:500"><input type="checkbox" id="fConsent" style="width:20px;height:20px;min-height:0"> It’s OK to contact me about this on WhatsApp or email.</label>
 <div class="hp" aria-hidden="true"><label>Leave this empty<input id="fHp" tabindex="-1" autocomplete="off"></label></div>
-<div class="full"><p class="err" id="fErr"></p><button class="btn solid" type="submit">Request my free audit →</button></div>
+<div class="full"><p class="err" id="fErr"></p><button class="btn solid" type="submit">Request my audit · ₹999 →</button></div>
 <div class="done" id="done"><b id="doneT">Thanks — we’ve got your request.</b> <span id="doneS">We reply within one working day, usually on WhatsApp or email.</span>
 <pre id="briefOut" hidden></pre><div class="row" id="doneRow" hidden><button class="btn" type="button" id="copyBtn">Copy brief</button><a class="btn" href="https://instagram.com/aftermorphe">Open Instagram</a></div></div>
 </form>
@@ -417,7 +417,7 @@ form{grid-template-columns:minmax(0,1fr)}.proof b{font-size:24px}.ctop{justify-c
 <div><a class="wm" href="#top"><svg viewBox="0 0 10 10" aria-hidden="true"><polyline points="0.4,10 5,0.4 9.6,10" fill="none" stroke="currentColor" stroke-width="1.15"/></svg>FTERMORPHE</a><p>AI ads, SEO and websites — run as one growth system.</p></div>
 <div><h4>Services</h4><a href="#services">AI Ads</a><a href="#services">SEO &amp; AI search</a><a href="#services">Website building</a><a href="#services">Automation</a></div>
 <div><h4>Agency</h4><a href="#process">Process</a><a href="#who">Who we grow</a><a href="#pricing">Pricing</a><a href="#faq">FAQ</a></div>
-<div><h4>Connect</h4><a href="https://instagram.com/aftermorphe">Instagram</a><a href="#contact">Free audit</a><a href="#plan">Plan builder</a></div>
+<div><h4>Connect</h4><a href="https://instagram.com/aftermorphe">Instagram</a><a href="#contact">Audit · ₹999</a><a href="#plan">Plan builder</a></div>
 </div>
 <div class="fbase"><span>© 2026 Aftermorphe. All rights reserved.</span><a href="/privacy">Privacy policy</a></div>
 </div>
@@ -601,10 +601,10 @@ $('#cform').addEventListener('submit',async e=>{
  const btn=$('#cform button[type=submit]');btn.disabled=true;btn.textContent='Sending…';
  let ok=false,err='';
  try{const r=await fetch('/api/public/lead',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});ok=r.ok;if(!ok){try{err=(await r.json()).error||''}catch(_){}}}catch(_){err=''}
- btn.disabled=false;btn.textContent='Request my free audit →';
+ btn.disabled=false;btn.textContent='Request my audit · ₹999 →';
  if(ok){$('#doneT').textContent='Thanks — we’ve got your request.';$('#doneS').textContent='We reply within one working day, usually on WhatsApp or email.';$('#briefOut').hidden=true;$('#doneRow').hidden=true;$('#cform').querySelectorAll('input:not([type=checkbox]),textarea').forEach(i=>{if(i.id!='fHp')i.value=''})}
  else{$('#doneT').textContent=err||'We couldn’t send that just now.';$('#doneS').textContent='Copy your brief and DM it to @aftermorphe on Instagram — we’ll pick it up there.';
-  $('#briefOut').textContent=`Hi Aftermorphe — I’d like a free audit.\nName: ${n}\nEmail: ${m||'—'}\nPhone: ${ph||'—'}\nCity: ${body.city||'—'}\nBudget: ${body.budget||'—'}\nNeed: ${body.need}\n${msg}`;$('#briefOut').hidden=false;$('#doneRow').hidden=false}
+  $('#briefOut').textContent=`Hi Aftermorphe — I’d like the ₹999 audit.\nName: ${n}\nEmail: ${m||'—'}\nPhone: ${ph||'—'}\nCity: ${body.city||'—'}\nBudget: ${body.budget||'—'}\nNeed: ${body.need}\n${msg}`;$('#briefOut').hidden=false;$('#doneRow').hidden=false}
  $('#done').style.display='block';$('#done').scrollIntoView({block:'nearest'});
 });
 $('#copyBtn').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('#briefOut').textContent);$('#copyBtn').textContent='Copied'}catch(_){$('#copyBtn').textContent='Select the text to copy'}});
