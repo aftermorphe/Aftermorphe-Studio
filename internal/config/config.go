@@ -61,6 +61,7 @@ type Config struct {
 	MetaToken          string  // system user token for Instagram and Meta Ads audits
 	MetaBusiness       string  // Aftermorphe Business Manager ID clients share assets with
 	MetaVersion        string  // Graph API version
+	MetaDiscoveryIG    string  // Studio's own Instagram account ID, for public previews of client accounts
 	DirectorModel      string  // chat model that runs a skill as creative director
 	ImageMonthlyCapUSD float64 // new runs stop once this month's spend reaches it
 	ImageDailyLimit    int     // most images a day
@@ -110,6 +111,7 @@ func Load() (Config, error) {
 		MetaToken:           strings.TrimSpace(os.Getenv("META_ACCESS_TOKEN")),
 		MetaBusiness:        strings.TrimSpace(os.Getenv("META_BUSINESS_ID")),
 		MetaVersion:         env("META_GRAPH_VERSION", "v25.0"),
+		MetaDiscoveryIG:     strings.TrimSpace(os.Getenv("META_DISCOVERY_IG")),
 		DirectorModel:       env("OPENAI_DIRECTOR_MODEL", "chat-latest"),
 		AllowedOrigin:       strings.TrimRight(os.Getenv("ALLOWED_ORIGIN"), "/"),
 		TrustProxy:          env("TRUST_PROXY", "false") == "true",

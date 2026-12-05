@@ -388,6 +388,10 @@ code.id{font:600 18px ui-monospace,monospace;background:var(--butter);padding:4p
 .drop{border:2px dashed #CFC6B5;border-radius:18px;padding:22px;text-align:center;background:#FBF8F1}
 .ok{background:var(--sage);border-radius:14px;padding:10px 14px;margin-top:10px}.err{background:var(--pink);border-radius:14px;padding:10px 14px;margin-top:10px}
 footer{margin-top:50px;padding-top:18px;border-top:1px solid var(--line);color:var(--mute);font-size:13px}
+.step .stephead{display:flex;align-items:center;gap:10px;margin-bottom:6px}.step .stephead h3{margin:0;flex:1}
+.stepno{font:700 22px/1 var(--hd);background:var(--butter);border-radius:10px;width:34px;height:34px;display:grid;place-items:center}
+.state{font-size:12px;font-weight:700;border-radius:999px;padding:4px 10px;white-space:nowrap;background:#EEE8DC}.state.good{background:var(--sage)}.state.wait{background:var(--butter)}
+.kpi.locked{background:repeating-linear-gradient(135deg,#EEE8DC 0 10px,#F4F0E8 10px 20px);border:1px dashed #CFC6B5}.kpi.locked b{font-size:28px}
 /* report document */
 .wrap:has(.cover)>.top{display:none}
 .cover{background:var(--ink);color:#F4F0E8;border-radius:28px;padding:34px 34px 30px;display:flex;flex-direction:column;gap:26px}
@@ -447,41 +451,78 @@ dl.defs{display:grid;grid-template-columns:180px minmax(0,1fr);gap:8px 16px;font
 
 {{define "intake"}}{{template "head" .Name}}
 <h1>{{if .Handle}}@{{.Handle}}{{else}}{{.Client}}{{end}} <span>audit</span></h1>
-<p class="lead">{{if .Client}}Hi {{.Client}}, {{else}}Hi, {{end}}let’s look at what’s working on your Instagram and ads, and what to change. Choose one of the two ways to send us your data.</p>
-{{if eq .Status "Data in"}}<p class="ok">We have your data{{if .Sources}} ({{.Sources}}){{end}}. Your audit is being prepared; this page will show it when it’s ready.</p>{{end}}
-{{if eq .Status "Access given"}}<p class="ok">Thanks, you told us access is shared. We’ll take it from here.</p>{{end}}
-<div class="grid g2" style="margin-top:22px">
-<section class="card"><span class="chip" style="background:var(--sage)">Recommended</span><h3 style="margin-top:12px">1. Give Aftermorphe read-only access</h3>
-<p class="mute small">Takes about 5 minutes in Meta Business Suite. It’s read-only: we can see your insights and ad results, but we can’t post, message or spend. You can remove access at any time from the same screen.</p>
-{{if .Business}}<p>Aftermorphe’s Business ID: <code class="id" id="bid">{{.Business}}</code> <button class="btn ghost" style="min-height:36px;padding:0 12px;font-size:13px" type="button" id="copyId">Copy</button></p>{{else}}<p class="err small">Ask Aftermorphe for their Business ID before you start.</p>{{end}}
-<ol class="steps">
-<li>Open <b>business.facebook.com</b>, then <b>Settings</b> (Business settings).</li>
-<li>Under <b>Accounts → Pages</b>, select the Facebook Page linked to your Instagram, choose <b>Assign partner</b>, paste the Business ID, and turn on <b>insights / view performance</b> only.</li>
-<li>Under <b>Accounts → Instagram accounts</b>, select your account and do the same.</li>
-<li>If you run ads: under <b>Accounts → Ad accounts</b>, select your ad account, choose <b>Assign partner</b> and give <b>View performance</b>.</li>
-</ol>
-<label class="small mute" for="note">Anything we should know? (optional)</label>
-<textarea id="note" rows="2" style="width:100%;border:1px solid var(--line);border-radius:12px;padding:10px;font:inherit;margin:6px 0 10px"></textarea>
-<button class="btn" type="button" id="shared">I’ve shared access</button><div id="sharedMsg"></div></section>
-<section class="card"><h3>2. Or upload your exports</h3>
-<p class="mute small">No access needed: download two CSV files from Meta and upload them here.</p>
+<p class="lead">{{if .Client}}Hi {{.Client}}, {{else}}Hi, {{end}}here’s a first look at your Instagram. Connect in two short steps and we’ll build your full audit: what’s working, what isn’t and what to change.</p>
+<div id="banner">{{if eq .Status "Data in"}}<p class="ok">We have your data{{if .Sources}} ({{.Sources}}){{end}}. Your audit is being prepared; this page will show it when it’s ready.</p>{{end}}</div>
+
+{{with .Preview}}<section style="margin-top:26px"><div class="sub" style="margin-top:0">Your public snapshot <i>· what anyone can see on @{{.Account.Username}}</i></div>
+<div class="grid g3">
+<div class="kpi" style="background:var(--pink)"><small>Followers</small><b>{{num .Account.Followers}}</b><i>{{num .Account.Media}} posts in total</i></div>
+<div class="kpi" style="background:var(--butter)"><small>Average likes</small><b>{{num .AvgLikes}}</b><i>per post, last {{.Posts}} posts</i></div>
+<div class="kpi" style="background:var(--lav)"><small>Average comments</small><b>{{num .AvgComments}}</b><i>per post</i></div>
+<div class="kpi" style="background:var(--sage)"><small>Engagement</small><b>{{pct .ER}}</b><i>likes and comments ÷ followers</i></div>
+<div class="kpi" style="background:var(--peach)"><small>Reels</small><b>{{printf "%.0f%%" .ReelShare}}</b><i>of recent posts</i></div>
+<div class="kpi locked"><small>Reach, saves, shares, watch time, ads</small><b>Locked</b><i>unlocks when you connect below</i></div>
+</div>
+{{if .Top}}<div class="card" style="margin-top:12px"><h3>Your most-liked recent posts</h3>{{range .Top}}{{template "post" .}}{{end}}</div>{{end}}
+</section>{{end}}
+
+<section style="margin-top:34px"><div class="sub" style="margin-top:0">Connect in two steps <i>· read-only, about 3 minutes</i></div>
+<div class="grid g2">
+<div class="card step"><div class="stephead"><span class="stepno">1</span><h3>Your ad account</h3><span class="state" id="st-ad">Not added</span></div>
+<p class="small mute">Skip this if you don’t run ads or boost posts.</p>
+{{if .CanRequest}}<label class="small" for="act"><b>Ad account ID</b></label>
+<div style="display:flex;gap:8px;margin:6px 0 4px;flex-wrap:wrap"><input id="act" inputmode="numeric" placeholder="e.g. 619238401064656" value="{{.AdAccount}}" style="flex:1;min-width:200px;border:1px solid var(--line);border-radius:12px;padding:11px 12px;font:inherit"><button class="btn" type="button" id="req">Send request</button></div>
+<p class="small mute" style="margin:0">Find it in <b>Ads Manager</b>: it’s the number under your account name at the top left, or after <code>act=</code> in the address bar.</p>
+<div id="reqMsg"></div>
+<p class="small" style="margin-bottom:0">Then approve it: Meta sends you a request from <b>Aftermorphe</b> in <b>Business Suite → Notifications</b> (also under <b>Settings → Requests</b>). Tap <b>Approve</b>; that’s it.</p>
+{{else}}<p class="small">In <b>Business Suite → Settings → Ad accounts</b>, choose your ad account → <b>Assign partner</b> → paste the Business ID from step 2 → <b>View performance</b>.</p>{{end}}
+</div>
+<div class="card step"><div class="stephead"><span class="stepno">2</span><h3>Your Instagram</h3><span class="state" id="st-ig">Waiting</span></div>
+<p class="small mute">Meta only lets you share Instagram yourself, so this one takes a few taps.</p>
+{{if .Business}}<p style="margin:8px 0">Aftermorphe’s Business ID: <code class="id" id="bid">{{.Business}}</code> <button class="btn ghost" style="min-height:36px;padding:0 12px;font-size:13px" type="button" id="copyId">Copy</button></p>{{else}}<p class="err small">Ask Aftermorphe for their Business ID before you start.</p>{{end}}
 <ol class="steps small">
-<li><b>Instagram posts:</b> Meta Business Suite → <b>Insights → Content</b> → set the last 90 days → <b>Export data</b> → CSV.</li>
+<li>Open <b>business.facebook.com</b> → <b>Settings</b> → <b>Partners</b>.</li>
+<li><b>Add</b> → <b>Give a partner access to your assets</b> → paste the Business ID.</li>
+<li>Choose <b>Instagram accounts</b> → your account → turn on <b>Insights</b> only → <b>Assign</b>.</li>
+</ol>
+<button class="btn ghost" type="button" id="done">I’ve done this, check now</button></div>
+</div>
+<div class="card" style="margin-top:12px"><div class="grid g2">
+<div><h3>What we’ll see</h3><ul class="small" style="margin:6px 0 0;padding-left:18px"><li>Reach, views, saves, shares and reel watch time for your posts</li><li>Your ad and boost results: spend, clicks, engagement</li></ul></div>
+<div><h3>What we can’t do</h3><ul class="small" style="margin:6px 0 0;padding-left:18px"><li>Post, comment, message or change anything</li><li>Spend money or see your payment details</li><li>Keep access if you remove it: <b>Settings → Partners</b> at any time</li></ul></div>
+</div></div>
+<p class="small mute" style="margin-top:10px">As soon as access comes through, we pull your data automatically; this page updates by itself.</p>
+</section>
+
+<details class="card" style="margin-top:22px"><summary style="cursor:pointer;font-weight:600">Prefer not to share access? Upload your exports instead</summary>
+<ol class="steps small">
+<li><b>Instagram posts:</b> Meta Business Suite → <b>Insights → Content</b> → last 90 days → <b>Export data</b> → CSV.</li>
 <li><b>Ads</b> (if you run any): Ads Manager → switch the table to <b>Ads</b> → last 90 days → <b>Export → CSV</b>.</li>
 </ol>
 <form id="up" class="drop"><input type="file" id="files" name="files" accept=".csv,text/csv" multiple required><br><br><button class="btn" type="submit">Upload</button></form>
-<div id="upMsg"></div></section></div>
+<div id="upMsg"></div></details>
 <p class="small mute" style="margin-top:22px">We only use your data to prepare this audit. It stays in Aftermorphe’s private workspace and isn’t shared with anyone else.</p>
 <script>
 (function(){
  var t={{.Token}};
- function msg(id,ok,text){var e=document.getElementById(id);e.className=ok?'ok':'err';e.textContent=text;}
- var c=document.getElementById('copyId');if(c)c.onclick=function(){navigator.clipboard&&navigator.clipboard.writeText(document.getElementById('bid').textContent).then(function(){c.textContent='Copied'});};
- document.getElementById('shared').onclick=function(){var b=this;b.disabled=true;
-  fetch('/a/'+t+'/shared',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({note:document.getElementById('note').value})})
-  .then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||'Something went wrong');msg('sharedMsg',true,'Thanks! We’ll check access and start your audit.');})})
-  .catch(function(e){b.disabled=false;msg('sharedMsg',false,e.message);});};
- document.getElementById('up').onsubmit=function(e){e.preventDefault();var f=document.getElementById('files').files;if(!f.length)return;
+ function el(id){return document.getElementById(id)}
+ function msg(id,ok,text){var e=el(id);if(!e)return;e.className=ok?'ok':'err';e.textContent=text;}
+ var c=el('copyId');if(c)c.onclick=function(){navigator.clipboard&&navigator.clipboard.writeText(el('bid').textContent).then(function(){c.textContent='Copied'});};
+ var L={connected:['Connected','good'],shared:['Shared, connecting…','wait'],requested:['Waiting for your approval','wait'],waiting:['Waiting','idle'],none:['Not added','idle']};
+ function show(id,v){var e=el(id);if(!e)return;var x=L[v]||L.waiting;e.textContent=x[0];e.className='state '+x[1];}
+ function poll(){fetch('/a/'+t+'/status').then(function(r){return r.json()}).then(function(j){var s=j.connect||{};show('st-ig',s.instagram);show('st-ad',s.adAccount);
+   if(s.pulling){el('banner').innerHTML='<p class="ok">Connected. We’re pulling your data now…</p>';}
+   else if(j.status==='Data in'){el('banner').innerHTML='<p class="ok">We have your data. Your audit is being prepared; this page will show it when it’s ready.</p>';}
+   else if(j.status==='Ready'||j.status==='Shared'){location.reload();}}).catch(function(){});}
+ poll();setInterval(poll,20000);
+ var d=el('done');if(d)d.onclick=function(){d.textContent='Checking…';poll();setTimeout(function(){d.textContent='I’ve done this, check now'},3000);};
+ var q=el('req');if(q)q.onclick=function(){var v=el('act').value.trim();if(!v){msg('reqMsg',false,'Add your ad account ID.');return;}q.disabled=true;q.textContent='Sending…';
+  fetch('/a/'+t+'/request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({adAccount:v})})
+  .then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||'Something went wrong');var a=j.adAccount||{};
+    if(a.ok){msg('reqMsg',true,'Request sent. Approve it in Business Suite → Notifications.');show('st-ad','requested');}else{msg('reqMsg',false,a.error||'Meta didn’t accept the request.');}
+    q.disabled=false;q.textContent='Send again';})})
+  .catch(function(e){q.disabled=false;q.textContent='Send request';msg('reqMsg',false,e.message);});};
+ el('up').onsubmit=function(e){e.preventDefault();var f=el('files').files;if(!f.length)return;
   var fd=new FormData();for(var i=0;i<f.length;i++)fd.append('files',f[i]);var b=this.querySelector('button');b.disabled=true;b.textContent='Uploading…';
   fetch('/a/'+t+'/upload',{method:'POST',body:fd}).then(function(r){return r.json().then(function(j){if(!r.ok)throw new Error(j.error||'Upload failed');
    msg('upMsg',true,'Received: '+j.files.join('; ')+'. Thank you!');b.textContent='Upload more';b.disabled=false;})})
@@ -494,7 +535,7 @@ dl.defs{display:grid;grid-template-columns:180px minmax(0,1fr);gap:8px 16px;font
 {{define "points"}}{{range .}}<div class="pt"><b>{{.Title}}</b>{{.Detail}}</div>{{end}}{{end}}
 {{define "kpis"}}{{range .}}<div class="kpi" style="background:var(--{{.Col}})"><small>{{.Label}}</small><b>{{.Val}}</b><i>{{.Sub}}</i></div>{{end}}{{end}}
 {{define "post"}}<div class="post">{{if .Thumb}}<a class="th" href="{{.Permalink}}" target="_blank" rel="noopener" style="background-image:url('{{.Thumb}}')"></a>{{else}}<a class="th" href="{{.Permalink}}" target="_blank" rel="noopener"></a>{{end}}
-<div><p>{{if .Hook}}“{{.Hook}}”{{else}}<span class="mute">No caption</span>{{end}}</p><span class="tag">{{type .Type}}</span><span class="tag">{{date .Time}}</span><span class="tag">Reach {{num .Reach}}</span>{{if gt .Views 0.0}}<span class="tag">Views {{num .Views}}</span>{{end}}{{if gt .ER 0.0}}<span class="tag">{{pct .ER}} engagement</span>{{end}}{{if gt .Saves 0.0}}<span class="tag">{{num .Saves}} saves</span>{{end}}{{if gt .Shares 0.0}}<span class="tag">{{num .Shares}} shares</span>{{end}}{{if gt .PaidSpend 0.0}}<span class="tag" style="background:var(--butter)">Boosted {{money .PaidCur .PaidSpend}} · {{num .PaidImpr}} paid impressions{{if gt .PaidInteractions 0.0}} · {{num .PaidInteractions}} paid interactions{{end}}</span>{{end}}</div></div>{{end}}
+<div><p>{{if .Hook}}“{{.Hook}}”{{else}}<span class="mute">No caption</span>{{end}}</p><span class="tag">{{type .Type}}</span><span class="tag">{{date .Time}}</span>{{if ge .Reach 0.0}}<span class="tag">Reach {{num .Reach}}</span>{{end}}{{if gt .Views 0.0}}<span class="tag">Views {{num .Views}}</span>{{end}}{{if lt .Reach 0.0}}{{if gt .Likes 0.0}}<span class="tag">{{num .Likes}} likes</span>{{end}}{{if gt .Comments 0.0}}<span class="tag">{{num .Comments}} comments</span>{{end}}{{end}}{{if gt .ER 0.0}}<span class="tag">{{pct .ER}} engagement</span>{{end}}{{if gt .Saves 0.0}}<span class="tag">{{num .Saves}} saves</span>{{end}}{{if gt .Shares 0.0}}<span class="tag">{{num .Shares}} shares</span>{{end}}{{if gt .PaidSpend 0.0}}<span class="tag" style="background:var(--butter)">Boosted {{money .PaidCur .PaidSpend}} · {{num .PaidImpr}} paid impressions{{if gt .PaidInteractions 0.0}} · {{num .PaidInteractions}} paid interactions{{end}}</span>{{end}}</div></div>{{end}}
 
 {{define "report"}}{{template "head" .Name}}
 <section class="cover">

@@ -162,7 +162,7 @@ var Specs = []Spec{
 }
 
 // AuditStatuses are the steps of an audit.
-var AuditStatuses = []string{"Waiting for data", "Access given", "Data in", "Ready", "Shared"}
+var AuditStatuses = []string{"Waiting for data", "Access requested", "Access given", "Data in", "Ready", "Shared"}
 
 // DesignTypes are the kinds of deck the deck builder makes.
 var DesignTypes = []string{"Proposal & deliverables", "Business plan deck", "Services overview deck", "Monthly report deck", "Instagram carousel"}

@@ -90,7 +90,18 @@ func (s *server) auditByToken(tok string) (coll.Rec, bool) {
 
 // saveAudit writes changes onto an audit (Update replaces every field, so
 // the current values are carried over).
+// auditWriteMu serialises audit saves: Update replaces every field, so two
+// saves built from different copies (a background pull and the client's own
+// request, say) would otherwise undo each other.
+var auditWriteMu sync.Mutex
+
+// saveAudit applies changes on top of the latest copy of the audit.
 func (s *server) saveAudit(ctx context.Context, rec coll.Rec, changes map[string]any) (coll.Rec, error) {
+	auditWriteMu.Lock()
+	defer auditWriteMu.Unlock()
+	if cur, ok := s.auditByID(str(rec["_id"])); ok {
+		rec = cur
+	}
 	in := coll.Rec{}
 	for k, v := range rec {
 		if !strings.HasPrefix(k, "_") {
@@ -159,8 +170,8 @@ func (s *server) addData(ctx context.Context, rec coll.Rec, nd audit.Dataset, ex
 		return nil, d, fmt.Errorf("couldn't save the audit data to Drive: %w", err)
 	}
 	ch := map[string]any{"dataFile": fid, "sources": strings.Join(d.Sources, ", ")}
-	if st := str(rec["status"]); st == "" || st == "Waiting for data" || st == "Access given" {
-		ch["status"] = "Data in"
+	if st := str(rec["status"]); (st == "" || st == "Waiting for data" || st == "Access requested" || st == "Access given") && !publicOnly(nd) {
+		ch["status"] = "Data in" // a public preview alone isn't the client's data
 	}
 	if h := str(rec["handle"]); h == "" && d.Account.Username != "" {
 		ch["handle"] = d.Account.Username
@@ -170,6 +181,16 @@ func (s *server) addData(ctx context.Context, rec coll.Rec, nd audit.Dataset, ex
 	}
 	out, err := s.saveAudit(ctx, rec, ch)
 	return out, d, err
+}
+
+// publicOnly reports whether a dataset holds nothing but the public preview.
+func publicOnly(d audit.Dataset) bool {
+	for _, src := range d.Sources {
+		if src != "Instagram public profile" {
+			return false
+		}
+	}
+	return len(d.Sources) > 0
 }
 
 func (s *server) loadView(ctx context.Context, rec coll.Rec) (auditView, bool) {
@@ -357,6 +378,7 @@ func (s *server) auditsNew(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
+	s.seedPreview(out)
 	writeJSON(w, http.StatusOK, map[string]any{"audit": out})
 }
 
@@ -705,8 +727,13 @@ func (s *server) auditPublic(w http.ResponseWriter, r *http.Request) {
 	if s.Meta != nil {
 		business = s.Meta.Business
 	}
-	auditTmpl.ExecuteTemplate(w, "intake", map[string]any{"Name": auditName(rec), "Client": str(rec["client"]), "Handle": strings.TrimPrefix(str(rec["handle"]), "@"),
-		"Token": r.PathValue("token"), "Status": st, "Business": business, "Sources": str(rec["sources"])})
+	data := map[string]any{"Name": auditName(rec), "Client": str(rec["client"]), "Handle": strings.TrimPrefix(str(rec["handle"]), "@"),
+		"Token": r.PathValue("token"), "Status": st, "Business": business, "Sources": str(rec["sources"]),
+		"CanRequest": s.Meta.Configured() && business != "", "AdAccount": strings.TrimPrefix(str(rec["adAccount"]), "act_")}
+	if p := s.preview(r.Context(), str(rec["handle"])); p != nil && p.Err == "" {
+		data["Preview"] = p
+	}
+	auditTmpl.ExecuteTemplate(w, "intake", data)
 }
 
 // proxiedThumbs points the pictures of posts read from the Instagram API
@@ -853,7 +880,7 @@ func (s *server) auditPublicShared(w http.ResponseWriter, r *http.Request) {
 	}
 	readJSON(w, r, &in, 4<<10)
 	ch := map[string]any{}
-	if st := str(rec["status"]); st == "" || st == "Waiting for data" {
+	if st := str(rec["status"]); st == "" || st == "Waiting for data" || st == "Access requested" {
 		ch["status"] = "Access given"
 	}
 	note := "Client says access was shared on " + time.Now().In(ist).Format("2 Jan 2006 15:04")
@@ -915,8 +942,9 @@ func (s *server) toolCreateAudit(ctx context.Context, a map[string]any) (any, er
 	if err != nil {
 		return nil, err
 	}
+	s.seedPreview(out)
 	res := s.auditSummary(out)
-	res["next"] = "Send the link to the client: they either share read-only access with Aftermorphe's Business ID or upload their CSV exports there."
+	res["next"] = "Send the link to the client. It shows their public Instagram snapshot straight away; they request read-only access for their ad account with one click, share Instagram as a partner (or upload CSV exports), and Studio pulls the data by itself once access is in."
 	return res, nil
 }
 
