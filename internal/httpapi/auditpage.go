@@ -467,7 +467,7 @@ dl.defs{display:grid;grid-template-columns:180px minmax(0,1fr);gap:8px 16px;font
 </section>{{end}}
 
 <section style="margin-top:34px"><div class="sub" style="margin-top:0">Connect in two steps <i>· read-only, about 3 minutes</i></div>
-<div class="card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px"><p class="small" style="margin:0"><b>Step-by-step guide</b> with every screen, what each status means and what to do if something doesn’t work (PDF, 3 pages).</p><a class="btn ghost" href="/guides/aftermorphe-audit-connection-guide.pdf" download>Download the guide</a></div>
+<div class="card" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:12px;margin-bottom:16px"><p class="small" style="margin:0"><b>Step-by-step guide</b> with screenshots of every screen, what each status means and what to do if something doesn’t work (PDF).</p><a class="btn ghost" href="/guides/aftermorphe-audit-connection-guide.pdf" download>Download the guide</a></div>
 <div class="grid g2">
 <div class="card step"><div class="stephead"><span class="stepno">1</span><h3>Your ad account</h3><span class="state" id="st-ad">Not added</span></div>
 <p class="small mute">Skip this if you don’t run ads or boost posts.</p>
@@ -476,7 +476,7 @@ dl.defs{display:grid;grid-template-columns:180px minmax(0,1fr);gap:8px 16px;font
 <p class="small mute" style="margin:0">Find it in <b>Ads Manager</b>: it’s the number under your account name at the top left, or after <code>act=</code> in the address bar.</p>
 <div id="reqMsg"></div>
 <p class="small" style="margin-bottom:0">Then approve it: Meta sends you a request from <b>Aftermorphe</b> in <b>Business Suite → Notifications</b> (also under <b>Settings → Requests</b>). Tap <b>Approve</b>; that’s it.</p>
-{{else}}<p class="small">In <b>Business Suite → Settings → Ad accounts</b>, choose your ad account → <b>Assign partner</b> → paste the Business ID from step 2 → <b>View performance</b>.</p>{{end}}
+{{else}}<p class="small">In <b>Business Suite → Settings → Business assets → Ad accounts</b>, choose your ad account → <b>Assign partner</b> → paste the Business ID from step 2 → <b>View performance</b>.</p>{{end}}
 </div>
 <div class="card step"><div class="stephead"><span class="stepno">2</span><h3>Your Instagram</h3><span class="state" id="st-ig">Waiting</span></div>
 <p class="small mute">Meta only lets you share Instagram yourself, so this one takes a few taps.</p>
@@ -484,7 +484,7 @@ dl.defs{display:grid;grid-template-columns:180px minmax(0,1fr);gap:8px 16px;font
 <ol class="steps small">
 <li>Open <b>business.facebook.com</b> → <b>Settings</b> → <b>Partners</b>.</li>
 <li><b>Add</b> → <b>Give a partner access to your assets</b> → paste the Business ID.</li>
-<li>Choose <b>Instagram accounts</b> → your account → turn on <b>Insights</b> only → <b>Assign</b>.</li>
+<li>Choose <b>Instagram accounts</b> → your account → turn on <b>Insights</b> only → <b>Assign assets</b>.</li>
 </ol>
 <button class="btn ghost" type="button" id="done">I’ve done this, check now</button></div>
 </div>
