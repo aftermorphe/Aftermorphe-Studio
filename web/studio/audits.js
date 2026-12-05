@@ -8,7 +8,7 @@ const P = window.AMP;
 const { esc, hd, api, toast, clientNames, pill } = P;
 const $ = s => document.querySelector(s);
 const AU = { sel: null, info: null, meta: null, assets: null, busy: '', showNew: false, ig: '', act: '', days: 90, skill: '', nClient: '', nHandle: '', nDays: '90' };
-const STEP = { 'Waiting for data': 'sky', 'Access given': 'lav', 'Data in': 'butter', Ready: 'sage', Shared: 'peach' };
+const STEP = { 'Waiting for data': 'sky', 'Access requested': 'pink', 'Access given': 'lav', 'Data in': 'butter', Ready: 'sage', Shared: 'peach' };
 const render = () => P.render();
 const list = () => (P.D().audits || []).slice().sort((a, b) => String(b.updated || b._edited).localeCompare(String(a.updated || a._edited)));
 const link = a => location.origin + '/a/' + a.token;
@@ -61,7 +61,7 @@ function pDetail() {
     ${as ? `${as.error ? `<p class="adminnote">${esc(as.error)}</p>` : ''}<div class="dform"><label>Instagram account<select data-au-f="ig"><option value="">None</option>${igOpts}${AU.ig && !igOpts.includes(AU.ig) ? `<option value="${esc(AU.ig)}" selected>${esc(AU.ig)}</option>` : ''}</select></label>
       <label>Ad account<select data-au-f="act"><option value="">None</option>${adOpts}${AU.act && !adOpts.includes(AU.act) ? `<option value="${esc(AU.act)}" selected>${esc(AU.act)}</option>` : ''}</select></label>
       <label>Period<select data-au-f="days">${[30, 60, 90, 180].map(n => `<option value="${n}"${+AU.days === n ? ' selected' : ''}>Last ${n} days</option>`).join('')}</select></label></div>
-      <p style="margin-top:10px"><button type="button" class="sbtn" data-au="pull"${AU.busy || (!AU.ig && !AU.act) ? ' disabled' : ''}>${AU.busy === 'pull' ? 'Pulling from Meta…' : 'Pull data'}</button></p>`
+      <p style="margin-top:10px"><button type="button" class="sbtn" data-au="pull"${AU.busy || (!AU.ig && !AU.act) ? ' disabled' : ''}>${AU.busy === 'pull' ? 'Pulling from Meta…' : 'Pull data'}</button> <button type="button" class="sbtn ghost" data-au="sync"${AU.busy ? ' disabled' : ''} title="Check what the client has shared, assign it to Studio and pull automatically">${AU.busy === 'sync' ? 'Checking…' : 'Check access'}</button></p>`
     : `<p class="note">See which of the client’s accounts Studio can read.</p><button type="button" class="sbtn ghost" data-au="assets"${AU.busy ? ' disabled' : ''}>${AU.busy === 'assets' ? 'Checking…' : 'Find their accounts'}</button>`}`
     : `<h3 class="auh">From Meta</h3><p class="note">Not connected yet. Add META_ACCESS_TOKEN and META_BUSINESS_ID on the server to pull data automatically (README → Audits). Until then, use the client’s uploads or upload exports here.</p>`;
   const dataLine = d.posts || d.ads ? `<p><b>${d.posts || 0}</b> posts · <b>${d.ads || 0}</b> ads${d.sources && d.sources.length ? ' · from ' + esc(d.sources.join(', ')) : ''}${d.account && d.account.followers > 0 ? ` · ${fmt(d.account.followers)} followers` : ''}</p>${(d.notes || []).length ? `<ul class="note">${d.notes.slice(-4).map(n => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}` : '<p class="note">No data yet.</p>';
@@ -108,6 +108,7 @@ document.addEventListener('click', e => {
     if (navigator.clipboard) navigator.clipboard.writeText(link(out.audit)).then(() => toast('Audit created. Client link copied.'), () => toast('Audit created.'));
   });
   if (k === 'assets') return act('assets', () => loadMeta(true));
+  if (k === 'sync') return act('sync', async () => { const out = await api('POST', '/api/audits/' + AU.sel + '/sync'); const c = out.connect || {}; const say = { connected: 'connected', shared: 'shared, assigning', requested: 'waiting for approval', waiting: 'not shared yet', none: 'not added' }; toast(`Instagram: ${say[c.instagram] || c.instagram}. Ad account: ${say[c.adAccount] || c.adAccount}.${c.pulling ? ' Pulling now.' : ''}${c.note ? ' ' + c.note : ''}`); await open(AU.sel); });
   if (k === 'pull') return act('pull', async () => { const out = await api('POST', '/api/audits/' + AU.sel + '/pull', { ig: AU.ig, adAccount: AU.act, days: +AU.days }); store(out.audit); toast(`Pulled ${out.posts} posts and ${out.ads} ads.`); await open(AU.sel); });
   if (k === 'write' || k === 'numbers') return act(k, async () => { const out = await api('POST', '/api/audits/' + AU.sel + '/analyze', { write: k === 'write', skill: AU.skill }); store(out.audit); AU.info.view = out.view; toast(k === 'write' ? 'Analysis written. The client’s link now shows the report.' : 'Numbers worked out.'); });
   if (k === 'deck') return act('deck', async () => { const out = await api('POST', '/api/audits/' + AU.sel + '/deck'); store(out.audit); toast('Deck saved to Drive.'); window.open(out.link, '_blank', 'noopener'); });

@@ -112,7 +112,7 @@ func TestAuditEndToEnd(t *testing.T) {
 		}
 		return string(b)
 	}
-	if p := pub(); !strings.Contains(p, "Give Aftermorphe read-only access") || !strings.Contains(p, "upload your exports") {
+	if p := pub(); !strings.Contains(p, "Connect in two steps") || !strings.Contains(p, "Upload your exports instead") {
 		t.Fatal("intake page missing its two options")
 	}
 	if res, _ := http.Get(e.srv.URL + "/a/not-a-real-token-123456"); res.StatusCode != 404 {

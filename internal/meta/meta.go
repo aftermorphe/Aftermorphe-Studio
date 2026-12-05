@@ -26,8 +26,11 @@ type Client struct {
 	Token    string // system user access token
 	Business string // Aftermorphe's Business Manager ID
 	Version  string // Graph API version, e.g. v25.0
-	Base     string // empty for graph.facebook.com; tests override
-	HTTP     *http.Client
+	// DiscoveryIG is one of Studio's own Instagram account IDs, used to read
+	// other accounts' public profiles. Empty: the first readable one.
+	DiscoveryIG string
+	Base        string // empty for graph.facebook.com; tests override
+	HTTP        *http.Client
 }
 
 // Configured reports whether a token is set.
@@ -55,19 +58,37 @@ func (c *Client) base() string {
 
 // get calls GET path with params and decodes the JSON reply into out.
 func (c *Client) get(ctx context.Context, path string, params url.Values, out any) error {
+	return c.do(ctx, http.MethodGet, path, params, out)
+}
+
+// post sends params as a form, as the Graph API expects for writes.
+func (c *Client) post(ctx context.Context, path string, params url.Values, out any) error {
+	return c.do(ctx, http.MethodPost, path, params, out)
+}
+
+func (c *Client) do(ctx context.Context, method, path string, params url.Values, out any) error {
 	if !c.Configured() {
 		return errors.New("Meta isn't connected: set META_ACCESS_TOKEN (a system user token) on the server")
 	}
-	u := path
-	if !strings.HasPrefix(path, "http") {
-		if params == nil {
-			params = url.Values{}
-		}
-		u = c.base() + "/" + strings.TrimLeft(path, "/") + "?" + params.Encode()
+	if params == nil {
+		params = url.Values{}
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	u := path
+	var body io.Reader
+	if !strings.HasPrefix(path, "http") {
+		u = c.base() + "/" + strings.TrimLeft(path, "/")
+		if method == http.MethodGet {
+			u += "?" + params.Encode()
+		} else {
+			body = strings.NewReader(params.Encode())
+		}
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u, body)
 	if err != nil {
 		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
 	req.Header.Set("Authorization", "Bearer "+c.Token)
 	hc := c.HTTP
@@ -79,7 +100,7 @@ func (c *Client) get(ctx context.Context, path string, params url.Values, out an
 		return fmt.Errorf("couldn't reach Meta: %w", err)
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
 	if resp.StatusCode >= 400 {
 		var e struct {
 			Error struct {
@@ -88,10 +109,13 @@ func (c *Client) get(ctx context.Context, path string, params url.Values, out an
 				Sub     int    `json:"error_subcode"`
 			} `json:"error"`
 		}
-		json.Unmarshal(body, &e)
+		json.Unmarshal(raw, &e)
 		return &Error{Code: e.Error.Code, Subcode: e.Error.Sub, Msg: friendly(e.Error.Code, e.Error.Message, resp.StatusCode)}
 	}
-	return json.Unmarshal(body, out)
+	if out == nil {
+		return nil
+	}
+	return json.Unmarshal(raw, out)
 }
 
 func friendly(code int, msg string, status int) string {
@@ -705,4 +729,184 @@ func (c *Client) AdInstagramAccounts(ctx context.Context, act string) ([]IGAccou
 		out = append(out, IGAccount{ID: id, Username: u.Username, Page: "found through ad account " + act, Ready: true})
 	}
 	return out, nil
+}
+
+// ---- public preview (Business Discovery) ----
+
+// Discover reads another Instagram professional account's public profile
+// and recent posts (likes, comments, and views where Meta gives them)
+// through Business Discovery. It runs as one of Studio's own Instagram
+// accounts (via) and needs no permission from the account looked up.
+// Reach, saves, shares and ads stay unknown until the client connects.
+func (c *Client) Discover(ctx context.Context, via, username string) (audit.Dataset, error) {
+	username = strings.TrimPrefix(strings.TrimSpace(username), "@")
+	d := audit.Dataset{Sources: []string{"Instagram public profile"}, Pulled: time.Now()}
+	if via == "" || username == "" {
+		return d, errors.New("public preview needs one of Studio's Instagram accounts and the client's username")
+	}
+	media := "media.limit(50){id,caption,like_count,comments_count,view_count,media_type,media_product_type,timestamp,permalink,media_url,thumbnail_url}"
+	fields := func(m string) string {
+		return "business_discovery.username(" + username + "){id,username,name,biography,followers_count,follows_count,media_count,profile_picture_url,website," + m + "}"
+	}
+	var out struct {
+		BD struct {
+			ID        string  `json:"id"`
+			Username  string  `json:"username"`
+			Name      string  `json:"name"`
+			Bio       string  `json:"biography"`
+			Followers float64 `json:"followers_count"`
+			Follows   float64 `json:"follows_count"`
+			Media     float64 `json:"media_count"`
+			Picture   string  `json:"profile_picture_url"`
+			Website   string  `json:"website"`
+			Posts     struct {
+				Data []struct {
+					mediaNode
+					Views *float64 `json:"view_count"`
+				} `json:"data"`
+			} `json:"media"`
+		} `json:"business_discovery"`
+	}
+	err := c.get(ctx, via, url.Values{"fields": {fields(media)}}, &out)
+	var me *Error
+	if err != nil && errors.As(err, &me) && me.Code == 100 && !strings.Contains(strings.ToLower(me.Msg), "username") {
+		// view_count isn't offered on every API version: ask without it.
+		err = c.get(ctx, via, url.Values{"fields": {fields(strings.Replace(media, "view_count,", "", 1))}}, &out)
+	}
+	if err != nil {
+		if errors.As(err, &me) && (me.Code == 110 || me.Code == 100) {
+			return d, fmt.Errorf("couldn't find @%s: it has to be a public Instagram business or creator account", username)
+		}
+		return d, err
+	}
+	b := out.BD
+	d.Account = audit.Account{ID: b.ID, Username: b.Username, Name: b.Name, Bio: b.Bio, Followers: b.Followers, Following: b.Follows, Media: b.Media, Picture: b.Picture, Website: b.Website}
+	for _, m := range b.Posts.Data {
+		t, _ := time.Parse(metaTime, m.Timestamp)
+		p := audit.Post{ID: m.ID, Caption: m.Caption, Permalink: m.Permalink, Time: t, Type: mediaType(m.mediaNode), Thumb: thumbOf(m.mediaNode),
+			Views: -1, Reach: -1, Likes: -1, Comments: -1, Saves: -1, Shares: -1, Follows: -1, AvgWatchSec: -1, SkipRate: -1, DurationSec: -1}
+		if m.Likes != nil {
+			p.Likes = float64(*m.Likes)
+		}
+		if m.Comments != nil {
+			p.Comments = float64(*m.Comments)
+		}
+		if m.Views != nil {
+			p.Views = *m.Views
+		}
+		d.Posts = append(d.Posts, p)
+	}
+	d.Notes = append(d.Notes, "Public profile only: likes, comments and views. Reach, saves, shares, reel watch time and ads need read-only access.")
+	return d, nil
+}
+
+// ---- access requests and assignment ----
+
+// RequestAdAccount asks the ad account's owner for read-only (ANALYZE)
+// access for Studio's business. The owner gets a request to approve in
+// Business Suite. Meta limits who may call this; a refusal comes back as an
+// error so the client can share access by hand instead.
+func (c *Client) RequestAdAccount(ctx context.Context, act string) error {
+	if c.Business == "" {
+		return errors.New("META_BUSINESS_ID isn't set")
+	}
+	act = strings.TrimSpace(act)
+	if !strings.HasPrefix(act, "act_") {
+		act = "act_" + act
+	}
+	return c.post(ctx, c.Business+"/client_ad_accounts", url.Values{"adaccount_id": {act}, "permitted_tasks": {`["ANALYZE"]`}}, nil)
+}
+
+// RequestPage asks a Facebook Page's owner for read-only (ANALYZE) access.
+func (c *Client) RequestPage(ctx context.Context, pageID string) error {
+	if c.Business == "" {
+		return errors.New("META_BUSINESS_ID isn't set")
+	}
+	return c.post(ctx, c.Business+"/client_pages", url.Values{"page_id": {strings.TrimSpace(pageID)}, "permitted_tasks": {`["ANALYZE"]`}}, nil)
+}
+
+// ClientAsset is an ad account, Page or Instagram account another business
+// has shared with Studio's business.
+type ClientAsset struct {
+	Kind     string `json:"kind"` // ad_account, page, instagram
+	ID       string `json:"id"`   // asset id (act_… for ad accounts)
+	Name     string `json:"name"`
+	Username string `json:"username,omitempty"` // Instagram only
+	Pending  bool   `json:"pending,omitempty"`  // requested, not approved yet
+}
+
+// ClientAssets lists what clients have shared with Studio's business, and
+// ad account requests still waiting for approval.
+func (c *Client) ClientAssets(ctx context.Context) ([]ClientAsset, error) {
+	if c.Business == "" {
+		return nil, errors.New("META_BUSINESS_ID isn't set")
+	}
+	type node struct {
+		ID       string `json:"id"`
+		Name     string `json:"name"`
+		Username string `json:"username"`
+	}
+	var out []ClientAsset
+	var firstErr error
+	for _, e := range []struct{ edge, kind, fields string }{
+		{"client_ad_accounts", "ad_account", "id,name"},
+		{"client_pages", "page", "id,name"},
+		{"client_instagram_assets", "instagram", "id,username,name"},
+		{"pending_client_ad_accounts", "ad_account", "id,name"},
+	} {
+		ns, err := all[node](ctx, c, c.Business+"/"+e.edge, url.Values{"fields": {e.fields}, "limit": {"100"}}, 1000, nil)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		for _, n := range ns {
+			id := n.ID
+			if e.kind == "ad_account" && !strings.HasPrefix(id, "act_") {
+				id = "act_" + id
+			}
+			out = append(out, ClientAsset{Kind: e.kind, ID: id, Name: n.Name, Username: n.Username, Pending: e.edge == "pending_client_ad_accounts"})
+		}
+	}
+	if len(out) == 0 && firstErr != nil {
+		return nil, firstErr
+	}
+	return out, nil
+}
+
+// Readable reports whether Studio's token can read an object now (an ad
+// account or Instagram account assigned to its system user).
+func (c *Client) Readable(ctx context.Context, id string) bool {
+	var x struct {
+		ID string `json:"id"`
+	}
+	return c.get(ctx, id, url.Values{"fields": {"id"}}, &x) == nil && x.ID != ""
+}
+
+// SystemUserID is the system user behind Studio's token.
+func (c *Client) SystemUserID(ctx context.Context) (string, error) {
+	var me struct {
+		ID string `json:"id"`
+	}
+	if err := c.get(ctx, "me", url.Values{"fields": {"id"}}, &me); err != nil {
+		return "", err
+	}
+	return me.ID, nil
+}
+
+// Assign gives Studio's system user read-only (ANALYZE) access to a shared
+// asset, so its token can read it. Meta only lets an admin (or an admin
+// system user) do this; a refusal says so.
+func (c *Client) Assign(ctx context.Context, a ClientAsset, userID string) error {
+	v := url.Values{"user": {userID}, "tasks": {`["ANALYZE"]`}}
+	if a.Kind == "ad_account" {
+		v.Set("business", c.Business)
+	}
+	err := c.post(ctx, a.ID+"/assigned_users", v, nil)
+	var me *Error
+	if err != nil && errors.As(err, &me) && (me.Code == 200 || me.Code == 10 || me.Code == 3) {
+		return fmt.Errorf("Studio's system user isn't allowed to assign accounts to itself: in Business Settings → System users, give it the Admin role (or assign %s by hand): %w", a.Name, err)
+	}
+	return err
 }

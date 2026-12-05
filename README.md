@@ -175,6 +175,10 @@ Uploads work without any of this. To pull data automatically:
 5. **Each new client:** after they share access, go to Business Settings → System users → Studio → **Assign assets** and add their Instagram account (Insights), ad account (View performance) and Page if they have one. In Studio, **Find their accounts** lists what's shared and whether it's assigned yet.
    - **No Facebook Page is needed.** Studio reads Instagram straight from the account ID (a `17841…` number). Accounts without a Page are found through the ads that run as them; if the client runs no ads, paste the account ID when pulling.
    - **Shared ad accounts:** when an ad account also runs ads for other brands, Studio keeps only the ads that promote the client's own posts (matched by post ID or link) and says how many were left out.
+6. **Easier connection for clients** (the client's page does this by itself):
+   - **Public snapshot from the handle alone:** Business Discovery reads the client's public profile and recent posts (followers, likes, comments, views) without any permission from them. It runs as one of Aftermorphe's own Instagram accounts: set `META_DISCOVERY_IG` to that account's ID (a `17841…` number assigned to the Studio system user), or leave it empty to use the first Instagram account Studio can read.
+   - **Requested access:** the client enters their ad account ID and Studio sends Meta's read-only (ANALYZE) access request; they approve it in Business Suite. Instagram can't be requested through the API, so they share it once as a partner (the page shows three steps). Meta limits who may send these requests; if it refuses, the page says so and the client shares by hand.
+   - **Automatic assignment and pull:** Studio checks what has been shared (every minute while the client's page is open, or with **Check access**), assigns it to its system user and pulls the data. Assigning needs the system user to have the **Admin** role in Business Settings → System users; with Employee, assign the accounts by hand.
 
 ## Admin password: change, forgot, reset
 

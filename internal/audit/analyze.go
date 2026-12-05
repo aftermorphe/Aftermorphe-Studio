@@ -40,6 +40,8 @@ type PostCard struct {
 	ER        float64   `json:"er"`
 	Saves     float64   `json:"saves"`
 	Shares    float64   `json:"shares"`
+	Likes     float64   `json:"likes,omitempty"`
+	Comments  float64   `json:"comments,omitempty"`
 	// Paid results from ads promoting this post (Instagram's own post
 	// numbers count organic activity only).
 	PaidSpend        float64 `json:"paidSpend,omitempty"`
@@ -156,10 +158,11 @@ func score(p Post) float64 {
 	if known(p.Reach) && p.Reach > 0 {
 		return p.Reach
 	}
-	if known(p.Views) {
+	if known(p.Views) && p.Views > 0 {
 		return p.Views
 	}
-	return 0
+	// Public data only (no reach or views): compare by interactions.
+	return interactions(p)
 }
 
 func interactions(p Post) float64 { return add(p.Likes, p.Comments, p.Saves, p.Shares) }
@@ -423,12 +426,19 @@ func reelsReport(reels []Post, fol float64) ReelsReport {
 }
 
 func ranked(posts []Post, fol float64) (top, bottom []PostCard) {
-	cards := make([]PostCard, 0, len(posts))
-	for _, p := range posts {
-		cards = append(cards, PostCard{ID: p.ID, Type: p.Type, Hook: Hook(p.Caption), Permalink: p.Permalink, Thumb: p.Thumb, Time: p.Time, Reach: p.Reach, Views: p.Views, ER: round2(er(p, fol)), Saves: p.Saves, Shares: p.Shares})
+	type scored struct {
+		c PostCard
+		s float64
 	}
-	sc := func(c PostCard) float64 { return score(Post{Reach: c.Reach, Views: c.Views}) }
-	sort.SliceStable(cards, func(i, j int) bool { return sc(cards[i]) > sc(cards[j]) })
+	all := make([]scored, 0, len(posts))
+	for _, p := range posts {
+		all = append(all, scored{PostCard{ID: p.ID, Type: p.Type, Hook: Hook(p.Caption), Permalink: p.Permalink, Thumb: p.Thumb, Time: p.Time, Reach: p.Reach, Views: p.Views, ER: round2(er(p, fol)), Saves: p.Saves, Shares: p.Shares, Likes: p.Likes, Comments: p.Comments}, score(p)})
+	}
+	sort.SliceStable(all, func(i, j int) bool { return all[i].s > all[j].s })
+	cards := make([]PostCard, len(all))
+	for i, x := range all {
+		cards[i] = x.c
+	}
 	n := min(5, len(cards)/2)
 	if len(cards) == 1 {
 		n = 1
