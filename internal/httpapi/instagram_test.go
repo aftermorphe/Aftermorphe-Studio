@@ -70,6 +70,11 @@ func newFakeGraph(t *testing.T) *fakeGraph {
 			w.Write([]byte(`{"id":"1789000"}`))
 		case p == "1789000":
 			w.Write([]byte(`{"permalink":"https://www.instagram.com/p/ABC/"}`))
+		case p == "18000000000000001": // a live carousel, for importing its end card
+			w.Write([]byte(`{"media_type":"CAROUSEL_ALBUM","children":{"data":[{"media_type":"IMAGE","media_url":"` + g.URL + `/slide.jpg"},{"media_type":"IMAGE","media_url":"` + g.URL + `/slide.jpg"}]}}`))
+		case r.URL.Path == "/slide.jpg":
+			w.Header().Set("Content-Type", "image/jpeg")
+			w.Write(testJPG)
 		case strings.HasSuffix(p, "/content_publishing_limit"):
 			w.Write([]byte(`{"data":[{"quota_usage":2,"config":{"quota_total":100}}]}`))
 		case p == "17841400000000001":

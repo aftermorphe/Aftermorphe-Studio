@@ -510,3 +510,9 @@ a.sbtn{display:inline-flex;align-items:center;justify-content:center;text-decora
 @media(max-width:600px){.anfun>div{grid-template-columns:minmax(0,1fr) 4em;grid-template-areas:"l n" "b b" "s s"}}
 .hbars.wide .hbar{grid-template-columns:minmax(0,10em) minmax(0,1fr) auto}.hbars.wide .hbar span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .antabs .sseg button{white-space:nowrap}
+.igec{display:flex;gap:18px;align-items:flex-start;flex-wrap:wrap}
+.igecimg{flex:none;width:132px;aspect-ratio:4/5;border-radius:12px;overflow:hidden;background:var(--bg);display:grid;place-items:center;color:var(--mute);font-size:13px;border:1px solid var(--line)}
+.igecimg img{width:100%;height:100%;object-fit:cover}
+.igecform{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}.igecform label{display:grid;gap:4px;font-size:13px;font-weight:600}
+.igecform select,.igecform input{min-height:42px;border-radius:10px;border:1.5px solid var(--line);background:var(--paper);color:var(--ink);font:500 14px var(--tx);padding:0 10px;max-width:22em}.igecform input{width:5em}
+.igeccp{display:flex;align-items:center;gap:10px;min-height:44px;font-weight:500}.igecmini{width:36px;height:45px;object-fit:cover;border-radius:6px}

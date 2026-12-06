@@ -105,6 +105,7 @@ var Specs = []Spec{
 		{Key: "media", Prop: "Media (Drive links)", Kind: Text, Max: 4000},
 		{Key: "account", Prop: "Instagram account ID", Kind: Text, Max: 30},
 		{Key: "ai", Prop: "AI-generated label", Kind: Checkbox},
+		{Key: "endCard", Prop: "Add end card", Kind: Checkbox},
 		{Key: "igId", Prop: "Instagram post ID", Kind: Text, Max: 40},
 		{Key: "link", Prop: "Instagram link", Kind: URL},
 		{Key: "error", Prop: "Publish error", Kind: Text, Max: 500},
