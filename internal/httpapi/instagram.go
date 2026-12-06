@@ -574,14 +574,3 @@ func (s *server) toolListMedia(ctx context.Context, a map[string]any) (any, erro
 	}
 	return map[string]any{"area": area, "files": list}, nil
 }
-
-func (s *server) toolPublishPost(ctx context.Context, a map[string]any) (any, error) {
-	if ok, _ := a["confirm"].(bool); !ok {
-		return nil, errors.New("publishing is public: show the user the caption and media, and call again with confirm: true once they say yes")
-	}
-	rec, err := s.publishPost(ctx, arg(a, "id"))
-	if err != nil {
-		return nil, err
-	}
-	return map[string]any{"published": postSummary(rec)}, nil
-}

@@ -37,7 +37,7 @@ function pInsta() {
   if (!IG.info && !IG.err) loadIG();
   const i = IG.info || {}, prof = i.profile;
   const btns = `<button type="button" class="sbtn ghost" data-ig="refresh">Refresh</button><button type="button" class="sbtn" data-ig="new">+ New post</button>`;
-  let h = hd('Instagram', prof ? '@' + esc(prof.username) : 'publishing', prof ? 'Plan, schedule and publish posts; Claude sees and edits the same plan through the Studio connector.' : '', btns);
+  let h = hd('Instagram', prof ? '@' + esc(prof.username) : 'publishing', prof ? 'Claude drafts posts through the Studio connector; you schedule and publish them here.' : '', btns);
   if (IG.err) return h + `<div class="spanel"><p>${esc(IG.err)}</p></div>`;
   if (!IG.info) return h + '<p class="sempty">Loading…</p>';
   if (!i.configured || !i.account) {
