@@ -118,6 +118,21 @@ Aftermorphe Studio/
 
 Each of those has `01 Brand assets`, `02 Images`, `03 Videos`, `04 Audio`, `05 Decks & docs`, `06 Audits`. Generated images go to `02 Images`; uploads on the project page go to the folder you pick (videos and audio are filed by type). The client's folder link is saved in their **Drive folder** field.
 
+## Instagram: plan, schedule and publish
+
+**Plan → Instagram** shows the connected account (followers, posts, today's API publishing allowance), the queue of planned posts and how recent posts did (likes, comments, reach, saves). **+ New post** opens the composer: caption (2,200 characters, 30 hashtags), format, date and time (India time), an AI-generated label, and media picked from the brand's Drive folders (up to 10 images for a carousel, or one video for a reel). **Save draft**, **Mark ready**, **Schedule** or **Publish now** (asks to confirm, because it's public).
+
+Posts are the content plan's records, so the Content planner, this page and Claude (through the Studio connector: `instagram_overview`, `list_media`, `create_record`/`update_record` on posts, `publish_post` with `confirm: true` after you say yes) all work on the same list. A post with status **Scheduled**, media and a date is published at its time (10:00 if no time is set); it becomes **Posted** with its Instagram link, or **Failed** with Meta's reason. Meta fetches the media from short-lived signed links to Studio (`/m/...`), and PNGs are sent as JPEG.
+
+Each running Studio instance checks for due posts every minute. Cloud Run stops idle instances, so add a **Cloud Scheduler** job that calls the private link shown at the bottom of the Instagram page every 5 minutes (HTTP POST, no body). A post is claimed in Notion before it's sent, so two instances can't publish it twice.
+
+**Set up publishing (once).**
+1. In Business Suite → Settings → Business assets → **Instagram profiles**, add @aftermorphe to the Aftermorphe portfolio (log in to Instagram when asked).
+2. On @aftermorphe, **Assign people** → AuditReader with **Content** and **Insights**.
+3. In the developer app, make sure the Instagram publishing permission is available (Use cases → Instagram), then on AuditReader **Generate token** again with `instagram_content_publish` added to the existing permissions.
+4. Paste the new token, and @aftermorphe's Instagram account ID (17841…), in **Connect → Integrations → Meta** (this needs `INTEGRATIONS_SECRET`; or update the `META_ACCESS_TOKEN` secret and set `META_PUBLISH_IG`).
+5. Add the Cloud Scheduler job above.
+
 ## Integrations: API keys from Studio
 
 **Connect → Integrations** takes the API keys for generative providers: OpenAI (images now, Sora video later), Google Gemini API (Veo, Imagen), ElevenLabs (voice, music, sound effects), Suno (music, through the API service you use) and Seedance (BytePlus ModelArk video). Paste a key and **Save**; **Test key** checks it with a free read-only call (OpenAI, Google, ElevenLabs). Keys are never sent back to the browser, only their last 4 characters, and a new key works straight away without a redeploy. A key saved here wins over the same key set as a server setting (e.g. `OPENAI_API_KEY`); **Remove** goes back to the server setting.
@@ -232,6 +247,7 @@ New passwords are stored as PBKDF2 hashes, never in plain text; older versions a
 | `ANTHROPIC_API_KEY` | no | Optional: turns on "Qualify with Claude" and "Paste a DM" in the lead drawer (API billing). Not needed for the Claude connector |
 | `ANTHROPIC_MODEL` | no | Defaults to `claude-sonnet-5-5` |
 | `OPENAI_API_KEY` | no | Turns on Generate and the image tools (OpenAI API billing); a key saved in Integrations replaces it |
+| `META_PUBLISH_IG` | no | Instagram account ID to post to (or set it in Integrations → Meta) |
 | `INTEGRATIONS_SECRET` | no | Secret Manager secret for keys pasted on the Integrations page (e.g. `STUDIO_INTEGRATIONS`) |
 | `OPENAI_IMAGE_DRAFT_MODEL`, `OPENAI_IMAGE_FINAL_MODEL`, `OPENAI_IMAGE_GPT2_MODEL` | no | Default `gpt-image-2.6-flare`, `gpt-image-2.6-sunburst` and `gpt-image-2` |
 | `META_ACCESS_TOKEN` | for audits from Meta | System user token from your Business Manager (read-only permissions; see Audits) |

@@ -70,11 +70,24 @@ func (s *server) loggedFile(id string) bool {
 	return false
 }
 
+// postMedia reports whether a file is attached to a content-plan post.
+func (s *server) postMedia(id string) bool {
+	list, _ := s.Coll.List("posts")
+	for _, r := range list {
+		for _, m := range mediaIDs(recStr(r, "media")) {
+			if m == id {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // imagesThumb serves a JPEG of a generated image from Drive: 640 px on the
 // long side by default, or ?w= up to 2048 for the full-screen viewer.
 func (s *server) imagesThumb(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if id == "" || strings.ContainsAny(id, "/?&") || !(s.assets.has(id) || s.loggedFile(id)) {
+	if id == "" || strings.ContainsAny(id, "/?&") || !(s.assets.has(id) || s.loggedFile(id) || s.postMedia(id)) {
 		writeErr(w, http.StatusNotFound, "no such image")
 		return
 	}

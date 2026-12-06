@@ -29,9 +29,10 @@ type SecretAPI interface {
 type Field struct {
 	Key    string `json:"key"`
 	Label  string `json:"label"`
-	Secret bool   `json:"secret"`         // shown only as its last 4 characters
-	Env    string `json:"env,omitempty"`  // server setting used when Studio has no value
-	Hint   string `json:"hint,omitempty"` // placeholder text
+	Secret bool   `json:"secret"`           // shown only as its last 4 characters
+	Env    string `json:"env,omitempty"`    // server setting used when Studio has no value
+	Hint   string `json:"hint,omitempty"`   // placeholder text
+	Digits bool   `json:"digits,omitempty"` // only digits allowed (an ID)
 }
 
 // Cap is something a provider is used for; Live means Studio uses it today.
@@ -66,6 +67,18 @@ var Providers = []Provider{
 				base = "https://api.openai.com/v1"
 			}
 			return probe(ctx, c, base+"/models", map[string]string{"Authorization": "Bearer " + v("key")})
+		}},
+	{ID: "meta", Name: "Meta (Instagram & Ads)", Blurb: "Aftermorphe's system user token: audits, and posting to Instagram from Studio and Claude.",
+		Docs: "https://business.facebook.com/latest/settings/system_users",
+		Caps: []Cap{{"Audits", true}, {"Instagram publishing", true}, {"Instagram insights", true}},
+		Fields: []Field{{Key: "token", Label: "System user token", Secret: true, Env: "META_ACCESS_TOKEN", Hint: "EAA..."},
+			{Key: "account", Label: "Instagram account ID to post to", Env: "META_PUBLISH_IG", Hint: "17841...", Digits: true}},
+		test: func(ctx context.Context, c *http.Client, v func(string) string) error {
+			base := strings.TrimRight(v("base"), "/")
+			if base == "" {
+				base = "https://graph.facebook.com/v25.0"
+			}
+			return probe(ctx, c, base+"/me?fields=id", map[string]string{"Authorization": "Bearer " + v("token")})
 		}},
 	{ID: "google", Name: "Google AI (Gemini API)", Blurb: "Veo for video and Imagen for images.",
 		Docs:   "https://aistudio.google.com/apikey",
@@ -270,6 +283,9 @@ func (s *Store) Set(ctx context.Context, id string, in map[string]string) error 
 		}
 		if len(v) > MaxValue || strings.ContainsAny(v, "\r\n") {
 			return fmt.Errorf("%s doesn't look right", f.Label)
+		}
+		if f.Digits && strings.Trim(v, "0123456789") != "" {
+			return fmt.Errorf("%s should be digits only", f.Label)
 		}
 		if k == "base" && !strings.HasPrefix(v, "https://") {
 			return errors.New("the API address must start with https://")

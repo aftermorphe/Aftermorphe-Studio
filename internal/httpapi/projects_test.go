@@ -48,7 +48,7 @@ func newMemDrive(t *testing.T) *memDrive {
 
 func (f *memDrive) add(name, mimeType string, parents []string, data []byte) *driveItem {
 	f.n++
-	it := &driveItem{ID: fmt.Sprintf("id%08d", f.n), Name: name, Mime: mimeType, Parents: parents, Data: data}
+	it := &driveItem{ID: fmt.Sprintf("1drv%024d", f.n), Name: name, Mime: mimeType, Parents: parents, Data: data}
 	f.items[it.ID] = it
 	return it
 }
@@ -110,6 +110,13 @@ func (f *memDrive) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", it.Mime)
 		w.Write(it.Data)
+	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/drive/files/"):
+		it := f.items[strings.TrimPrefix(r.URL.Path, "/drive/files/")]
+		if it == nil {
+			http.Error(w, `{"error":{"message":"not found"}}`, 404)
+			return
+		}
+		json.NewEncoder(w).Encode(it.json())
 	case r.Method == http.MethodPatch && strings.HasPrefix(r.URL.Path, "/drive/files/"):
 		it := f.items[strings.TrimPrefix(r.URL.Path, "/drive/files/")]
 		if it == nil {

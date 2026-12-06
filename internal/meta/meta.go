@@ -23,9 +23,12 @@ import (
 
 // Client calls the Graph API.
 type Client struct {
-	Token    string // system user access token
-	Business string // Aftermorphe's Business Manager ID
-	Version  string // Graph API version, e.g. v25.0
+	Token string // system user access token
+	// TokenFunc, when set, supplies the token (Studio's Integrations page);
+	// Token is the fallback.
+	TokenFunc func() string
+	Business  string // Aftermorphe's Business Manager ID
+	Version   string // Graph API version, e.g. v25.0
 	// DiscoveryIG is one of Studio's own Instagram account IDs, used to read
 	// other accounts' public profiles. Empty: the first readable one.
 	DiscoveryIG string
@@ -34,7 +37,16 @@ type Client struct {
 }
 
 // Configured reports whether a token is set.
-func (c *Client) Configured() bool { return c != nil && c.Token != "" }
+func (c *Client) Configured() bool { return c != nil && c.token() != "" }
+
+func (c *Client) token() string {
+	if c.TokenFunc != nil {
+		if t := c.TokenFunc(); t != "" {
+			return t
+		}
+	}
+	return c.Token
+}
 
 // Error is a Graph API error, with a plain-language message.
 type Error struct {
@@ -68,7 +80,7 @@ func (c *Client) post(ctx context.Context, path string, params url.Values, out a
 
 func (c *Client) do(ctx context.Context, method, path string, params url.Values, out any) error {
 	if !c.Configured() {
-		return errors.New("Meta isn't connected: set META_ACCESS_TOKEN (a system user token) on the server")
+		return errors.New("Meta isn't connected: paste a system user token in Studio → Integrations → Meta")
 	}
 	if params == nil {
 		params = url.Values{}
@@ -90,7 +102,7 @@ func (c *Client) do(ctx context.Context, method, path string, params url.Values,
 	if body != nil {
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
-	req.Header.Set("Authorization", "Bearer "+c.Token)
+	req.Header.Set("Authorization", "Bearer "+c.token())
 	hc := c.HTTP
 	if hc == nil {
 		hc = &http.Client{Timeout: 45 * time.Second}

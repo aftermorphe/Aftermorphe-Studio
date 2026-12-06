@@ -63,6 +63,11 @@ var (
 	offerCats  = []string{"Content", "Ads", "SEO", "Web & brand"}
 )
 
+// PostStatuses are the content plan's statuses. Scheduled Instagram posts
+// with media are published at their date and time; Publishing and Failed are
+// set by Studio.
+var PostStatuses = []string{"Idea", "Drafting", "Ready", "Scheduled", "Publishing", "Posted", "Failed"}
+
 // Specs is every collection Studio knows.
 var Specs = []Spec{
 	{Key: "clients", Title: "Clients", Fields: []Field{
@@ -94,8 +99,15 @@ var Specs = []Spec{
 		{Key: "platform", Prop: "Platform", Kind: Select, Options: []string{"Instagram", "LinkedIn", "YouTube", "Facebook", "Blog", "Ads"}},
 		{Key: "format", Prop: "Format", Kind: Select, Options: []string{"Carousel", "Reel", "Story", "Static", "UGC", "Blog"}},
 		{Key: "date", Prop: "Publish date", Kind: Date},
-		{Key: "status", Prop: "Status", Kind: Select, Options: []string{"Idea", "Drafting", "Ready", "Scheduled", "Posted"}},
+		{Key: "status", Prop: "Status", Kind: Select, Options: PostStatuses},
 		{Key: "notes", Prop: "Caption / notes", Kind: Text},
+		{Key: "time", Prop: "Publish time", Kind: Text, Max: 5},
+		{Key: "media", Prop: "Media (Drive links)", Kind: Text, Max: 4000},
+		{Key: "account", Prop: "Instagram account ID", Kind: Text, Max: 30},
+		{Key: "ai", Prop: "AI-generated label", Kind: Checkbox},
+		{Key: "igId", Prop: "Instagram post ID", Kind: Text, Max: 40},
+		{Key: "link", Prop: "Instagram link", Kind: URL},
+		{Key: "error", Prop: "Publish error", Kind: Text, Max: 500},
 	}},
 	{Key: "tasks", Title: "Tasks", Fields: []Field{
 		{Key: "title", Prop: "Task", Kind: Title}, {Key: "due", Prop: "Due", Kind: Date},

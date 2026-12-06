@@ -25,7 +25,7 @@ const invStatus = x => x.status === 'Paid' ? 'Paid' : (x.status === 'Sent' && x.
 
 const NAV = [
   [null, [['Home', 'home']]],
-  ['Plan', [['Content planner', 'plan'], ['Tasks', 'tasks']]],
+  ['Plan', [['Content planner', 'plan'], ['Instagram', 'insta'], ['Tasks', 'tasks']]],
   ['Clients', [['Leads', 'leads'], ['Clients', 'clients'], ['Campaigns', 'camps'], ['Audits', 'audits']]],
   ['Money', [['Numbers', 'numbers'], ['Invoices', 'inv']]],
   ['Website', [['Testimonials', 'site-t'], ['Work', 'site-w'], ['Prices', 'site-p']]],
