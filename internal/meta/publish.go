@@ -256,3 +256,26 @@ func (c *Client) Profile(ctx context.Context, igID string) (Profile, error) {
 	}
 	return Profile{ID: r.ID, Username: r.Username, Name: r.Name, Followers: r.Followers, Posts: r.Media, Picture: r.Picture}, nil
 }
+
+// Slide is one image or video of a published post.
+type Slide struct {
+	Type string `json:"media_type"`
+	URL  string `json:"media_url"`
+}
+
+// Slides lists a post's images and videos in order (one for a single post).
+func (c *Client) Slides(ctx context.Context, mediaID string) ([]Slide, error) {
+	var one struct {
+		Slide
+		Children struct {
+			Data []Slide `json:"data"`
+		} `json:"children"`
+	}
+	if err := c.get(ctx, mediaID, url.Values{"fields": {"media_type,media_url,children{media_type,media_url}"}}, &one); err != nil {
+		return nil, err
+	}
+	if len(one.Children.Data) > 0 {
+		return one.Children.Data, nil
+	}
+	return []Slide{one.Slide}, nil
+}

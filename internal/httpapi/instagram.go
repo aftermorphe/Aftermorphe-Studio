@@ -133,6 +133,7 @@ func (s *server) postItems(ctx context.Context, rec coll.Rec) ([]meta.MediaItem,
 	if len(ids) == 0 {
 		return nil, errors.New("add images or a video to the post first")
 	}
+	ids = s.withEndCard(ctx, rec, ids)
 	if strings.TrimSpace(s.PublicURL) == "" || strings.Contains(s.PublicURL, "localhost") {
 		return nil, errors.New("PUBLIC_URL must be Studio's public address, so Instagram can fetch the media")
 	}
@@ -549,6 +550,11 @@ func (s *server) toolInstagram(ctx context.Context, a map[string]any) (any, erro
 		}
 	}
 	res["queue"] = queue
+	if f, ok, err := s.endCard(ctx, ""); err == nil {
+		ec := endCardJSON(f, ok)
+		ec["note"] = "Posts with endCard true get this image as their last slide when published (not reels or stories); don't add it to media yourself."
+		res["endCard"] = ec
+	}
 	if !s.Meta.Configured() {
 		res["note"] = "Meta isn't connected: the system user token goes in Studio → Integrations → Meta."
 	} else if str(out["account"]) == "" {
