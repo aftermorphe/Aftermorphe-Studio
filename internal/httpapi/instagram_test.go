@@ -226,10 +226,3 @@ func TestDueAtAndMediaIDs(t *testing.T) {
 		t.Fatalf("mediaIDs: %v", ids)
 	}
 }
-
-func TestMCPPublishNeedsConfirm(t *testing.T) {
-	s := &server{}
-	if _, err := s.toolPublishPost(t.Context(), map[string]any{"id": "x"}); err == nil || !strings.Contains(err.Error(), "confirm") {
-		t.Fatalf("publish without confirm: %v", err)
-	}
-}

@@ -45,7 +45,7 @@ Create and update records only when the user asks. send_email sends immediately 
 For decks and carousels: draft the outline (get_skill has the house style), then either call build_deck for a branded PowerPoint saved to Drive, or use the Canva connector if the user wants a Canva design on their brand kit.
 For campaign images: read the "Ad image prompts" skill, write the brief, and show it to the user before calling generate_images, because every run costs money. Start with model flare (drafts); a sunburst run (final quality) also needs the user's explicit yes and approved: true. Product photos and references must be files in the Studio Drive folder (list_records type files); refer to them by id or link. Images are saved to Drive and logged under list_records type generations.
 For client audits (Instagram and Meta Ads): create_audit gives a private link for the client to share read-only access or upload exports; run_audit works out the numbers (pull: true reads fresh data from Meta); then either write the analysis yourself from the report, using only its numbers and the audit skill, and save it with save_audit_analysis, or pass write: true to run_audit. make_audit_deck saves a deck to Drive. The client's link shows the finished report.
-For Instagram: instagram_overview shows the account, recent posts with their numbers and the queue. To plan a post, create or update a 'posts' record with platform Instagram, a caption in notes, format, media (Drive links from list_media, one per line; up to 10 for a carousel, one video for a reel), date and time (24-hour, India time). Status Scheduled makes Studio publish it at that time; Ready keeps it as an approved draft. publish_post posts right away and is public: show the user the exact caption and media and get a clear yes before calling it with confirm: true, and before setting a post to Scheduled. Read the content and hook skills when writing captions.`
+For Instagram: instagram_overview shows the account, recent posts with their numbers and the queue. To plan a post, create or update a 'posts' record with platform Instagram, a caption in notes, format, media (Drive links from list_media, one per line; up to 10 for a carousel, one video for a reel), date and time (24-hour, India time). Save posts as Drafting, or Ready when the user is happy with them. Scheduling and publishing happen only in the Studio panel (Studio → Instagram): you can't set a post to Scheduled or publish it, and changing a scheduled post sends it back to Ready for the user to schedule again. Read the content and hook skills when writing captions.`
 
 // mcpToken is the connector token, derived from the session secret.
 // Changing SESSION_SECRET changes it (and signs everyone out).
@@ -316,7 +316,7 @@ var (
 var recordKeys = map[string]string{"clients": "clients", "campaigns": "camps", "invoices": "inv", "tasks": "tasks", "posts": "posts", "designs": "designs", "prices": "prices", "testimonials": "testimonials", "work": "work", "generations": "gens", "audits": "audits"}
 
 // imageTools take longer than the other tools: a run can take minutes.
-var imageTools = map[string]bool{"publish_post": true, "generate_images": true, "edit_image": true, "run_audit": true, "make_audit_deck": true, "save_audit_analysis": true}
+var imageTools = map[string]bool{"generate_images": true, "edit_image": true, "run_audit": true, "make_audit_deck": true, "save_audit_analysis": true}
 
 func mcpTools() []mcpTool {
 	listTypes := []string{"leads", "files"}
@@ -342,7 +342,7 @@ func mcpTools() []mcpTool {
 			schema(map[string]any{"id": jStr, "stage": enum("", leads.Stages...), "lost_reason": enum("Required when stage is Lost", leads.LostReasons...), "follow_up": jDate, "next_action": jStr,
 				"temperature": enum("", leads.Temps...), "budget": jNum, "currency": enum("", "INR", "USD"), "add_note": jStr}, "id"), editOK},
 		{"log_activity", "Log on a lead", "Add an entry to a lead's timeline, e.g. a call summary.", schema(map[string]any{"lead_id": jStr, "type": enum("", leads.ActTypes[:6]...), "text": jStr}, "lead_id", "text"), addOK},
-		{"create_record", "Add a record", "Add a client, campaign, invoice, task or content-plan post. Use list_records first to see the field names.",
+		{"create_record", "Add a record", "Add a client, campaign, invoice, task or content-plan post. Use list_records first to see the field names. Posts can be saved as Idea, Drafting or Ready; only Studio schedules and publishes.",
 			schema(map[string]any{"type": enum("", editable...), "fields": jObj}, "type", "fields"), addOK},
 		{"update_record", "Update a record", "Change fields on a client, campaign, invoice, task or post. Only the fields given change.",
 			schema(map[string]any{"type": enum("", editable...), "id": jStr, "fields": jObj}, "type", "id", "fields"), editOK},
@@ -386,8 +386,6 @@ func mcpTools() []mcpTool {
 				"plan":            map[string]any{"type": "array", "items": schema(map[string]any{"label": jStr, "items": jStrs}, "label", "items")}}, "headline", "summary", "recommendations")}, "audit", "analysis"), editOK},
 		{"instagram_overview", "Instagram overview", "The connected Instagram account (followers, posts), today's publishing allowance, recent posts with likes, comments, reach, views, saves and shares, and the content-plan queue (scheduled, ready and failed posts).", schema(map[string]any{"fresh": map[string]any{"type": "boolean", "description": "Re-read from Meta instead of the 10-minute cache"}}), readOK},
 		{"list_media", "List media for posts", "Images and videos in a brand's Drive folders (02 Images, 03 Videos, 01 Brand assets) to attach to Instagram posts. Use the links in a post's media field.", schema(map[string]any{"client": map[string]any{"type": "string", "description": "Client name; empty for Aftermorphe's own brand"}}), readOK},
-		{"publish_post", "Publish a post to Instagram", "Publish a content-plan post to Instagram now. This is public and can't be undone from Studio. Only after the user approved the exact caption and media; pass confirm: true.",
-			schema(map[string]any{"id": map[string]any{"type": "string", "description": "Post id (list_records type posts)"}, "confirm": map[string]any{"type": "boolean", "description": "true only after the user said yes to publishing this post"}}, "id", "confirm"), sendOK},
 		{"make_audit_deck", "Make an audit deck", "Build a branded PowerPoint of an audit (after the analysis is written) and save it to the Drive folder.", schema(map[string]any{"audit": jStr}, "audit"), addOK},
 	}
 }
@@ -410,7 +408,7 @@ func init() {
 		"generate_images": (*server).toolGenerateImages, "edit_image": (*server).toolEditImage,
 		"create_audit": (*server).toolCreateAudit, "run_audit": (*server).toolRunAudit, "audit_data": (*server).toolAuditData,
 		"save_audit_analysis": (*server).toolSaveAuditAnalysis, "make_audit_deck": (*server).toolAuditDeck,
-		"instagram_overview": (*server).toolInstagram, "list_media": (*server).toolListMedia, "publish_post": (*server).toolPublishPost,
+		"instagram_overview": (*server).toolInstagram, "list_media": (*server).toolListMedia,
 	}
 }
 
@@ -740,10 +738,31 @@ func (s *server) recordFor(a map[string]any) (string, coll.Rec, error) {
 	return key, rec, nil
 }
 
+// claudePostFields keeps scheduling and publishing in the Studio panel:
+// through the connector a post can be drafted or marked Ready, never
+// Scheduled, and the fields Studio sets when it publishes are off limits.
+func claudePostFields(r coll.Rec) error {
+	switch str(r["status"]) {
+	case "Scheduled", "Publishing", "Posted", "Failed":
+		return fmt.Errorf("status %s is set in Studio: Claude can save posts as Idea, Drafting or Ready, and Sagnik schedules or publishes them in Studio → Instagram", str(r["status"]))
+	}
+	for _, k := range []string{"igId", "link", "error"} {
+		if _, ok := r[k]; ok {
+			return fmt.Errorf("%s is set by Studio when a post is published", k)
+		}
+	}
+	return nil
+}
+
 func (s *server) toolCreateRecord(ctx context.Context, a map[string]any) (any, error) {
 	key, rec, err := s.recordFor(a)
 	if err != nil {
 		return nil, err
+	}
+	if key == "posts" {
+		if err := claudePostFields(rec); err != nil {
+			return nil, err
+		}
 	}
 	saved, err := s.Coll.Create(ctx, key, rec)
 	if err != nil {
@@ -777,6 +796,20 @@ func (s *server) toolUpdateRecord(ctx context.Context, a map[string]any) (any, e
 	if cur == nil {
 		return nil, fmt.Errorf("no %s with id %s", arg(a, "type"), id)
 	}
+	note := ""
+	if key == "posts" {
+		if err := claudePostFields(change); err != nil {
+			return nil, err
+		}
+		switch str(cur["status"]) {
+		case "Posted", "Publishing":
+			return nil, errors.New("this post is published (or being published) on Instagram; Claude can't change it")
+		case "Scheduled":
+			// Scheduling is approved in Studio: a changed post goes back for approval.
+			change["status"] = "Ready"
+			note = "This post was scheduled. It's now Ready (unscheduled) because it changed: Sagnik needs to schedule it again in Studio → Instagram."
+		}
+	}
 	for k, v := range change {
 		cur[k] = v
 	}
@@ -784,7 +817,11 @@ func (s *server) toolUpdateRecord(ctx context.Context, a map[string]any) (any, e
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"updated": recRow(saved, key)}, nil
+	out := map[string]any{"updated": recRow(saved, key)}
+	if note != "" {
+		out["note"] = note
+	}
+	return out, nil
 }
 
 func (s *server) allSkills(ctx context.Context) []skills.Skill {

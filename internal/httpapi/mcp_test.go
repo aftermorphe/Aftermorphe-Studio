@@ -91,7 +91,7 @@ func TestMCPAuthAndTransport(t *testing.T) {
 		t.Fatalf("wrong token: %d", code)
 	}
 	c.token = ""
-	if code, out := c.raw("tools/list", nil, nil, "/mcp/"+good); code != 200 || len(out["result"].(map[string]any)["tools"].([]any)) != 24 {
+	if code, out := c.raw("tools/list", nil, nil, "/mcp/"+good); code != 200 || len(out["result"].(map[string]any)["tools"].([]any)) != 23 {
 		t.Fatalf("token in path: %d %v", code, out)
 	}
 	c.token = good
@@ -199,5 +199,49 @@ func TestMCPTools(t *testing.T) {
 	code, out := c.raw("tools/call", map[string]any{"name": "nope"}, map[string]string{"Mcp-Name": "nope"}, "")
 	if code != 200 || out["error"] == nil {
 		t.Fatalf("unknown tool %d %v", code, out)
+	}
+}
+
+// Claude drafts posts; only the Studio panel schedules and publishes them.
+func TestMCPPostsStopAtReady(t *testing.T) {
+	c := newMCP(t)
+	if r, ok := c.call("create_record", map[string]any{"type": "posts", "fields": map[string]any{"title": "Hooks", "platform": "Instagram", "status": "Scheduled", "date": "2030-01-01"}}); ok || !strings.Contains(r["error"].(string), "set in Studio") {
+		t.Fatalf("Claude scheduled a post: %v", r)
+	}
+	if r, ok := c.call("create_record", map[string]any{"type": "posts", "fields": map[string]any{"title": "Hooks", "link": "https://instagram.com/p/x"}}); ok {
+		t.Fatalf("Claude set the Instagram link: %v", r)
+	}
+	r, ok := c.call("create_record", map[string]any{"type": "posts", "fields": map[string]any{"title": "Hooks", "platform": "Instagram", "status": "Ready", "notes": "v1"}})
+	if !ok {
+		t.Fatalf("draft: %v", r)
+	}
+	id := r["created"].(map[string]any)["id"].(string)
+
+	// Sagnik schedules it in Studio.
+	_, all := c.e.do(t, "GET", "/api/c", nil, true)
+	var rec map[string]any
+	for _, x := range all["posts"].([]any) {
+		if x.(map[string]any)["_id"] == id {
+			rec = x.(map[string]any)
+		}
+	}
+	body := map[string]any{}
+	for k, v := range rec {
+		if !strings.HasPrefix(k, "_") {
+			body[k] = v
+		}
+	}
+	body["status"], body["date"] = "Scheduled", "2030-01-01"
+	if resp, out := c.e.do(t, "PUT", "/api/c/posts/"+id, body, true); resp.StatusCode != 200 || out["status"] != "Scheduled" {
+		t.Fatalf("schedule in Studio: %d %v", resp.StatusCode, out)
+	}
+
+	// Claude edits the caption: the post goes back to Ready for approval.
+	r, ok = c.call("update_record", map[string]any{"type": "posts", "id": id, "fields": map[string]any{"notes": "v2"}})
+	if !ok || !strings.Contains(str(r["note"]), "schedule it again") || r["updated"].(map[string]any)["status"] != "Ready" {
+		t.Fatalf("edit of a scheduled post: %v", r)
+	}
+	if _, ok := mcpHandlers["publish_post"]; ok {
+		t.Fatal("publish_post is still a connector tool")
 	}
 }
