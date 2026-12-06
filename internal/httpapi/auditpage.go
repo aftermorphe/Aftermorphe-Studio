@@ -484,7 +484,7 @@ dl.defs{display:grid;grid-template-columns:180px minmax(0,1fr);gap:8px 16px;font
 <ol class="steps small">
 <li>Open <b>business.facebook.com</b> → <b>Settings</b> → <b>Partners</b>.</li>
 <li><b>Add</b> → <b>Give a partner access to your assets</b> → paste the Business ID.</li>
-<li>Choose <b>Instagram accounts</b> → your account → turn on <b>Insights</b> only → <b>Assign assets</b>.</li>
+<li>Choose <b>Instagram accounts</b> → your account → turn on <b>Insights</b> only → <b>Next</b> → check it says Aftermorphe → <b>Confirm</b>.</li>
 </ol>
 <button class="btn ghost" type="button" id="done">I’ve done this, check now</button></div>
 </div>
