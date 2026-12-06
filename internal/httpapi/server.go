@@ -50,7 +50,10 @@ type Deps struct {
 	AllowedOrigin string
 	TrustProxy    bool
 	SyncEvery     time.Duration // max age of the lead cache before a request triggers a Notion sync
-	Log           *slog.Logger
+	// SchedulerEvery is how often this instance looks for scheduled posts
+	// that are due (0: never; the cron link still works).
+	SchedulerEvery time.Duration
+	Log            *slog.Logger
 }
 
 type server struct {
@@ -75,6 +78,9 @@ type server struct {
 	imgPending int        // images being generated right now, counted against the daily limit
 	thumbs     thumbCache // history thumbnails from Drive
 	assets     assetSet   // Drive files listed in client projects (thumbnails allowed)
+	publishing sync.Map   // post ids being published by this instance
+	dueMu      sync.Mutex // one scheduled-posts run at a time
+	igCache    igCacheT   // Instagram page data
 }
 
 // New returns the root handler.
@@ -125,6 +131,10 @@ func New(d Deps) (http.Handler, error) {
 	mux.HandleFunc("GET /a/{token}/status", s.auditStatus)
 	mux.HandleFunc("POST /a/{token}/upload", s.auditPublicUpload)
 	mux.HandleFunc("POST /a/{token}/shared", s.auditPublicShared)
+	mux.HandleFunc("GET /m/{exp}/{id}/{sig}/{name}", s.publicMedia) // signed media links for Instagram
+	mux.HandleFunc("HEAD /m/{exp}/{id}/{sig}/{name}", s.publicMedia)
+	mux.HandleFunc("POST /cron/publish/{key}", s.cronPublish) // Cloud Scheduler: publish due posts
+	mux.HandleFunc("GET /cron/publish/{key}", s.cronPublish)
 	mux.HandleFunc("POST /api/login", s.login)
 	mux.HandleFunc("POST /api/logout", s.logout)
 	mux.HandleFunc("POST /api/password/forgot", s.forgotPassword)
@@ -175,6 +185,9 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("GET /api/clients/{id}/project", s.projectGet)
 	api.HandleFunc("POST /api/clients/{id}/setup", s.projectSetup)
 	api.HandleFunc("POST /api/clients/{id}/files", s.projectUpload)
+	api.HandleFunc("GET /api/instagram", s.instagramGet)
+	api.HandleFunc("POST /api/posts/{id}/publish", s.postPublish)
+	api.HandleFunc("GET /api/media", s.mediaLibrary)
 	api.HandleFunc("GET /api/integrations", s.keysList)
 	api.HandleFunc("PUT /api/integrations/{id}", s.keysSet)
 	api.HandleFunc("DELETE /api/integrations/{id}", s.keysClear)
@@ -224,6 +237,9 @@ func New(d Deps) (http.Handler, error) {
 		s.site.serve(w, r, f)
 	})
 
+	if d.SchedulerEvery > 0 {
+		go s.schedulerLoop(d.SchedulerEvery)
+	}
 	return chain(mux, s.recoverer, s.logger, securityHeaders, gzipper), nil
 }
 

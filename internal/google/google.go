@@ -733,6 +733,38 @@ func (c *Client) Download(ctx context.Context, id string) ([]byte, string, error
 	return b, res.Header.Get("Content-Type"), nil
 }
 
+// GetFile reads a file's details (name, type, size).
+func (c *Client) GetFile(ctx context.Context, id string) (File, error) {
+	c.init()
+	var f File
+	err := c.callJSON(ctx, http.MethodGet, c.DriveURL+"/files/"+url.PathEscape(strings.TrimSpace(id))+"?fields="+fileFields, nil, &f)
+	return f, err
+}
+
+// Open streams a file's bytes (for large files such as videos). The caller closes the body.
+func (c *Client) Open(ctx context.Context, id string) (io.ReadCloser, string, int64, error) {
+	c.init()
+	tok, _, err := c.accessToken(ctx)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.DriveURL+"/files/"+url.PathEscape(strings.TrimSpace(id))+"?alt=media", nil)
+	if err != nil {
+		return nil, "", 0, err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	// No overall timeout: a long video may take minutes to stream; ctx bounds it.
+	res, err := (&http.Client{Transport: c.HTTP.Transport}).Do(req)
+	if err != nil {
+		return nil, "", 0, fmt.Errorf("google: %w", err)
+	}
+	if res.StatusCode/100 != 2 {
+		res.Body.Close()
+		return nil, "", 0, &APIError{Status: res.StatusCode, Message: res.Status}
+	}
+	return res.Body, res.Header.Get("Content-Type"), res.ContentLength, nil
+}
+
 // Trash moves a Studio file to Drive's bin (restorable for 30 days).
 func (c *Client) Trash(ctx context.Context, id string) error {
 	c.init()
