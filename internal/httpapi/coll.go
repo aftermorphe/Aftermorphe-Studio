@@ -79,6 +79,7 @@ func (s *server) collCreate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.bumpSite(r.PathValue("key"))
+	s.afterCreate(r.PathValue("key"), rec)
 	writeJSON(w, http.StatusCreated, rec)
 }
 

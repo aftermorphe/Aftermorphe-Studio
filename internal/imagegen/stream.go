@@ -173,7 +173,7 @@ func (c *Client) streamReq(ctx context.Context, r Request, idx int, p Progress) 
 	if err != nil {
 		return Image{}, Usage{}, err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.Key)
+	req.Header.Set("Authorization", "Bearer "+c.key())
 	req.Header.Set("Content-Type", ctype)
 	req.Header.Set("Accept", "text/event-stream")
 	res, err := hc.Do(req)

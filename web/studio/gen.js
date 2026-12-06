@@ -488,4 +488,5 @@ document.addEventListener('keydown', e => {
 }));
 
 window.AMC.pages.gen = pGen;
+window.AMG = { setClient: name => { GN.client = name || ''; GN.campaign = ''; GN.page = 1; } };
 }

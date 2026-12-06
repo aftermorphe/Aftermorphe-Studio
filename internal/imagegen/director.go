@@ -91,7 +91,7 @@ func (c *Client) respond(ctx context.Context, instructions, input string, images
 	if err != nil {
 		return "", DirectorUsage{}, err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.Key)
+	req.Header.Set("Authorization", "Bearer "+c.key())
 	req.Header.Set("Content-Type", "application/json")
 	res, err := hc.Do(req)
 	if err != nil {

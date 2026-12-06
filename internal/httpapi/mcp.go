@@ -743,6 +743,7 @@ func (s *server) toolCreateRecord(ctx context.Context, a map[string]any) (any, e
 	if err != nil {
 		return nil, err
 	}
+	s.afterCreate(key, saved)
 	return map[string]any{"created": recRow(saved, key)}, nil
 }
 

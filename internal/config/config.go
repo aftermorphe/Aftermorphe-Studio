@@ -42,6 +42,9 @@ type Config struct {
 	// Google connection (Gmail, Calendar, Drive, Sheets): an OAuth client and
 	// the Secret Manager secret that stores the refresh token.
 	GoogleClientID, GoogleClientSecret, GoogleTokenSecret string
+	// IntegrationsSecret names the Secret Manager secret holding the API keys
+	// pasted on Studio's Integrations page (e.g. STUDIO_INTEGRATIONS).
+	IntegrationsSecret string
 
 	// PublicURL is the site's address, used in emailed links, e.g. https://aftermorphe.in
 	PublicURL     string
@@ -99,6 +102,7 @@ func Load() (Config, error) {
 		GoogleClientID:      strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_ID")),
 		GoogleClientSecret:  strings.TrimSpace(os.Getenv("GOOGLE_CLIENT_SECRET")),
 		GoogleTokenSecret:   strings.TrimSpace(os.Getenv("GOOGLE_TOKEN_SECRET")),
+		IntegrationsSecret:  strings.TrimSpace(os.Getenv("INTEGRATIONS_SECRET")),
 		SessionSecret:       []byte(os.Getenv("SESSION_SECRET")),
 		SecureCookies:       env("SECURE_COOKIES", "true") != "false",
 		AnthropicKey:        strings.TrimSpace(os.Getenv("ANTHROPIC_API_KEY")),

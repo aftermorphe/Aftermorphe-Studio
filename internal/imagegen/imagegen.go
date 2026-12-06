@@ -145,7 +145,10 @@ type Result struct {
 
 // Client is a minimal OpenAI Images API client.
 type Client struct {
-	Key        string
+	Key string
+	// KeyFunc, when set, supplies the key (e.g. from Studio's Integrations
+	// page); Key is the fallback.
+	KeyFunc    func() string
 	DraftModel string
 	FinalModel string
 	GPT2Model  string // the earlier GPT Image 2 model, offered as a third option
@@ -156,7 +159,16 @@ type Client struct {
 }
 
 // Enabled reports whether a key is configured.
-func (c *Client) Enabled() bool { return c != nil && c.Key != "" }
+func (c *Client) Enabled() bool { return c != nil && c.key() != "" }
+
+func (c *Client) key() string {
+	if c.KeyFunc != nil {
+		if k := c.KeyFunc(); k != "" {
+			return k
+		}
+	}
+	return c.Key
+}
 
 // Model returns the model for a tier: "sunburst" (or "final") gives the final
 // model, "gpt2" GPT Image 2, anything else the draft model.
@@ -332,7 +344,7 @@ func (c *Client) do(ctx context.Context, r Request) (Result, error) {
 	if err != nil {
 		return Result{}, err
 	}
-	req.Header.Set("Authorization", "Bearer "+c.Key)
+	req.Header.Set("Authorization", "Bearer "+c.key())
 	req.Header.Set("Content-Type", ctype)
 	res, err := hc.Do(req)
 	if err != nil {

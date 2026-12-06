@@ -30,14 +30,17 @@ const NAV = [
   ['Money', [['Numbers', 'numbers'], ['Invoices', 'inv']]],
   ['Website', [['Testimonials', 'site-t'], ['Work', 'site-w'], ['Prices', 'site-p']]],
   ['Create', [['Generate', 'gen'], ['Decks & carousels', 'decks'], ['Files', 'files'], ['Skills', 'skills']]],
-  ['Connect', [['Connections', 'conn'], ['Claude', 'ai']]],
+  ['Connect', [['Connections', 'conn'], ['Integrations', 'keys'], ['Claude', 'ai']]],
 ];
-const PAGES = NAV.flatMap(g => g[1].map(x => x[1]));
+const HIDDEN = { project: 'clients' }; // pages reached from another page -> the nav item they belong to
+const PAGES = [...NAV.flatMap(g => g[1].map(x => x[1])), ...Object.keys(HIDDEN)];
 
 let SPECS = {};          // key -> spec from /api/specs
 let D = { clients: [], camps: [], inv: [], posts: [], tasks: [], testimonials: [], work: [], prices: [], skills: [], designs: [], gens: [], audits: [] };
 let loaded = false, loadErr = '';
-let page = PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'home';
+let [page, parg] = location.hash.slice(1).split('/').map(decodeURIComponent);
+if (!PAGES.includes(page)) [page, parg] = ['home', ''];
+parg = parg || '';
 let sview = 'week', sweek = 0, smon = 0, smod = null, busy = false;
 let scur = (() => { try { return localStorage.getItem('am-cur') || 'INR'; } catch (_) { return 'INR'; } })();
 
@@ -68,12 +71,13 @@ function safeRender() {
 }
 
 function renderNav() {
-  $('#snav').innerHTML = NAV.map(([g, items]) => (g ? `<div class="sgrp">${g}</div>` : '') + items.map(([l, p]) => `<button type="button" class="nv" data-pa="go" data-p="${p}"${p === page ? ' aria-current="page"' : ''}>${l}</button>`).join('')).join('');
+  $('#snav').innerHTML = NAV.map(([g, items]) => (g ? `<div class="sgrp">${g}</div>` : '') + items.map(([l, p]) => `<button type="button" class="nv" data-pa="go" data-p="${p}"${p === (HIDDEN[page] || page) ? ' aria-current="page"' : ''}>${l}</button>`).join('')).join('');
 }
 
-function go(p) {
+function go(p, arg) {
   page = PAGES.includes(p) ? p : 'home';
-  try { history.replaceState(null, '', '#' + page); } catch (_) { }
+  parg = arg ? String(arg) : '';
+  try { history.replaceState(null, '', '#' + page + (parg ? '/' + encodeURIComponent(parg) : '')); } catch (_) { }
   if (A()) A().closeLead();
   renderNav(); render();
   $('#smain').scrollTop = 0; window.scrollTo(0, 0);
@@ -136,7 +140,7 @@ function pClients() {
   const won = leads().filter(l => l.status === 'Won' && !D.clients.some(c => String(c.name || '').toLowerCase() === String(l.company || l.name || '').toLowerCase()));
   return hd('Your', 'clients', C.length + ' client' + (C.length === 1 ? '' : 's'), newBtn('clients')) +
     (won.length ? `<div class="spanel"><h2>Won leads not added yet</h2><div class="slist">${won.map(l => `<div class="sitem">${pill('Won', 'sage')}<span>${esc(l.company || l.name)}</span><button type="button" class="sm" data-pa="won-client" data-id="${esc(l.id)}">Add as client</button></div>`).join('')}</div></div>` : '') +
-    `<div class="spanel">${C.length ? `<table class="stbl stack"><thead><tr><th>Client</th><th>Services</th><th class="n">Retainer</th><th>Status</th><th>Since</th></tr></thead><tbody>${C.map(x => `<tr><td>${editLink('clients', x, x.name)}</td><td>${esc(x.services || '—')}</td><td class="n">${x.retainer ? mny(x.retainer, x.cur) + '/mo' : '—'}</td><td>${pill(x.status || 'Active', { Active: 'sage', Paused: 'butter', Ended: 'pink' }[x.status || 'Active'])}</td><td>${fdt(x.start)}</td></tr>`).join('')}</tbody></table>` : '<p class="sempty">No clients yet. When a lead is won, add them here.</p>'}</div>`;
+    `<div class="spanel">${C.length ? `<table class="stbl stack"><thead><tr><th>Client</th><th>Services</th><th class="n">Retainer</th><th>Status</th><th>Since</th><th></th></tr></thead><tbody>${C.map(x => `<tr><td><button type="button" class="lnk" data-pa="go" data-p="project" data-arg="${esc(x._id)}"><b>${esc(x.name || '(untitled)')}</b> →</button></td><td>${esc(x.services || '—')}</td><td class="n">${x.retainer ? mny(x.retainer, x.cur) + '/mo' : '—'}</td><td>${pill(x.status || 'Active', { Active: 'sage', Paused: 'butter', Ended: 'pink' }[x.status || 'Active'])}</td><td>${fdt(x.start)}</td><td class="n">${editLink('clients', x, 'Edit')}</td></tr>`).join('')}</tbody></table>` : '<p class="sempty">No clients yet. When a lead is won, add them here.</p>'}</div>`;
 }
 
 function pCamps() {
@@ -407,7 +411,7 @@ async function patch(k, id, change, quiet) {
 const priceTimers = {};
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-pa]'); if (!b) return; const a = b.dataset.pa;
-  if (a === 'go') return go(b.dataset.p);
+  if (a === 'go') return go(b.dataset.p, b.dataset.arg);
   if (a === 'new') return openForm(b.dataset.k, null, b.dataset.pre ? JSON.parse(b.dataset.pre) : null);
   if (a === 'edit') return openForm(b.dataset.k, b.dataset.id);
   if (a === 'save') return save();
@@ -470,7 +474,7 @@ document.addEventListener('dragleave', e => { const dz = $('#drop'); if (dz && e
 window.addEventListener('hashchange', () => { const p = location.hash.slice(1); if (PAGES.includes(p) && p !== page) go(p); });
 
 window.AMP = {
-  page: () => page, render, refresh: () => { if (page !== 'leads') safeRender(); }, google: () => G.connected,
+  page: () => page, arg: () => parg, render, refresh: () => { if (page !== 'leads') safeRender(); }, google: () => G.connected,
   // helpers for create.js (Ask Claude, Skills, Decks)
   esc, hd, api, toast, go, safeRender, load, openEmail, openMeet, upsert, newBtn, clientNames, pill, fdt, fsize, COLS, D: () => D, G,
 };
