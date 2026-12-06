@@ -89,6 +89,8 @@ Leads live in their own Notion databases (Leads, Activities). Everything else is
 | Skills | Skills (your own and imported SKILL.md files; seven built-in skills ship with Studio) |
 | Decks & carousels → Your designs | Designs (decks saved to Drive) |
 | Generate → History | Generations (every image run: model, quality, cost, Drive links) |
+| Insights → Expenses | Expenses (manual costs: subscriptions, hosting, freelancers…; image runs come from Generations) |
+| Insights → Analytics | Website stats (one row per day from the site's own visit counter) |
 
 The public site reads visible testimonials, projects and prices from `/api/public/site` (cached 30 seconds), so edits in Studio or Notion appear without a deploy.
 
@@ -133,6 +135,23 @@ Each running Studio instance checks for due posts every minute. Cloud Run stops 
 4. Paste the new token, and @aftermorphe's Instagram account ID (17841…), in **Connect → Integrations → Meta** (this needs `INTEGRATIONS_SECRET`; or update the `META_ACCESS_TOKEN` secret and set `META_PUBLISH_IG`).
 5. Add the Cloud Scheduler job above.
 
+## Insights: Analytics and Expenses
+
+**Insights → Analytics** is Aftermorphe's own marketing dashboard (7, 14, 30 or 90 days, each compared with the period before):
+
+- **Overall summary**: followers, Instagram reach, engagement rate, ad spend (in ₹), leads and cost per lead, website visitors and the share who became leads; a funnel from Instagram reach → profile visits → website taps → website visitors → leads → won; leads by source; daily visitors, leads, Instagram reach and ad spend.
+- **Instagram**: accounts reached, views, accounts engaged, profile visits, website taps (Meta keeps 30 days of account insights), posts published, average reach, engagement rate (interactions ÷ reach), saves and shares; results by format; daily reach and new followers; best day to post; top posts.
+- **Instagram ads**: spend, impressions, reach, link clicks and CTR, results and cost per result, CPM/CPC or ROAS; spend per day; campaigns; top ads. Set up once: share Aftermorphe's ad account with the AuditReader system user (**View performance**), keep `ads_read` in its token, and enter the ad account number in **Integrations → Meta → Aftermorphe's own ad account ID** (or `META_OWN_AD_ACCOUNT`).
+- **Website**: visitors, page views, sessions, new vs returning, bounce rate, time on page; daily visits; sources (referring site or `utm_source`), top pages, devices, hours of the day (India time) and UTM campaigns. The public site counts visits itself with a small cookie-free script (`web/site/t.js` → `POST /api/public/hit`): bots, browsers with Do Not Track and anyone who has opened Studio in that browser aren't counted. Counts are kept per day in memory and added to the day's **Website stats** row in Notion every 2–3 minutes.
+
+Results are cached for 10 minutes (**Refresh** fetches again).
+
+**Insights → Expenses** adds up what Aftermorphe spends. Image generation costs are counted automatically from the Generations log (in USD); add everything else with **+ Add expense** (amount in ₹ or $, category, vendor, client, and **Repeats** once, monthly or yearly). Every cost is converted at **that day's** USD→INR reference rate (Frankfurter, from the European Central Bank and other central banks; weekends use the previous working day; rates are cached), so switch **₹ INR / $ USD** to see all totals in either currency. The page shows the total, this month so far, AI & API costs, today's rate, spend by month, by category, by client, by vendor and by image model, the last 30 days, and every entry. Creative director tokens are listed but not priced. Claude can add expenses through the connector (`create_record` type `expenses`).
+
+## Calls with clients
+
+**+ Schedule a call** on Home, **Call** on each client (Clients table and the client's project page) and **Schedule call** in a lead's drawer open the same form: title, date, time, length, guests (pick from clients and leads, or type emails) and agenda, with a Google Meet link. **Create and invite** creates the event in the agency Google Calendar and Google emails the invite to every guest; afterwards **Copy invite for WhatsApp** copies the time and Meet link to paste in a chat. Needs Google connected (Connect → Connections).
+
 ## Integrations: API keys from Studio
 
 **Connect → Integrations** takes the API keys for generative providers: OpenAI (images now, Sora video later), Google Gemini API (Veo, Imagen), ElevenLabs (voice, music, sound effects), Suno (music, through the API service you use) and Seedance (BytePlus ModelArk video). Paste a key and **Save**; **Test key** checks it with a free read-only call (OpenAI, Google, ElevenLabs). Keys are never sent back to the browser, only their last 4 characters, and a new key works straight away without a redeploy. A key saved here wins over the same key set as a server setting (e.g. `OPENAI_API_KEY`); **Remove** goes back to the server setting.
@@ -167,7 +186,7 @@ For Canva designs on the brand kit, turn on Canva's own connector in Claude; Cla
 
 The page is the **History** (newest first, 10 runs a page, grouped by day) with a compact **prompt bar** docked at the bottom. When you generate, the bar clears for the next idea and the new run appears at the top of History with live progress. **Click any image** to open the viewer: the image large, its prompt and settings, and actions: Copy prompt, Use as reference, Use as product, Reuse prompt (puts the brief and settings back in the bar), More like this, Edit image (type the change; optionally on Sunburst), Final in Sunburst, Download and Open in Drive. Arrow keys move between images; Esc closes.
 
-- The tiles at the top of the bar hold the product photo (kept as the subject; click it to say what mustn't change, e.g. "bottle, label, cap") and up to 3 **Image refs**, each with one job (click a reference to change it). References guide the look; they aren't copied. You can also drop images onto the bar.
+- The tiles at the top of the bar hold the product photo (kept as the subject; click it to say what mustn't change, e.g. "bottle, label, cap") and up to 8 **references**, each with one job (click a reference to change it). References guide the look; they aren't copied. You can also drop files onto the bar, or **paste** them straight into the brief (Ctrl/Cmd+V): images, GIFs and videos (a video or GIF is sent as a still frame). Each one is tagged in the order it was added — **@Image1**, **@Image2**, **@Video1** — and the tag is typed into the brief at the cursor, so you can write "the lighting of @Image2 on the product from @Image1". The tags reach the model with each reference.
 - Type the brief, then use the pills: model (with its maker's logo), aspect ratio (1:1, 4:5, 9:16, 16:9), quality, number of variations, and the Direction preset (only when no skill is the director). **@** picks the creative director skill; the sliders button sets client and campaign (the campaign also filters the history). Press the arrow (or Cmd/Ctrl+Enter) to generate. The bar shows this month's spend against the cap.
 - Model logos load from `web/studio/logos/<maker>.svg` (for example `openai.svg`). Add the official logo file there; until then a neutral badge with the maker's initial shows.
 - History thumbnails come from Drive through `/api/images/thumb/{id}`, which serves only files that appear in the Generations log, scaled to 640 px (or `?w=` up to 2048 for the viewer) and cached in memory (48 MB).
@@ -248,6 +267,7 @@ New passwords are stored as PBKDF2 hashes, never in plain text; older versions a
 | `ANTHROPIC_MODEL` | no | Defaults to `claude-sonnet-5-5` |
 | `OPENAI_API_KEY` | no | Turns on Generate and the image tools (OpenAI API billing); a key saved in Integrations replaces it |
 | `META_PUBLISH_IG` | no | Instagram account ID to post to (or set it in Integrations → Meta) |
+| `META_OWN_AD_ACCOUNT` | no | Aftermorphe's own ad account number, for Insights → Analytics (or set it in Integrations → Meta) |
 | `INTEGRATIONS_SECRET` | no | Secret Manager secret for keys pasted on the Integrations page (e.g. `STUDIO_INTEGRATIONS`) |
 | `OPENAI_IMAGE_DRAFT_MODEL`, `OPENAI_IMAGE_FINAL_MODEL`, `OPENAI_IMAGE_GPT2_MODEL` | no | Default `gpt-image-2.6-flare`, `gpt-image-2.6-sunburst` and `gpt-image-2` |
 | `META_ACCESS_TOKEN` | for audits from Meta | System user token from your Business Manager (read-only permissions; see Audits) |
@@ -272,6 +292,9 @@ All `/api/*` routes except the ones marked public need the Studio session cookie
 |---|---|
 | `POST /api/login`, `POST /api/logout` | public |
 | `POST /api/public/lead` | public website form (rate-limited, honeypot, origin check) |
+| `POST /api/public/hit` | public website visit counter (rate-limited, bots ignored) |
+| `GET /api/analytics?days=7\|14\|30\|90` | Instagram, ads, website and leads with a summary and the previous period (`&fresh=1` skips the 10-minute cache) |
+| `GET /api/expenses?from=&to=` | costs in USD and INR at each day's rate, grouped by month, category, client, vendor and model |
 | `GET /api/leads` | all leads with score and temperature |
 | `POST /api/leads` | create (`?force=1` skips the duplicate check, otherwise 409) |
 | `PUT /api/leads/{id}` · `DELETE /api/leads/{id}` | update · move to Notion trash |

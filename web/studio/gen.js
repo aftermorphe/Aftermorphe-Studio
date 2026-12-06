@@ -15,7 +15,8 @@ const GN = {
   direction: 'Luxury editorial', aspect: '4:5', n: 2, model: 'flare', quality: 'medium', brief: '',
   busy: '', msg: '', pending: null, pop: null, page: 1, view: null, local: {}, warn: '',
 };
-const MAXREF = 3, MAXSIDE = 1536;
+const MAXREF = 8, MAXSIDE = 1536;
+const TAGN = { Image: 0, Video: 0 }; // paste order: @Image1, @Image2, @Video1…
 const usd = v => '$' + (+v || 0).toFixed(2);
 const roles = () => (GN.usage && GN.usage.roles) || ['Composition', 'Lighting & style', 'Mood & setting'];
 
@@ -29,8 +30,9 @@ async function loadUsage() {
 // Downscale a picked image to at most 1536 px (JPEG, white behind any
 // transparency): smaller uploads, fewer input tokens, same result.
 function readImage(file) {
+  if (/^video\//.test(file.type)) return readVideo(file);
   return new Promise((resolve, reject) => {
-    if (!/^image\/(png|jpeg|webp)$/.test(file.type)) return reject(new Error(file.name + ' isn’t a PNG, JPEG or WebP image.'));
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type)) return reject(new Error((file.name || 'That file') + ' isn’t a PNG, JPEG, WebP or GIF image, or a video.'));
     const url = URL.createObjectURL(file), img = new Image();
     img.onload = () => {
       const k = Math.min(1, MAXSIDE / Math.max(img.naturalWidth, img.naturalHeight));
@@ -43,6 +45,38 @@ function readImage(file) {
     img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Couldn’t read ' + file.name + '.')); };
     img.src = url;
   });
+}
+
+// A video (or a pasted clip) becomes a still from its first second: the
+// image model takes pictures, so the frame stands in for the clip.
+function readVideo(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file), v = document.createElement('video');
+    v.muted = true; v.playsInline = true; v.preload = 'auto';
+    const fail = () => { URL.revokeObjectURL(url); reject(new Error('Couldn’t read a frame from ' + (file.name || 'the video') + '.')); };
+    v.onerror = fail;
+    v.onloadeddata = () => { v.currentTime = Math.min(1, (v.duration || 2) / 2); };
+    v.onseeked = () => {
+      const k = Math.min(1, MAXSIDE / Math.max(v.videoWidth, v.videoHeight));
+      const c = document.createElement('canvas'); c.width = Math.round(v.videoWidth * k); c.height = Math.round(v.videoHeight * k);
+      if (!c.width) return fail();
+      c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      const durl = c.toDataURL('image/jpeg', 0.9);
+      resolve({ name: file.name || 'video', url: durl, data: durl.split(',')[1], video: true });
+    };
+    v.src = url;
+  });
+}
+
+// tagFor gives the next @Image / @Video name, in paste (or upload) order.
+function tagFor(img) { const k = img.video ? 'Video' : 'Image'; TAGN[k]++; return k + TAGN[k]; }
+function addRef(img) {
+  if (GN.refs.length >= MAXREF) { toast(`Up to ${MAXREF} references. Remove one first.`); return null; }
+  img.tag = tagFor(img);
+  img.role = roles().includes('Whole look') ? 'Whole look' : roles()[0];
+  GN.refs.push(img);
+  return img;
 }
 
 const campaignNames = () => [...new Set(P.D().camps.map(c => String(c.name || '')).filter(Boolean))].sort();
@@ -114,7 +148,7 @@ function popover() {
   if (p === 'product' && GN.product) h = `<h4>Product photo</h4><p class="gpnote">Kept as the subject. ${esc(GN.product.name)}</p><label class="gprot">Don’t change<input data-ga="field" data-k="protect" value="${esc(GN.protect)}" placeholder="e.g. bottle, label, cap" maxlength="200"></label><div class="gprow"><label class="sbtn ghost sm2">Replace<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-ga="up-product"></label><button type="button" class="sbtn ghost sm2" data-ga="prod-rm">Remove</button></div>`;
   if (p.startsWith('ref')) {
     const i = +p.slice(3), r = GN.refs[i];
-    if (r) h = `<h4>Reference ${i + 1}</h4><p class="gpnote">What should the image take from it? References guide, they aren’t copied.</p>` + roles().map(x => `<button type="button" class="gopt" data-ga="role-set" data-i="${i}" data-v="${esc(x)}" aria-pressed="${x === r.role}"><span><b>${esc(x)}</b></span>${x === r.role ? `<i>${ICON.check}</i>` : ''}</button>`).join('') + `<div class="gprow"><button type="button" class="sbtn ghost sm2" data-ga="ref-rm" data-i="${i}">Remove</button></div>`;
+    if (r) h = `<h4>@${esc(r.tag || 'Reference ' + (i + 1))}${r.video ? ' · video still' : ''}</h4><p class="gpnote">Write @${esc(r.tag || '')} in the brief to point at it. What should the image take from it? References guide, they aren’t copied.</p>` + roles().map(x => `<button type="button" class="gopt" data-ga="role-set" data-i="${i}" data-v="${esc(x)}" aria-pressed="${x === r.role}"><span><b>${esc(x)}</b></span>${x === r.role ? `<i>${ICON.check}</i>` : ''}</button>`).join('') + `<div class="gprow"><button type="button" class="sbtn ghost sm2" data-ga="ref-rm" data-i="${i}">Remove</button></div>`;
   }
   return h ? `<div class="gpop gpop-${p.replace(/\d+$/, '')}" role="dialog" aria-label="Options">${h}</div>` : '';
 }
@@ -125,8 +159,8 @@ function composer() {
   const prod = GN.product
     ? `<button type="button" class="gref2" data-ga="pop" data-p="product" aria-label="Product photo options"><img src="${GN.product.url}" alt=""><span class="gtag">Product</span></button>`
     : `<label class="gadd2"><input type="file" accept="image/png,image/jpeg,image/webp" hidden data-ga="up-product">${ICON.plus}<span>Product</span></label>`;
-  const refs = GN.refs.map((r, i) => `<button type="button" class="gref2" data-ga="pop" data-p="ref${i}" aria-label="Reference ${i + 1} options"><img src="${r.url}" alt=""><span class="gtag">${esc(r.role)}</span></button>`).join('');
-  const addRef = GN.refs.length < MAXREF ? `<label class="gadd2"><input type="file" accept="image/png,image/jpeg,image/webp" multiple hidden data-ga="up-ref">${ICON.img}<span>Image refs</span></label>` : '';
+  const refs = GN.refs.map((r, i) => `<button type="button" class="gref2" data-ga="pop" data-p="ref${i}" aria-label="Reference @${esc(r.tag || '')} options" title="@${esc(r.tag || '')} · ${esc(r.role)}"><img src="${r.url}" alt=""><span class="gtag">@${esc(r.tag || 'ref')}</span></button>`).join('');
+  const addRef = GN.refs.length < MAXREF ? `<label class="gadd2"><input type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/*" multiple hidden data-ga="up-ref">${ICON.img}<span>Refs · or paste</span></label>` : '';
   const go = GN.busy ? `<span class="ggo2 busy" id="gpBusy" title="Generating">${progPct()}%</span>`
     : `<button type="button" class="ggo2" id="gpGo" data-ga="generate" aria-label="${isSun ? 'Review and approve Sunburst run' : 'Generate'}" title="${isSun ? 'Sunburst runs ask for approval first' : 'Generate'}">${ICON.up}</button>`;
   return `<div class="gbar" id="gbar">${popover()}
@@ -263,7 +297,7 @@ function pGen() {
 function genBody() {
   return {
     client: GN.client, campaign: GN.campaign, brief: GN.brief, direction: GN.skill ? '' : GN.direction, aspect: GN.aspect, n: GN.n, model: GN.model, quality: GN.quality,
-    skill: GN.skill || '', protect: GN.protect, product: GN.product ? { name: GN.product.name, data: GN.product.data } : {}, references: GN.refs.map(r => ({ name: r.name, data: r.data, role: r.role })),
+    skill: GN.skill || '', protect: GN.protect, product: GN.product ? { name: GN.product.name, data: GN.product.data } : {}, references: GN.refs.map(r => ({ name: r.name, data: r.data, role: r.role, tag: r.tag || '', video: !!r.video })),
   };
 }
 // The image a viewer action works on: its Drive file, or the copy kept in
@@ -314,7 +348,7 @@ async function run(path, body, busy, label) {
   // Clean slate: the prompt bar empties as soon as a new image is under way,
   // and gets its contents back if the run fails.
   const saved = busy === 'gen' ? { brief: GN.brief, product: GN.product, refs: GN.refs, protect: GN.protect } : null;
-  if (saved) { GN.brief = ''; GN.product = null; GN.refs = []; GN.protect = ''; }
+  if (saved) { GN.brief = ''; GN.product = null; GN.refs = []; GN.protect = ''; TAGN.Image = 0; TAGN.Video = 0; }
   GN.busy = busy; GN.msg = ''; GN.warn = ''; GN.view = null; GN.pop = null; GN.page = 1;
   progStart(body.n || 1, body.aspect || '1:1'); GN.prog.label = label || body.brief || body.instruction || '';
   render();
@@ -400,7 +434,7 @@ async function viewAsInput(kind) {
     const blob = await r.blob();
     const img = await readImage(new File([blob], `V${t.i + 1}.jpg`, { type: blob.type || 'image/jpeg' }));
     if (kind === 'product') GN.product = img;
-    else { if (GN.refs.length >= MAXREF) return toast('Up to 3 references. Remove one first.'); GN.refs.push(Object.assign(img, { role: roles().includes('Whole look') ? 'Whole look' : roles()[0] })); }
+    else if (!addRef(img)) return;
     GN.view = null; render(); toast(kind === 'product' ? 'Added as the product photo.' : 'Added as a reference.');
   } catch (e) { toast(e.message); }
 }
@@ -423,8 +457,7 @@ async function addFiles(files, kind) {
     try {
       const img = await readImage(f);
       if (kind === 'product') { GN.product = img; break; }
-      if (GN.refs.length >= MAXREF) { toast('Up to 3 references.'); break; }
-      GN.refs.push(Object.assign(img, { role: roles()[Math.min(GN.refs.length, roles().length - 1)] }));
+      if (!addRef(img)) break;
     } catch (e) { toast(e.message); }
   }
   render();
@@ -438,7 +471,7 @@ document.addEventListener('click', e => {
   if (a === 'pop') { GN.pop = GN.pop === b.dataset.p ? null : b.dataset.p; return render(); }
   if (a === 'set') { const k = b.dataset.k, v = b.dataset.v; GN[k] = k === 'n' ? +v : v; if (k === 'model' && v === 'sunburst' && GN.quality === 'low') GN.quality = 'high'; GN.pop = null; return render(); }
   if (a === 'role-set') { const r = GN.refs[+b.dataset.i]; if (r) r.role = b.dataset.v; GN.pop = null; return render(); }
-  if (a === 'ref-rm') { GN.refs.splice(+b.dataset.i, 1); GN.pop = null; return render(); }
+  if (a === 'ref-rm') { GN.refs.splice(+b.dataset.i, 1); if (!GN.refs.length) { TAGN.Image = 0; TAGN.Video = 0; } GN.pop = null; return render(); }
   if (a === 'prod-rm') { GN.product = null; GN.pop = null; return render(); }
   if (a === 'page') { GN.page = +b.dataset.v; render(); const h = document.getElementById('ghist'); if (h) h.scrollIntoView({ block: 'start' }); return; }
   if (a === 'copy-hprompt') { const x = (P.D().gens || []).find(g => g._id === b.dataset.id); if (x && x.prompt && navigator.clipboard) navigator.clipboard.writeText(x.prompt).then(() => toast('Prompt copied.')); return; }
@@ -486,6 +519,26 @@ document.addEventListener('keydown', e => {
   if (P.page() !== 'gen') return; const dz = e.target.closest && e.target.closest('.gbar'); if (!dz) return;
   e.preventDefault(); if (ev === 'drop') addFiles(e.dataTransfer.files, GN.product ? 'ref' : 'product');
 }));
+
+// Paste images, GIFs or videos straight into the brief: each becomes a
+// reference tagged @Image1, @Image2, @Video1… in paste order, and the tag
+// is typed where the cursor is so the brief can point at it.
+document.addEventListener('paste', async e => {
+  const t = e.target; if (!t || !t.classList || !t.classList.contains('gbar-in')) return;
+  const files = [...(e.clipboardData && e.clipboardData.files || [])].filter(f => /^(image|video)\//.test(f.type));
+  if (!files.length) return;
+  e.preventDefault();
+  let at = t.selectionStart, text = t.value, added = [];
+  for (const f of files) {
+    try { const img = addRef(await readImage(f)); if (!img) break; added.push('@' + img.tag); } catch (err) { toast(err.message); }
+  }
+  if (!added.length) return render();
+  const ins = (at > 0 && !/\s$/.test(text.slice(0, at)) ? ' ' : '') + added.join(' ') + ' ';
+  GN.brief = text.slice(0, at) + ins + text.slice(t.selectionEnd);
+  render();
+  const n = document.querySelector('.gbar-in'); if (n) { n.focus(); n.setSelectionRange(at + ins.length, at + ins.length); }
+  toast(added.length === 1 ? added[0] + ' added as a reference.' : added.join(', ') + ' added as references.');
+});
 
 window.AMC.pages.gen = pGen;
 window.AMG = { setClient: name => { GN.client = name || ''; GN.campaign = ''; GN.page = 1; } };

@@ -313,7 +313,7 @@ var (
 	spendOK = map[string]any{"readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true}
 )
 
-var recordKeys = map[string]string{"clients": "clients", "campaigns": "camps", "invoices": "inv", "tasks": "tasks", "posts": "posts", "designs": "designs", "prices": "prices", "testimonials": "testimonials", "work": "work", "generations": "gens", "audits": "audits"}
+var recordKeys = map[string]string{"clients": "clients", "campaigns": "camps", "invoices": "inv", "tasks": "tasks", "posts": "posts", "designs": "designs", "prices": "prices", "testimonials": "testimonials", "work": "work", "generations": "gens", "audits": "audits", "expenses": "expenses"}
 
 // imageTools take longer than the other tools: a run can take minutes.
 var imageTools = map[string]bool{"generate_images": true, "edit_image": true, "run_audit": true, "make_audit_deck": true, "save_audit_analysis": true}
@@ -361,7 +361,7 @@ func mcpTools() []mcpTool {
 			schema(map[string]any{"brief": map[string]any{"type": "string", "description": "Scene, lighting, background, composition, mood"},
 				"product_file_id": map[string]any{"type": "string", "description": "Drive file id or link of the product photo (Studio folder)"},
 				"protect":         map[string]any{"type": "string", "description": "What must not change on the product, e.g. bottle, label, cap"},
-				"references":      map[string]any{"type": "array", "maxItems": 3, "items": schema(map[string]any{"file_id": jStr, "role": enum("What to take from it", imagegen.Roles...)}, "file_id")},
+				"references":      map[string]any{"type": "array", "maxItems": 8, "items": schema(map[string]any{"file_id": jStr, "role": enum("What to take from it", imagegen.Roles...)}, "file_id")},
 				"direction":       enum("Creative preset", imagegen.DirectionNames()...), "aspect": enum("Aspect ratio", "1:1", "4:5", "9:16", "16:9"),
 				"model": enum("flare = fast drafts, sunburst = finals, gpt2 = GPT Image 2", "flare", "sunburst", "gpt2"), "quality": enum("", "low", "medium", "high"),
 				"n": map[string]any{"type": "integer", "minimum": 1, "maximum": imagegen.MaxImages}, "campaign": jStr, "client": jStr,

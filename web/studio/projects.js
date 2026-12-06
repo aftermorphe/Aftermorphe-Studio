@@ -56,8 +56,9 @@ function pProject() {
   const back = `<button type="button" class="sbtn ghost" data-pa="go" data-p="clients">← Clients</button>`;
   const gen = `<button type="button" class="sbtn" data-pj="gen">✦ Generate for ${esc(c.name)}</button>`;
   const edit = `<button type="button" class="sbtn ghost" data-pa="edit" data-k="clients" data-id="${esc(c._id)}">Edit details</button>`;
+  const call = `<button type="button" class="sbtn ghost" data-pa="meet" data-to="${esc(c.email || '')}" data-name="${esc(c.contact || c.name)}">Schedule a call</button>`;
   const sub = [c.services, c.retainer ? (c.cur === 'USD' ? '$' : '₹') + Math.round(+c.retainer).toLocaleString(c.cur === 'USD' ? 'en-US' : 'en-IN') + '/mo' : '', c.start ? 'since ' + fdt(c.start) : ''].filter(Boolean).map(esc).join(' · ');
-  let head = hd('Client', esc(c.name), sub, back + edit + (d && d.root ? `<a class="sbtn ghost" href="${esc(d.root)}" target="_blank" rel="noopener">Open in Drive ↗</a>` : '') + gen);
+  let head = hd('Client', esc(c.name), sub, back + edit + call + (d && d.root ? `<a class="sbtn ghost" href="${esc(d.root)}" target="_blank" rel="noopener">Open in Drive ↗</a>` : '') + gen);
   if (PJ.err) return head + `<div class="spanel"><p>${esc(PJ.err)}</p><button type="button" class="sbtn ghost" data-pj="reload">Try again</button></div>`;
   if (!d) return head + '<p class="sempty">Loading the project from Drive…</p>';
 

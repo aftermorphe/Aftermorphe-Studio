@@ -34,6 +34,7 @@ type imgIn struct {
 	Data   string `json:"data"` // base64, with or without a data: prefix
 	FileID string `json:"fileId"`
 	Role   string `json:"role"` // references only
+	Tag    string `json:"tag"`  // references only: the brief's name for it, e.g. Image1
 }
 
 func (i imgIn) empty() bool {
@@ -316,7 +317,7 @@ func (s *server) runImages(ctx context.Context, j imgJob, keepData bool, prog im
 	}
 	rec := coll.Rec{"title": clipStr(title, 150), "campaign": clipStr(strings.TrimSpace(j.Campaign), 120), "client": clipStr(strings.TrimSpace(j.Client), 120),
 		"kind": j.Kind, "model": res.Model, "quality": res.Quality, "size": res.Size, "images": float64(len(res.Images)), "cost": res.CostUSD,
-		"brief": clipStr(strings.TrimSpace(j.Brief), 1990), "prompt": clipStr(j.Prompt, 31990), "files": clipStr(strings.Join(links, "\n"), 3990),
+		"brief": clipStr(strings.TrimSpace(j.Brief), 19990), "prompt": clipStr(j.Prompt, 31990), "files": clipStr(strings.Join(links, "\n"), 3990),
 		"parent": clipStr(strings.TrimSpace(j.Parent), 290), "created": today(), "at": time.Now().UTC().Format(time.RFC3339)}
 	if j.Skill != "" {
 		rec["skill"] = clipStr(j.Skill, 110)
@@ -392,9 +393,23 @@ const maxBrief = 20000
 
 const maxImageBody = 40 << 20 // a product photo and three references, base64
 
+// MaxRefs is the most reference images a run takes (the product photo is extra).
+const MaxRefs = 8
+
+var tagRe = regexp.MustCompile(`^(Image|Video)\d{1,2}$`)
+
+// tagName keeps only well-formed reference names (Image1, Video2…).
+func tagName(t string) string {
+	t = strings.TrimPrefix(strings.TrimSpace(t), "@")
+	if tagRe.MatchString(t) {
+		return t
+	}
+	return ""
+}
+
 func (s *server) genJob(ctx context.Context, in genReq) (imgJob, error) {
-	if len(in.References) > 3 {
-		return imgJob{}, errors.New("use at most 3 reference images")
+	if len(in.References) > MaxRefs {
+		return imgJob{}, fmt.Errorf("use at most %d reference images", MaxRefs)
 	}
 	if strings.TrimSpace(in.Brief) == "" && in.Product.empty() {
 		return imgJob{}, errors.New("add a product photo or a creative brief first")
@@ -422,6 +437,7 @@ func (s *server) genJob(ctx context.Context, in genReq) (imgJob, error) {
 		}
 		inputs = append(inputs, img)
 		b.Refs = append(b.Refs, ref.Role)
+		b.RefTags = append(b.RefTags, tagName(ref.Tag))
 	}
 	j := imgJob{Kind: "Generate", Campaign: in.Campaign, Client: in.Client, Brief: in.Brief, Prompt: b.Prompt(), Tier: in.Model,
 		Quality: in.Quality, Aspect: in.Aspect, N: in.N, Inputs: inputs, Approved: in.Approved, Product: b.HasProduct}

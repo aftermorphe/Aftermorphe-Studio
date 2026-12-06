@@ -489,3 +489,24 @@ a.sbtn{display:inline-flex;align-items:center;justify-content:center;text-decora
 .igpk em{position:absolute;top:4px;left:4px;background:var(--inv);color:var(--onInv);font:600 12px var(--tx);font-style:normal;border-radius:999px;min-width:22px;height:22px;display:grid;place-items:center}
 .igvid{display:grid;place-items:center;height:100%;font-size:12px;color:var(--mute)}
 @media (max-width:700px){.igrow{grid-template-columns:64px minmax(0,1fr)}.igacts{grid-column:1/-1;justify-content:flex-start}.igthumb{width:64px}}
+/* Insights: analytics and expenses */
+.antabs{margin:-4px 0 16px;overflow-x:auto}
+.andl{font-style:normal;display:inline-block}
+.andl.up{color:light-dark(#1f6b3a,#9fe0b4)}.andl.down{color:light-dark(#a3282d,#ffb1b1)}
+.stile .andl{opacity:1;font-weight:600}
+.dbars{display:flex;align-items:flex-end;gap:2px;height:150px;border-bottom:1px solid var(--line)}
+.dbars i{flex:1;min-width:2px;border-radius:3px 3px 0 0;display:block}
+.dbars.hrs{height:120px;gap:3px}
+.dbax{display:flex;justify-content:space-between;font-size:12px;color:var(--mute);margin-top:6px;gap:8px}
+.anfun{display:grid;gap:12px}
+.anfun>div{display:grid;grid-template-columns:minmax(0,12em) minmax(0,1fr) 5em;grid-template-areas:"l b n" ". s s";gap:2px 10px;align-items:center;font-size:14px}
+.anfun span{grid-area:l}.anfun i{grid-area:b;display:block;height:16px;border-radius:8px}.anfun b{grid-area:n;text-align:right}.anfun small{grid-area:s;color:var(--mute);font-size:12px}
+.anad{display:flex;gap:10px;align-items:center}.anad img{width:44px;height:44px;border-radius:8px;object-fit:cover;flex:none}.anad small{display:block;color:var(--mute)}
+.ansteps{max-width:75ch;padding-inline-start:20px;margin:0 0 14px}.ansteps li{margin-bottom:8px}
+.anrange select,.anhead select{min-height:42px;border-radius:999px;border:1.5px solid var(--line);background:var(--paper);color:var(--ink);font:500 14px var(--tx);padding:0 14px}
+.anhead{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:8px}.anhead h2{margin:0}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.vbars small{font-size:11px;color:var(--mute);min-height:1em}
+@media(max-width:600px){.anfun>div{grid-template-columns:minmax(0,1fr) 4em;grid-template-areas:"l n" "b b" "s s"}}
+.hbars.wide .hbar{grid-template-columns:minmax(0,10em) minmax(0,1fr) auto}.hbars.wide .hbar span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.antabs .sseg button{white-space:nowrap}

@@ -21,6 +21,7 @@ import (
 	"github.com/aftermorphe/aftermorphe-studio/internal/ai"
 	"github.com/aftermorphe/aftermorphe-studio/internal/auth"
 	"github.com/aftermorphe/aftermorphe-studio/internal/coll"
+	"github.com/aftermorphe/aftermorphe-studio/internal/fx"
 	"github.com/aftermorphe/aftermorphe-studio/internal/google"
 	"github.com/aftermorphe/aftermorphe-studio/internal/imagegen"
 	"github.com/aftermorphe/aftermorphe-studio/internal/integrations"
@@ -54,6 +55,7 @@ type Deps struct {
 	// that are due (0: never; the cron link still works).
 	SchedulerEvery time.Duration
 	Log            *slog.Logger
+	FXBase         string // exchange-rate API base (tests only)
 }
 
 type server struct {
@@ -81,6 +83,10 @@ type server struct {
 	publishing sync.Map   // post ids being published by this instance
 	dueMu      sync.Mutex // one scheduled-posts run at a time
 	igCache    igCacheT   // Instagram page data
+	hitLimit   *ratelimit.Limiter
+	web        webTracker // website visits not yet saved
+	fx         fx.Rates   // USD→INR by day
+	anCache    sync.Map   // analytics by range
 }
 
 // New returns the root handler.
@@ -110,7 +116,9 @@ func New(d Deps) (http.Handler, error) {
 		mcpLimit:    ratelimit.New(60, time.Second),    // Claude connector: bursts of tool calls
 		imgLimit:    ratelimit.New(6, time.Minute),     // image runs cost money: 6, then 1 a minute
 		auditLimit:  ratelimit.New(10, time.Minute),
+		hitLimit:    ratelimit.New(120, 2*time.Second), // website beacons
 	}
+	s.fx.Base = d.FXBase
 	var err error
 	if s.site, err = loadStatic(d.Site, true); err != nil {
 		return nil, err
@@ -125,6 +133,7 @@ func New(d Deps) (http.Handler, error) {
 
 	mux.HandleFunc("POST /api/public/lead", s.publicLead)
 	mux.HandleFunc("GET /api/public/site", s.publicSite)
+	mux.HandleFunc("POST /api/public/hit", s.publicHit)
 	mux.HandleFunc("GET /a/{token}", s.auditPublic)
 	mux.HandleFunc("GET /a/{token}/thumb/{id}", s.auditThumb)
 	mux.HandleFunc("POST /a/{token}/request", s.auditRequest)
@@ -192,6 +201,8 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("PUT /api/integrations/{id}", s.keysSet)
 	api.HandleFunc("DELETE /api/integrations/{id}", s.keysClear)
 	api.HandleFunc("POST /api/integrations/{id}/test", s.keysTest)
+	api.HandleFunc("GET /api/analytics", s.analyticsGet)
+	api.HandleFunc("GET /api/expenses", s.expensesGet)
 	api.HandleFunc("GET /api/audits/meta", s.auditsMeta)
 	api.HandleFunc("POST /api/audits/new", s.auditsNew)
 	api.HandleFunc("GET /api/audits/{id}", s.auditGet)
@@ -239,6 +250,9 @@ func New(d Deps) (http.Handler, error) {
 
 	if d.SchedulerEvery > 0 {
 		go s.schedulerLoop(d.SchedulerEvery)
+		if d.Coll != nil {
+			go s.webFlushLoop(2 * time.Minute)
+		}
 	}
 	return chain(mux, s.recoverer, s.logger, securityHeaders, gzipper), nil
 }

@@ -70,6 +70,7 @@ type Brief struct {
 	HasProduct bool     // Image 1 is the product photo
 	Protect    string   // what must not change, e.g. "bottle, label, cap"
 	Refs       []string // roles of the reference images, in order after the product
+	RefTags    []string // names the brief uses for them (e.g. "Image1", "Video1"); may be shorter than Refs
 }
 
 // Prompt turns a brief into the prompt sent to the model. The product image
@@ -91,8 +92,8 @@ func (b Brief) Prompt() string {
 		fmt.Fprintf(&p, "Image %d is the real product. Keep it exactly as it is: the same %s. Do not redraw, restyle, rename or add text to the product; only place and light it in the new scene.\n", n, protect)
 		n++
 	}
-	for _, role := range b.Refs {
-		fmt.Fprintf(&p, "Image %d is a reference: %s. Do not copy its objects, people, logos or text.\n", n, roleLine(role))
+	for i, role := range b.Refs {
+		fmt.Fprintf(&p, "Image %d%s is a reference: %s. Do not copy its objects, people, logos or text.\n", n, b.tagNote(i), roleLine(role))
 		n++
 	}
 	if l := directionLine(b.Direction); l != "" {
@@ -126,3 +127,17 @@ func EditPrompt(instruction string, hasProduct bool, protect string) string {
 
 // FinalInstruction turns a chosen draft into the final image.
 const FinalInstruction = "Recreate this image at final production quality. Keep the composition, product placement, lighting and colours. Sharpen fine detail and textures, and correct any errors in the product's shape, label text or logo."
+
+// tagNote names a reference the way the brief does ("@Image1"), so a brief
+// that says "the jacket from @Image2" points at the right attached image.
+func (b Brief) tagNote(i int) string {
+	if i >= len(b.RefTags) || strings.TrimSpace(b.RefTags[i]) == "" {
+		return ""
+	}
+	t := strings.TrimSpace(b.RefTags[i])
+	note := " (called @" + t + " in the brief"
+	if strings.HasPrefix(t, "Video") {
+		note += "; a still frame from a video"
+	}
+	return note + ")"
+}

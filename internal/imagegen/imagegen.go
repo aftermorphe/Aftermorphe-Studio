@@ -31,7 +31,7 @@ const (
 // Limits on one request.
 const (
 	MaxImages   = 4        // outputs per request
-	MaxInputs   = 4        // product + up to 3 references (or source + product)
+	MaxInputs   = 10       // product + up to 8 references (or source + product); the API takes up to 16
 	MaxInputLen = 10 << 20 // bytes per input image
 )
 
