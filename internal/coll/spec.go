@@ -72,6 +72,7 @@ var Specs = []Spec{
 		{Key: "cur", Prop: "Currency", Kind: Select, Options: currencies},
 		{Key: "status", Prop: "Status", Kind: Select, Options: []string{"Active", "Paused", "Ended"}},
 		{Key: "start", Prop: "Started", Kind: Date}, {Key: "notes", Prop: "Notes", Kind: Text},
+		{Key: "folder", Prop: "Drive folder", Kind: URL},
 	}},
 	{Key: "camps", Title: "Campaigns", Fields: []Field{
 		{Key: "name", Prop: "Name", Kind: Title}, {Key: "client", Prop: "Client", Kind: Text},

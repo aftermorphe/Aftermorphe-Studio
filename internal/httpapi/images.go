@@ -292,7 +292,7 @@ func (s *server) runImages(ctx context.Context, j imgJob, keepData bool, prog im
 		name := clipStr(fmt.Sprintf("%s – %s %s V%d%s", label, stamp, j.Kind, i+1, imagegen.Ext(img.Type)), 200)
 		f := imgFile{Name: name}
 		if canSave {
-			saved, err := s.Google.Upload(ctx, name, img.Type, bytes.NewReader(img.Data))
+			saved, err := s.saveMedia(ctx, j.Client, "images", name, img.Type, bytes.NewReader(img.Data))
 			if err != nil {
 				s.Log.Warn("saving image to Drive", "err", err)
 				out.Warning = "The images were made but couldn't be saved to Drive: " + err.Error()

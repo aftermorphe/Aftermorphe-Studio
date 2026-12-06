@@ -19,6 +19,7 @@ import (
 	"github.com/aftermorphe/aftermorphe-studio/internal/google"
 	"github.com/aftermorphe/aftermorphe-studio/internal/httpapi"
 	"github.com/aftermorphe/aftermorphe-studio/internal/imagegen"
+	"github.com/aftermorphe/aftermorphe-studio/internal/integrations"
 	"github.com/aftermorphe/aftermorphe-studio/internal/leads"
 	"github.com/aftermorphe/aftermorphe-studio/internal/mail"
 	"github.com/aftermorphe/aftermorphe-studio/internal/meta"
@@ -88,6 +89,13 @@ func main() {
 		}
 	}
 
+	keys := &integrations.Store{Getenv: os.Getenv, OnWarn: func(msg string, err error) { log.Warn(msg, "err", err) }}
+	if cfg.IntegrationsSecret != "" {
+		keys.API, keys.Name = &gcp.Secrets{Project: cfg.GCPProject}, cfg.IntegrationsSecret
+	} else {
+		log.Info("INTEGRATIONS_SECRET not set: keys pasted on the Integrations page last until the next restart")
+	}
+
 	handler, err := httpapi.New(httpapi.Deps{
 		Store:         store,
 		Coll:          collections,
@@ -99,7 +107,8 @@ func main() {
 		PublicURL:     cfg.PublicURL,
 		AI:            &ai.Client{Key: cfg.AnthropicKey, Model: cfg.AnthropicModel},
 		Meta:          &meta.Client{Token: cfg.MetaToken, Business: cfg.MetaBusiness, Version: cfg.MetaVersion, DiscoveryIG: cfg.MetaDiscoveryIG},
-		Images:        &imagegen.Client{Key: cfg.OpenAIKey, DraftModel: cfg.ImageDraftModel, FinalModel: cfg.ImageFinalModel, GPT2Model: cfg.ImageGPT2Model, DirectorModel: cfg.DirectorModel, Base: cfg.OpenAIBaseURL},
+		Keys:          keys,
+		Images:        &imagegen.Client{Key: cfg.OpenAIKey, KeyFunc: keys.Getter("openai", "key"), DraftModel: cfg.ImageDraftModel, FinalModel: cfg.ImageFinalModel, GPT2Model: cfg.ImageGPT2Model, DirectorModel: cfg.DirectorModel, Base: cfg.OpenAIBaseURL},
 		ImageCapUSD:   cfg.ImageMonthlyCapUSD,
 		ImageDaily:    cfg.ImageDailyLimit,
 		Site:          web.Site(),

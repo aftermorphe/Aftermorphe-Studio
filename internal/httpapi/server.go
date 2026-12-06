@@ -23,6 +23,7 @@ import (
 	"github.com/aftermorphe/aftermorphe-studio/internal/coll"
 	"github.com/aftermorphe/aftermorphe-studio/internal/google"
 	"github.com/aftermorphe/aftermorphe-studio/internal/imagegen"
+	"github.com/aftermorphe/aftermorphe-studio/internal/integrations"
 	"github.com/aftermorphe/aftermorphe-studio/internal/leads"
 	"github.com/aftermorphe/aftermorphe-studio/internal/meta"
 	"github.com/aftermorphe/aftermorphe-studio/internal/ratelimit"
@@ -39,12 +40,13 @@ type Deps struct {
 	Mailer        Mailer // nil: no password-reset emails
 	PublicURL     string // base for emailed links
 	AI            *ai.Client
-	Images        *imagegen.Client // OpenAI Image API; nil or no key: image generation off
-	Meta          *meta.Client     // Graph API for audits; nil or no token: audits use uploaded exports only
-	ImageCapUSD   float64          // monthly image spend cap in USD (0 = no cap)
-	ImageDaily    int              // most images a day (0 = no limit)
-	Site          fs.FS            // public website files
-	Studio        fs.FS            // Studio app files
+	Keys          *integrations.Store // API keys from the Integrations page; nil: server settings only
+	Images        *imagegen.Client    // OpenAI Image API; nil or no key: image generation off
+	Meta          *meta.Client        // Graph API for audits; nil or no token: audits use uploaded exports only
+	ImageCapUSD   float64             // monthly image spend cap in USD (0 = no cap)
+	ImageDaily    int                 // most images a day (0 = no limit)
+	Site          fs.FS               // public website files
+	Studio        fs.FS               // Studio app files
 	AllowedOrigin string
 	TrustProxy    bool
 	SyncEvery     time.Duration // max age of the lead cache before a request triggers a Notion sync
@@ -72,6 +74,7 @@ type server struct {
 	imgMu      sync.Mutex
 	imgPending int        // images being generated right now, counted against the daily limit
 	thumbs     thumbCache // history thumbnails from Drive
+	assets     assetSet   // Drive files listed in client projects (thumbnails allowed)
 }
 
 // New returns the root handler.
@@ -84,6 +87,9 @@ func New(d Deps) (http.Handler, error) {
 	}
 	if d.Images == nil {
 		d.Images = &imagegen.Client{}
+	}
+	if d.Keys == nil {
+		d.Keys = &integrations.Store{}
 	}
 	if d.SyncEvery <= 0 {
 		d.SyncEvery = 30 * time.Second
@@ -166,6 +172,13 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("POST /api/images/generate", s.imagesGenerate)
 	api.HandleFunc("POST /api/images/edit", s.imagesEdit)
 	api.HandleFunc("GET /api/images/thumb/{id}", s.imagesThumb)
+	api.HandleFunc("GET /api/clients/{id}/project", s.projectGet)
+	api.HandleFunc("POST /api/clients/{id}/setup", s.projectSetup)
+	api.HandleFunc("POST /api/clients/{id}/files", s.projectUpload)
+	api.HandleFunc("GET /api/integrations", s.keysList)
+	api.HandleFunc("PUT /api/integrations/{id}", s.keysSet)
+	api.HandleFunc("DELETE /api/integrations/{id}", s.keysClear)
+	api.HandleFunc("POST /api/integrations/{id}/test", s.keysTest)
 	api.HandleFunc("GET /api/audits/meta", s.auditsMeta)
 	api.HandleFunc("POST /api/audits/new", s.auditsNew)
 	api.HandleFunc("GET /api/audits/{id}", s.auditGet)

@@ -74,7 +74,7 @@ func (s *server) loggedFile(id string) bool {
 // long side by default, or ?w= up to 2048 for the full-screen viewer.
 func (s *server) imagesThumb(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	if id == "" || strings.ContainsAny(id, "/?&") || !s.loggedFile(id) {
+	if id == "" || strings.ContainsAny(id, "/?&") || !(s.assets.has(id) || s.loggedFile(id)) {
 		writeErr(w, http.StatusNotFound, "no such image")
 		return
 	}

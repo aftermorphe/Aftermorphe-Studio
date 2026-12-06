@@ -102,6 +102,28 @@ Scopes: `gmail.send`, `calendar.events`, `drive.file` (only files Studio created
 
 Setup (Google Cloud project): enable the Gmail, Calendar, Drive and Sheets APIs; configure the OAuth consent screen (External, In production); create an OAuth client of type Web application with redirect URI `<PUBLIC_URL>/api/google/callback`. Then set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (secret) and `GOOGLE_TOKEN_SECRET=GOOGLE_TOKEN`, create that secret with any placeholder value, and give the service account Secret Version Manager on it.
 
+## Client projects
+
+**Clients → a client's name** opens their project: their Drive folders, every file in them (with thumbnails), what Studio generated for them, and their campaigns, content, tasks and audits. **Generate for <client>** opens Generate with that client chosen.
+
+Everything is filed in one tree inside the "Aftermorphe Studio" Drive folder:
+
+```
+Aftermorphe Studio/
+  Aftermorphe/        our own brand
+  Prospects/<name>/   work for someone not onboarded yet
+  Clients/<name>/     created when the client is added (or with "Set up folders");
+                      the prospect folder moves here with everything in it
+```
+
+Each of those has `01 Brand assets`, `02 Images`, `03 Videos`, `04 Audio`, `05 Decks & docs`, `06 Audits`. Generated images go to `02 Images`; uploads on the project page go to the folder you pick (videos and audio are filed by type). The client's folder link is saved in their **Drive folder** field.
+
+## Integrations: API keys from Studio
+
+**Connect → Integrations** takes the API keys for generative providers: OpenAI (images now, Sora video later), Google Gemini API (Veo, Imagen), ElevenLabs (voice, music, sound effects), Suno (music, through the API service you use) and Seedance (BytePlus ModelArk video). Paste a key and **Save**; **Test key** checks it with a free read-only call (OpenAI, Google, ElevenLabs). Keys are never sent back to the browser, only their last 4 characters, and a new key works straight away without a redeploy. A key saved here wins over the same key set as a server setting (e.g. `OPENAI_API_KEY`); **Remove** goes back to the server setting.
+
+Keys are kept together, as one JSON value, in the Secret Manager secret named by `INTEGRATIONS_SECRET`. One-time setup: **Secret Manager → Create secret** `STUDIO_INTEGRATIONS` (value `{}`), give the Cloud Run service account **Secret Manager Secret Accessor** and **Secret Manager Secret Version Manager** on it, and set `INTEGRATIONS_SECRET=STUDIO_INTEGRATIONS` on Cloud Run. Without it, keys pasted in Studio last until the next restart.
+
 ## Claude connector (uses your Claude plan, no API key)
 
 Studio doesn't call Claude. Instead it is a **custom connector** (a remote MCP server at `/mcp`) that the admin adds to their own Claude account, so Claude runs on the admin's Claude plan and uses Studio's tools:
@@ -147,7 +169,7 @@ Reference roles: Composition, **Whole look** (framing plus light, flash, grain a
 
 **Setup.**
 1. At platform.openai.com create a project for Aftermorphe, add credit, set a monthly budget, and create an API key for that project. Image models may need your organization to be verified first.
-2. In Google Cloud: **Secret Manager → Create secret** `OPENAI_API_KEY` with the key, give the Cloud Run service account **Secret Manager Secret Accessor** on it, then in **Cloud Run → Edit & deploy new revision → Variables & Secrets** reference it as the environment variable `OPENAI_API_KEY`. Optionally add `IMAGE_MONTHLY_CAP_USD` and `IMAGE_DAILY_LIMIT` as plain variables.
+2. Paste the key in **Connect → Integrations → OpenAI** (see Integrations below). Or the server-setting way: in Google Cloud, **Secret Manager → Create secret** `OPENAI_API_KEY` with the key, give the Cloud Run service account **Secret Manager Secret Accessor** on it, then in **Cloud Run → Edit & deploy new revision → Variables & Secrets** reference it as the environment variable `OPENAI_API_KEY`. Optionally add `IMAGE_MONTHLY_CAP_USD` and `IMAGE_DAILY_LIMIT` as plain variables.
 3. Raise the Cloud Run **request timeout** to 300 seconds (a Sunburst run at high quality can take a few minutes).
 
 Claude can do the same through the connector: it reads the **Ad image prompts** skill, shows you the brief, and calls `generate_images`. Product photos and references must be in the Studio Drive folder (upload them on the **Files** page). Sunburst calls need your yes.
@@ -209,7 +231,8 @@ New passwords are stored as PBKDF2 hashes, never in plain text; older versions a
 | `SESSION_SECRET` | yes | 32+ random characters for signing the session cookie |
 | `ANTHROPIC_API_KEY` | no | Optional: turns on "Qualify with Claude" and "Paste a DM" in the lead drawer (API billing). Not needed for the Claude connector |
 | `ANTHROPIC_MODEL` | no | Defaults to `claude-sonnet-5-5` |
-| `OPENAI_API_KEY` | no | Turns on Generate and the image tools (OpenAI API billing) |
+| `OPENAI_API_KEY` | no | Turns on Generate and the image tools (OpenAI API billing); a key saved in Integrations replaces it |
+| `INTEGRATIONS_SECRET` | no | Secret Manager secret for keys pasted on the Integrations page (e.g. `STUDIO_INTEGRATIONS`) |
 | `OPENAI_IMAGE_DRAFT_MODEL`, `OPENAI_IMAGE_FINAL_MODEL`, `OPENAI_IMAGE_GPT2_MODEL` | no | Default `gpt-image-2.6-flare`, `gpt-image-2.6-sunburst` and `gpt-image-2` |
 | `META_ACCESS_TOKEN` | for audits from Meta | System user token from your Business Manager (read-only permissions; see Audits) |
 | `META_BUSINESS_ID` | for audits from Meta | Your Business ID, shown to clients on their audit page |

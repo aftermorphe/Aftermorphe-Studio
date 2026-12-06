@@ -67,6 +67,7 @@ type Client struct {
 	access   string
 	expiry   time.Time
 	folder   string
+	folders  map[string]string // parent/name -> folder id, see EnsureFolder
 }
 
 // init fills in default base URLs. Every method that builds a request URL
@@ -172,7 +173,7 @@ func (c *Client) Exchange(ctx context.Context, code string) (Token, error) {
 		return Token{}, fmt.Errorf("saving the Google connection: %w", err)
 	}
 	c.mu.Lock()
-	c.tok, c.loaded, c.access, c.expiry, c.folder = tok, time.Now(), t.Access, time.Now().Add(time.Duration(t.Expires)*time.Second), ""
+	c.tok, c.loaded, c.access, c.expiry, c.folder, c.folders = tok, time.Now(), t.Access, time.Now().Add(time.Duration(t.Expires)*time.Second), "", nil
 	c.mu.Unlock()
 	return tok, nil
 }
@@ -193,7 +194,7 @@ func (c *Client) loadLocked(ctx context.Context) (Token, error) {
 		return c.tok, err
 	}
 	if t.Refresh != c.tok.Refresh {
-		c.access, c.folder = "", ""
+		c.access, c.folder, c.folders = "", "", nil
 	}
 	c.tok, c.loaded = t, time.Now()
 	return t, nil
@@ -216,7 +217,7 @@ func (c *Client) Disconnect(ctx context.Context) error {
 		return err
 	}
 	c.mu.Lock()
-	c.tok, c.loaded, c.access, c.folder = Token{}, time.Now(), "", ""
+	c.tok, c.loaded, c.access, c.folder, c.folders = Token{}, time.Now(), "", "", nil
 	c.mu.Unlock()
 	return nil
 }
@@ -486,17 +487,24 @@ func (c *Client) Upcoming(ctx context.Context, days int) ([]Event, error) {
 
 // File is a file in the Studio folder on Drive.
 type File struct {
-	ID       string `json:"id"`
-	Name     string `json:"name"`
-	MimeType string `json:"mimeType"`
-	Size     string `json:"size,omitempty"`
-	Modified string `json:"modifiedTime"`
-	Link     string `json:"webViewLink"`
-	Icon     string `json:"iconLink"`
-	Thumb    string `json:"thumbnailLink,omitempty"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	MimeType string   `json:"mimeType"`
+	Size     string   `json:"size,omitempty"`
+	Modified string   `json:"modifiedTime"`
+	Link     string   `json:"webViewLink"`
+	Icon     string   `json:"iconLink"`
+	Thumb    string   `json:"thumbnailLink,omitempty"`
+	Parents  []string `json:"parents,omitempty"`
 }
 
-const fileFields = "id,name,mimeType,size,modifiedTime,webViewLink,iconLink,thumbnailLink"
+const fileFields = "id,name,mimeType,size,modifiedTime,webViewLink,iconLink,thumbnailLink,parents"
+
+// FolderMime is Drive's type for folders.
+const FolderMime = "application/vnd.google-apps.folder"
+
+// FolderLink is the Drive address of a folder.
+func FolderLink(id string) string { return "https://drive.google.com/drive/folders/" + id }
 
 // FolderName is the Drive folder Studio keeps its files in.
 const FolderName = "Aftermorphe Studio"
@@ -552,6 +560,12 @@ func (c *Client) Upload(ctx context.Context, name, mimeType string, data io.Read
 	if err != nil {
 		return File{}, err
 	}
+	return c.UploadTo(ctx, folder, name, mimeType, data)
+}
+
+// UploadTo stores a file in a folder Studio created.
+func (c *Client) UploadTo(ctx context.Context, folder, name, mimeType string, data io.Reader) (File, error) {
+	c.init()
 	var buf bytes.Buffer
 	w := multipart.NewWriter(&buf)
 	meta, _ := json.Marshal(map[string]any{"name": name, "parents": []string{folder}})
@@ -567,8 +581,115 @@ func (c *Client) Upload(ctx context.Context, name, mimeType string, data io.Read
 	}
 	w.Close()
 	var f File
-	err = c.call(ctx, http.MethodPost, c.UploadURL+"/files?uploadType=multipart&fields="+fileFields, &buf, "multipart/related; boundary="+w.Boundary(), &f)
+	err := c.call(ctx, http.MethodPost, c.UploadURL+"/files?uploadType=multipart&fields="+fileFields, &buf, "multipart/related; boundary="+w.Boundary(), &f)
 	return f, err
+}
+
+// ---- Folders ----
+
+// RootFolder returns the id of the "Aftermorphe Studio" folder, creating it if needed.
+func (c *Client) RootFolder(ctx context.Context) (string, error) { return c.folderID(ctx) }
+
+// qstr quotes a value for a Drive search query.
+func qstr(s string) string {
+	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s) + "'"
+}
+
+// FindFolder returns the id of the folder called name inside parent, or "" if there isn't one.
+func (c *Client) FindFolder(ctx context.Context, parent, name string) (string, error) {
+	c.init()
+	key := parent + "/" + name
+	c.mu.Lock()
+	id := c.folders[key]
+	c.mu.Unlock()
+	if id != "" {
+		return id, nil
+	}
+	q := url.Values{"q": {"name = " + qstr(name) + " and " + qstr(parent) + " in parents and mimeType = '" + FolderMime + "' and trashed = false"},
+		"fields": {"files(id)"}, "spaces": {"drive"}, "orderBy": {"createdTime"}}
+	var r struct{ Files []struct{ ID string } }
+	if err := c.callJSON(ctx, http.MethodGet, c.DriveURL+"/files?"+q.Encode(), nil, &r); err != nil {
+		return "", err
+	}
+	if len(r.Files) == 0 {
+		return "", nil
+	}
+	c.remember(key, r.Files[0].ID)
+	return r.Files[0].ID, nil
+}
+
+func (c *Client) remember(key, id string) {
+	c.mu.Lock()
+	if c.folders == nil {
+		c.folders = map[string]string{}
+	}
+	if id == "" {
+		delete(c.folders, key)
+	} else {
+		c.folders[key] = id
+	}
+	c.mu.Unlock()
+}
+
+// EnsureFolder returns the folder called name inside parent, creating it if needed.
+func (c *Client) EnsureFolder(ctx context.Context, parent, name string) (string, error) {
+	id, err := c.FindFolder(ctx, parent, name)
+	if err != nil || id != "" {
+		return id, err
+	}
+	var f File
+	if err := c.callJSON(ctx, http.MethodPost, c.DriveURL+"/files?fields=id", map[string]any{"name": name, "mimeType": FolderMime, "parents": []string{parent}}, &f); err != nil {
+		return "", err
+	}
+	c.remember(parent+"/"+name, f.ID)
+	return f.ID, nil
+}
+
+// MoveFolder moves a folder (with everything in it) from one parent to another.
+func (c *Client) MoveFolder(ctx context.Context, id, from, to, name string) error {
+	c.init()
+	q := url.Values{"addParents": {to}, "removeParents": {from}, "fields": {"id"}}
+	if err := c.callJSON(ctx, http.MethodPatch, c.DriveURL+"/files/"+url.PathEscape(id)+"?"+q.Encode(), map[string]any{}, nil); err != nil {
+		return err
+	}
+	c.remember(from+"/"+name, "")
+	c.remember(to+"/"+name, id)
+	return nil
+}
+
+// FilesIn lists the files (not folders) directly inside any of the folders, newest first.
+func (c *Client) FilesIn(ctx context.Context, folders []string) ([]File, error) {
+	c.init()
+	out := []File{}
+	for len(folders) > 0 {
+		n := min(len(folders), 20)
+		var ors []string
+		for _, f := range folders[:n] {
+			ors = append(ors, qstr(f)+" in parents")
+		}
+		folders = folders[n:]
+		page := ""
+		for {
+			q := url.Values{"q": {"(" + strings.Join(ors, " or ") + ") and mimeType != '" + FolderMime + "' and trashed = false"},
+				"fields": {"nextPageToken,files(" + fileFields + ")"}, "orderBy": {"modifiedTime desc"}, "pageSize": {"500"}}
+			if page != "" {
+				q.Set("pageToken", page)
+			}
+			var r struct {
+				Files []File
+				Next  string `json:"nextPageToken"`
+			}
+			if err := c.callJSON(ctx, http.MethodGet, c.DriveURL+"/files?"+q.Encode(), nil, &r); err != nil {
+				return nil, err
+			}
+			out = append(out, r.Files...)
+			if r.Next == "" || len(out) >= 2000 {
+				break
+			}
+			page = r.Next
+		}
+	}
+	return out, nil
 }
 
 // MaxDownload is the largest Drive file Download reads.

@@ -1,0 +1,382 @@
+// Package integrations keeps the API keys for Studio's generative providers
+// (OpenAI, Google, ElevenLabs, Suno, Seedance and so on). Keys are pasted in
+// Studio's Integrations page and saved together, as one JSON value, in a
+// Secret Manager secret that Studio may write; older versions are destroyed
+// on every save. A key set as a server setting (environment variable) is the
+// fallback, so existing deployments keep working.
+package integrations
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+)
+
+// SecretAPI is the part of a Secret Manager client the store needs.
+type SecretAPI interface {
+	Latest(ctx context.Context, name string) (string, error)
+	AddVersion(ctx context.Context, name, value string) (string, error)
+	DestroyOthers(ctx context.Context, name, keep string) error
+}
+
+// Field is one value a provider needs.
+type Field struct {
+	Key    string `json:"key"`
+	Label  string `json:"label"`
+	Secret bool   `json:"secret"`         // shown only as its last 4 characters
+	Env    string `json:"env,omitempty"`  // server setting used when Studio has no value
+	Hint   string `json:"hint,omitempty"` // placeholder text
+}
+
+// Cap is something a provider is used for; Live means Studio uses it today.
+type Cap struct {
+	Label string `json:"label"`
+	Live  bool   `json:"live"`
+}
+
+// Provider describes one integration.
+type Provider struct {
+	ID     string  `json:"id"`
+	Name   string  `json:"name"`
+	Blurb  string  `json:"blurb"`
+	Docs   string  `json:"docs"` // where to create a key
+	Caps   []Cap   `json:"caps"`
+	Fields []Field `json:"fields"`
+	test   func(ctx context.Context, c *http.Client, v func(string) string) error
+}
+
+// Testable reports whether Studio can check the key with a free API call.
+func (p Provider) Testable() bool { return p.test != nil }
+
+// Providers lists every integration Studio offers, in display order.
+var Providers = []Provider{
+	{ID: "openai", Name: "OpenAI", Blurb: "GPT Image for the Generate page; Sora for video later.",
+		Docs:   "https://platform.openai.com/api-keys",
+		Caps:   []Cap{{"Images", true}, {"Video (Sora)", false}},
+		Fields: []Field{{Key: "key", Label: "API key", Secret: true, Env: "OPENAI_API_KEY", Hint: "sk-..."}},
+		test: func(ctx context.Context, c *http.Client, v func(string) string) error {
+			base := strings.TrimRight(v("base"), "/")
+			if base == "" {
+				base = "https://api.openai.com/v1"
+			}
+			return probe(ctx, c, base+"/models", map[string]string{"Authorization": "Bearer " + v("key")})
+		}},
+	{ID: "google", Name: "Google AI (Gemini API)", Blurb: "Veo for video and Imagen for images.",
+		Docs:   "https://aistudio.google.com/apikey",
+		Caps:   []Cap{{"Video (Veo)", false}, {"Images (Imagen)", false}},
+		Fields: []Field{{Key: "key", Label: "API key", Secret: true, Env: "GEMINI_API_KEY", Hint: "AIza..."}},
+		test: func(ctx context.Context, c *http.Client, v func(string) string) error {
+			base := strings.TrimRight(v("base"), "/")
+			if base == "" {
+				base = "https://generativelanguage.googleapis.com/v1beta"
+			}
+			return probe(ctx, c, base+"/models?pageSize=1", map[string]string{"x-goog-api-key": v("key")})
+		}},
+	{ID: "elevenlabs", Name: "ElevenLabs", Blurb: "Voiceovers, music and sound effects.",
+		Docs:   "https://elevenlabs.io/app/settings/api-keys",
+		Caps:   []Cap{{"Voice", false}, {"Music", false}, {"Sound effects", false}},
+		Fields: []Field{{Key: "key", Label: "API key", Secret: true, Env: "ELEVENLABS_API_KEY"}},
+		test: func(ctx context.Context, c *http.Client, v func(string) string) error {
+			base := strings.TrimRight(v("base"), "/")
+			if base == "" {
+				base = "https://api.elevenlabs.io/v1"
+			}
+			return probe(ctx, c, base+"/user", map[string]string{"xi-api-key": v("key")})
+		}},
+	{ID: "suno", Name: "Suno", Blurb: "Songs and background music. Suno has no official public API, so this takes the key and address of the API service you use.",
+		Docs: "https://suno.com",
+		Caps: []Cap{{"Music", false}},
+		Fields: []Field{{Key: "key", Label: "API key", Secret: true, Env: "SUNO_API_KEY"},
+			{Key: "base", Label: "API address", Env: "SUNO_API_BASE", Hint: "https://..."}}},
+	{ID: "seedance", Name: "Seedance (BytePlus ModelArk)", Blurb: "ByteDance's Seedance video models.",
+		Docs:   "https://console.byteplus.com/ark",
+		Caps:   []Cap{{"Video", false}},
+		Fields: []Field{{Key: "key", Label: "ModelArk API key", Secret: true, Env: "SEEDANCE_API_KEY"}}},
+}
+
+// Find returns a provider by id.
+func Find(id string) (Provider, bool) {
+	for _, p := range Providers {
+		if p.ID == id {
+			return p, true
+		}
+	}
+	return Provider{}, false
+}
+
+func (p Provider) field(key string) (Field, bool) {
+	for _, f := range p.Fields {
+		if f.Key == key {
+			return f, true
+		}
+	}
+	return Field{}, false
+}
+
+// Store holds the keys. With no API or Name, keys live in memory only.
+type Store struct {
+	API     SecretAPI
+	Name    string              // Secret Manager secret, e.g. STUDIO_INTEGRATIONS
+	Getenv  func(string) string // os.Getenv; nil means no server settings
+	HTTP    *http.Client        // for Test
+	OnWarn  func(msg string, err error)
+	MaxAge  time.Duration     // how long a read is trusted (default 2 minutes; other instances may have saved)
+	BaseFor map[string]string // tests: provider id -> base URL for Test
+
+	mu   sync.Mutex
+	vals map[string]map[string]string
+	at   time.Time
+}
+
+// Persistent reports whether keys survive a restart.
+func (s *Store) Persistent() bool { return s != nil && s.API != nil && s.Name != "" }
+
+func notFound(err error) bool {
+	m := err.Error()
+	return strings.Contains(m, "404") || strings.Contains(m, "NOT_FOUND") || strings.Contains(strings.ToLower(m), "not found")
+}
+
+// load refreshes the cached values when they're older than MaxAge.
+func (s *Store) load(ctx context.Context) map[string]map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	age := s.MaxAge
+	if age == 0 {
+		age = 2 * time.Minute
+	}
+	if s.vals != nil && (!s.Persistent() || time.Since(s.at) < age) {
+		return s.vals
+	}
+	if s.vals == nil {
+		s.vals = map[string]map[string]string{}
+	}
+	if !s.Persistent() {
+		return s.vals
+	}
+	raw, err := s.API.Latest(ctx, s.Name)
+	switch {
+	case err != nil && notFound(err):
+		s.vals, s.at = map[string]map[string]string{}, time.Now()
+	case err != nil:
+		if s.OnWarn != nil {
+			s.OnWarn("reading integration keys", err)
+		}
+		// keep the last values; try again on the next read
+	default:
+		v := map[string]map[string]string{}
+		if strings.TrimSpace(raw) != "" && json.Unmarshal([]byte(raw), &v) != nil && s.OnWarn != nil {
+			s.OnWarn("integration keys secret isn't valid JSON", nil)
+		}
+		s.vals, s.at = v, time.Now()
+	}
+	return s.vals
+}
+
+// Get returns a provider's value: the one saved in Studio, else the server setting.
+func (s *Store) Get(id, key string) string {
+	if s == nil {
+		return ""
+	}
+	if v := s.load(context.Background())[id][key]; v != "" {
+		return v
+	}
+	if p, ok := Find(id); ok {
+		if f, ok := p.field(key); ok && f.Env != "" && s.Getenv != nil {
+			return strings.TrimSpace(s.Getenv(f.Env))
+		}
+	}
+	return ""
+}
+
+// Getter returns a func that reads one value, for clients that take a key func.
+func (s *Store) Getter(id, key string) func() string { return func() string { return s.Get(id, key) } }
+
+// FieldView is a field as the Integrations page shows it.
+type FieldView struct {
+	Field
+	Set    bool   `json:"set"`
+	Source string `json:"source,omitempty"` // "studio" or "server"
+	Shown  string `json:"shown,omitempty"`  // last 4 characters of a secret, or a plain value
+}
+
+// View is a provider as the Integrations page shows it.
+type View struct {
+	Provider
+	Fields   []FieldView `json:"fields"`
+	Ready    bool        `json:"ready"` // every secret field has a value
+	Testable bool        `json:"testable"`
+}
+
+func shown(f Field, v string) string {
+	if !f.Secret {
+		return v
+	}
+	if len(v) <= 8 {
+		return "••••"
+	}
+	return "••••" + v[len(v)-4:]
+}
+
+// List returns every provider with what's set, never revealing a secret.
+func (s *Store) List(ctx context.Context) []View {
+	vals := s.load(ctx)
+	out := make([]View, 0, len(Providers))
+	for _, p := range Providers {
+		v := View{Provider: p, Ready: true, Testable: p.Testable()}
+		for _, f := range p.Fields {
+			fv := FieldView{Field: f}
+			if x := vals[p.ID][f.Key]; x != "" {
+				fv.Set, fv.Source, fv.Shown = true, "studio", shown(f, x)
+			} else if f.Env != "" && s.Getenv != nil {
+				if x := strings.TrimSpace(s.Getenv(f.Env)); x != "" {
+					fv.Set, fv.Source, fv.Shown = true, "server", shown(f, x)
+				}
+			}
+			if f.Secret && !fv.Set {
+				v.Ready = false
+			}
+			v.Fields = append(v.Fields, fv)
+		}
+		out = append(out, v)
+	}
+	return out
+}
+
+// MaxValue is the longest value Studio stores.
+const MaxValue = 4000
+
+// Set saves new values for a provider. Fields left out (or empty) keep their
+// current value; use Clear to remove a provider's keys.
+func (s *Store) Set(ctx context.Context, id string, in map[string]string) error {
+	p, ok := Find(id)
+	if !ok {
+		return fmt.Errorf("no integration called %q", id)
+	}
+	clean := map[string]string{}
+	for k, v := range in {
+		f, ok := p.field(k)
+		if !ok {
+			return fmt.Errorf("%s has no field %q", p.Name, k)
+		}
+		v = strings.TrimSpace(v)
+		if v == "" {
+			continue
+		}
+		if len(v) > MaxValue || strings.ContainsAny(v, "\r\n") {
+			return fmt.Errorf("%s doesn't look right", f.Label)
+		}
+		if k == "base" && !strings.HasPrefix(v, "https://") {
+			return errors.New("the API address must start with https://")
+		}
+		clean[k] = v
+	}
+	if len(clean) == 0 {
+		return errors.New("paste a value to save")
+	}
+	return s.change(ctx, func(all map[string]map[string]string) {
+		cur := all[id]
+		if cur == nil {
+			cur = map[string]string{}
+		}
+		for k, v := range clean {
+			cur[k] = v
+		}
+		all[id] = cur
+	})
+}
+
+// Clear removes every value Studio saved for a provider (server settings stay).
+func (s *Store) Clear(ctx context.Context, id string) error {
+	if _, ok := Find(id); !ok {
+		return fmt.Errorf("no integration called %q", id)
+	}
+	return s.change(ctx, func(all map[string]map[string]string) { delete(all, id) })
+}
+
+func (s *Store) change(ctx context.Context, fn func(map[string]map[string]string)) error {
+	s.mu.Lock()
+	s.at = time.Time{} // re-read before changing, so another instance's save isn't lost
+	s.mu.Unlock()
+	cur := s.load(ctx)
+	next := map[string]map[string]string{}
+	for k, m := range cur {
+		c := map[string]string{}
+		for f, v := range m {
+			c[f] = v
+		}
+		next[k] = c
+	}
+	fn(next)
+	if s.Persistent() {
+		b, _ := json.Marshal(next)
+		ver, err := s.API.AddVersion(ctx, s.Name, string(b))
+		if err != nil {
+			return fmt.Errorf("couldn't save to Secret Manager: %w", err)
+		}
+		if err := s.API.DestroyOthers(ctx, s.Name, ver); err != nil && s.OnWarn != nil {
+			s.OnWarn("destroying old integration key versions", err)
+		}
+	}
+	s.mu.Lock()
+	s.vals, s.at = next, time.Now()
+	s.mu.Unlock()
+	return nil
+}
+
+// Test checks a provider's key with a free read-only API call.
+func (s *Store) Test(ctx context.Context, id string) error {
+	p, ok := Find(id)
+	if !ok {
+		return fmt.Errorf("no integration called %q", id)
+	}
+	if p.test == nil {
+		return errors.New("Studio can't test this key yet; it's saved and will be used when the feature arrives")
+	}
+	for _, f := range p.Fields {
+		if f.Secret && s.Get(id, f.Key) == "" {
+			return fmt.Errorf("add the %s first", f.Label)
+		}
+	}
+	c := s.HTTP
+	if c == nil {
+		c = &http.Client{Timeout: 15 * time.Second}
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	return p.test(ctx, c, func(k string) string {
+		if k == "base" && s.BaseFor[id] != "" {
+			return s.BaseFor[id]
+		}
+		return s.Get(id, k)
+	})
+}
+
+func probe(ctx context.Context, c *http.Client, u string, hdr map[string]string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return err
+	}
+	for k, v := range hdr {
+		req.Header.Set(k, v)
+	}
+	res, err := c.Do(req)
+	if err != nil {
+		return fmt.Errorf("couldn't reach the provider: %w", err)
+	}
+	defer res.Body.Close()
+	io.Copy(io.Discard, io.LimitReader(res.Body, 1<<16))
+	switch {
+	case res.StatusCode/100 == 2:
+		return nil
+	case res.StatusCode == 401 || res.StatusCode == 403 || res.StatusCode == 400:
+		return fmt.Errorf("the provider rejected the key (%s)", res.Status)
+	default:
+		return fmt.Errorf("the provider answered %s", res.Status)
+	}
+}
