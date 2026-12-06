@@ -9,6 +9,7 @@ const SCOL = { New: 'sky', Contacted: 'lav', Discovery: 'butter', Proposal: 'pea
 const STL = { New: 'New', Contacted: 'Contacted', Discovery: 'Discovery call', Proposal: 'Proposal sent', Negotiation: 'Negotiation', Won: 'Won', Lost: 'Lost' };
 const TCOL = { Hot: 'pink', Warm: 'butter', Cold: 'sky' };
 
+try { localStorage.setItem('am-staff', '1') } catch (_) {} // the website's visit counter skips Studio staff
 let M = null;            // option lists from /api/meta
 let LEADS = [];          // from /api/leads
 let syncedAt = null;

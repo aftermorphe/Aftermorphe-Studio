@@ -155,7 +155,7 @@ var Specs = []Spec{
 		{Key: "kind", Prop: "Kind", Kind: Select, Options: []string{"Generate", "Edit", "Final"}},
 		{Key: "model", Prop: "Model", Kind: Text, Max: 60}, {Key: "quality", Prop: "Quality", Kind: Text, Max: 20},
 		{Key: "size", Prop: "Size", Kind: Text, Max: 20}, {Key: "images", Prop: "Images", Kind: Number},
-		{Key: "cost", Prop: "Cost (USD)", Kind: Number}, {Key: "brief", Prop: "Brief", Kind: Text, Max: 2000},
+		{Key: "cost", Prop: "Cost (USD)", Kind: Number}, {Key: "brief", Prop: "Brief", Kind: Text, Max: 20000},
 		{Key: "prompt", Prop: "Prompt", Kind: Text, Max: 32000}, {Key: "at", Prop: "Time", Kind: Text, Max: 40}, {Key: "files", Prop: "Drive files", Kind: Text, Max: 4000},
 		{Key: "parent", Prop: "Made from", Kind: Text, Max: 300}, {Key: "created", Prop: "Created", Kind: Date},
 		{Key: "skill", Prop: "Creative director skill", Kind: Text, Max: 120}, {Key: "director", Prop: "Director tokens", Kind: Text, Max: 200},
@@ -172,7 +172,25 @@ var Specs = []Spec{
 		{Key: "sources", Prop: "Data sources", Kind: Text, Max: 200}, {Key: "notes", Prop: "Notes", Kind: Text, Max: 2000},
 		{Key: "updated", Prop: "Updated", Kind: Text, Max: 40}, {Key: "created", Prop: "Created", Kind: Date},
 	}},
+	{Key: "expenses", Title: "Expenses", Fields: []Field{
+		{Key: "title", Prop: "Expense", Kind: Title, Max: 160},
+		{Key: "category", Prop: "Category", Kind: Select, Options: ExpenseCategories},
+		{Key: "vendor", Prop: "Vendor", Kind: Text, Max: 120}, {Key: "client", Prop: "Client", Kind: Text, Max: 120},
+		{Key: "amount", Prop: "Amount", Kind: Number}, {Key: "currency", Prop: "Currency", Kind: Select, Options: currencies},
+		{Key: "date", Prop: "Date", Kind: Date},
+		{Key: "repeat", Prop: "Repeats", Kind: Select, Options: []string{"Once", "Monthly", "Yearly"}},
+		{Key: "notes", Prop: "Notes", Kind: Text, Max: 2000},
+	}},
+	{Key: "webstats", Title: "Website stats", Fields: []Field{
+		{Key: "day", Prop: "Day", Kind: Title, Max: 20},
+		{Key: "views", Prop: "Page views", Kind: Number}, {Key: "visitors", Prop: "Visitors", Kind: Number},
+		{Key: "newVisitors", Prop: "New visitors", Kind: Number}, {Key: "sessions", Prop: "Sessions", Kind: Number},
+		{Key: "data", Prop: "Breakdown (JSON)", Kind: Text, Max: 32000},
+	}},
 }
+
+// ExpenseCategories group manual expenses on the Expenses page.
+var ExpenseCategories = []string{"AI & APIs", "Software", "Ads", "Hosting", "Freelancers", "Equipment", "Travel", "Other"}
 
 // AuditStatuses are the steps of an audit.
 var AuditStatuses = []string{"Waiting for data", "Access requested", "Access given", "Data in", "Ready", "Shared"}

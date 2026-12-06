@@ -922,3 +922,105 @@ func (c *Client) Assign(ctx context.Context, a ClientAsset, userID string) error
 	}
 	return err
 }
+
+// DayStat is one day of account insights (-1 when Meta gave no value).
+type DayStat struct {
+	Day     string  `json:"day"` // YYYY-MM-DD, as Meta counts days (Pacific time)
+	Reach   float64 `json:"reach"`
+	Follows float64 `json:"follows"` // new followers that day
+}
+
+// AccountTotals reads account insights summed over [since, until]; Meta
+// allows at most 30 days, so longer ranges are clipped to the last 30.
+func (c *Client) AccountTotals(ctx context.Context, igID string, since, until time.Time) (map[string]float64, error) {
+	if until.Sub(since) > 30*24*time.Hour {
+		since = until.Add(-30 * 24 * time.Hour)
+	}
+	var out struct {
+		Data []insightNode `json:"data"`
+	}
+	err := c.get(ctx, igID+"/insights", url.Values{
+		"metric": {"reach,views,accounts_engaged,total_interactions,profile_views,website_clicks,likes,comments,saves,shares,follows_and_unfollows"}, "period": {"day"},
+		"metric_type": {"total_value"}, "since": {fmt.Sprint(since.Unix())}, "until": {fmt.Sprint(until.Unix())},
+	}, &out)
+	if err != nil {
+		// Some metrics aren't offered to every account; retry with the core set.
+		out.Data = nil
+		if err2 := c.get(ctx, igID+"/insights", url.Values{
+			"metric": {"reach,views,accounts_engaged,total_interactions,profile_views,website_clicks"}, "period": {"day"},
+			"metric_type": {"total_value"}, "since": {fmt.Sprint(since.Unix())}, "until": {fmt.Sprint(until.Unix())},
+		}, &out); err2 != nil {
+			return nil, err
+		}
+	}
+	t := map[string]float64{}
+	for _, n := range out.Data {
+		if v := n.value(); v >= 0 {
+			t[n.Name] = v
+		}
+	}
+	return t, nil
+}
+
+// AccountDaily reads daily reach and new followers for the last `days` days
+// (Meta keeps at most 30 days of these).
+func (c *Client) AccountDaily(ctx context.Context, igID string, days int) ([]DayStat, error) {
+	if days > 30 {
+		days = 30
+	}
+	until := time.Now()
+	since := until.AddDate(0, 0, -days)
+	byDay := map[string]*DayStat{}
+	get := func(d string) *DayStat {
+		if byDay[d] == nil {
+			byDay[d] = &DayStat{Day: d, Reach: -1, Follows: -1}
+		}
+		return byDay[d]
+	}
+	var firstErr error
+	for _, metric := range []string{"reach", "follower_count"} {
+		var out struct {
+			Data []struct {
+				Name   string `json:"name"`
+				Values []struct {
+					Value   float64 `json:"value"`
+					EndTime string  `json:"end_time"`
+				} `json:"values"`
+			} `json:"data"`
+		}
+		err := c.get(ctx, igID+"/insights", url.Values{"metric": {metric}, "period": {"day"},
+			"since": {fmt.Sprint(since.Unix())}, "until": {fmt.Sprint(until.Unix())}}, &out)
+		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		for _, n := range out.Data {
+			for _, v := range n.Values {
+				t, err := time.Parse(metaTime, v.EndTime)
+				if err != nil {
+					continue
+				}
+				// end_time is the end of the day it covers, in the account's
+				// time zone (Pacific: 07:00 or 08:00 UTC); 12 hours back is safely
+				// inside that day.
+				d := t.UTC().Add(-12 * time.Hour).Format("2006-01-02")
+				if metric == "reach" {
+					get(d).Reach = v.Value
+				} else {
+					get(d).Follows = v.Value
+				}
+			}
+		}
+	}
+	list := make([]DayStat, 0, len(byDay))
+	for _, d := range byDay {
+		list = append(list, *d)
+	}
+	sort.Slice(list, func(i, j int) bool { return list[i].Day < list[j].Day })
+	if len(list) == 0 && firstErr != nil {
+		return nil, firstErr
+	}
+	return list, nil
+}

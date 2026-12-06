@@ -37,6 +37,9 @@ func (s *server) collAll(w http.ResponseWriter, r *http.Request) {
 	out := map[string]any{}
 	errs := map[string]string{}
 	for _, sp := range coll.Specs {
+		if sp.Key == "webstats" { // read by Analytics only
+			continue
+		}
 		if err := s.Coll.Fresh(r.Context(), sp.Key, s.SyncEvery); err != nil {
 			errs[sp.Key] = err.Error()
 		}

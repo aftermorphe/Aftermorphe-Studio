@@ -175,8 +175,8 @@ func DirectorBrief(b Brief) string {
 		fmt.Fprintf(&p, "Image %d: exact product reference (hero product). Must not change: %s.\n", n, protect)
 		n++
 	}
-	for _, role := range b.Refs {
-		fmt.Fprintf(&p, "Image %d: %s reference.\n", n, strings.ToLower(roleName(role)))
+	for i, role := range b.Refs {
+		fmt.Fprintf(&p, "Image %d%s: %s reference.\n", n, b.tagNote(i), strings.ToLower(roleName(role)))
 		n++
 	}
 	if n == 1 {

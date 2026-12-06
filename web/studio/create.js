@@ -26,7 +26,7 @@ const PROMPTS = [
   'Add a lead: Priya Sen, Sunrise Bakery, priya@sunrise.in, from Instagram, wants Meta ads. Follow up on Friday.',
   'Which invoices are overdue? Draft polite reminders and show them to me before sending anything.',
   'Using the Carousel writer skill, write a 7-slide carousel on why bakeries should run Meta ads, then build it as a PowerPoint carousel in Drive.',
-  'Draft a 3-month proposal for my newest client using the Proposal skill, then create it in Canva on my brand kit.',
+  'Draft a 3-month proposal for my newest client using the Proposal skill, then build it as a deck in Drive.',
   'Plan 8 Instagram posts for next month in the content planner.',
 ];
 function pClaude() {
@@ -48,7 +48,7 @@ function pClaude() {
       'Send email from Gmail and book calls with Meet links, after you approve them',
       'Build branded PowerPoint decks and carousels into your Drive folder',
       'Make campaign images with OpenAI (Generate) into your Drive folder, after you approve the brief'].map(t => `<li><span class="ok">✓</span> ${t}</li>`).join('')}</ul>
-    <p class="note">Claude asks before using a tool that changes something, unless you’ve told it to always allow that tool. For designs on your Canva brand kit, also turn on the <b>Canva</b> connector in Claude: Claude writes the outline from Studio and builds it in Canva.</p></div>`;
+    <p class="note">Claude asks before using a tool that changes something, unless you’ve told it to always allow that tool.</p></div>`;
 }
 
 // ---------- Skills ----------
@@ -129,7 +129,7 @@ async function deckPPTX() {
     const blob = await r.blob(), m = /filename\*=UTF-8''([^;]+)/.exec(r.headers.get('Content-Disposition') || '');
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = m ? decodeURIComponent(m[1]) : 'Deck.pptx';
     document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-    DK.busy = ''; dmsg('Downloaded. It opens in PowerPoint, Keynote and Google Slides, and you can upload it to Canva.');
+    DK.busy = ''; dmsg('Downloaded. It opens in PowerPoint, Keynote and Google Slides.');
   } catch (e) { DK.busy = ''; dmsg(e.message); }
 }
 async function deckDrive() {
@@ -143,8 +143,7 @@ async function deckDrive() {
 
 // ---------- Connections cards (used by pConn in pages.js) ----------
 function connCards() {
-  return `<div class="sgrid2"><div class="spanel"><h2>Claude</h2><p style="max-width:62ch">Use Studio from your own Claude app, on your Claude plan. Add Studio as a connector once, then ask Claude about leads, money and content, or have it update Studio for you.</p><button type="button" class="sbtn" data-pa="go" data-p="ai">Set up the Claude connector</button></div>
-  <div class="spanel"><h2>Canva</h2><p style="max-width:62ch">Turn on Canva’s own connector in Claude (Customize → Connectors → Canva). Claude can then take an outline from Studio and build it in Canva on your brand kit.</p><p class="note">Studio’s deck builder also makes PowerPoint files you can upload to Canva.</p></div></div>`;
+  return `<div class="spanel"><h2>Claude</h2><p style="max-width:62ch">Use Studio from your own Claude app, on your Claude plan. Add Studio as a connector once, then ask Claude about leads, money and content, or have it update Studio for you.</p><button type="button" class="sbtn" data-pa="go" data-p="ai">Set up the Claude connector</button></div>`;
 }
 
 // ---------- events ----------

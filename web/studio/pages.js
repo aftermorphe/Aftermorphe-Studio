@@ -20,11 +20,12 @@ const toast = t => A() ? A().toast(t) : alert(t);
 const COLS = ['pink', 'lav', 'butter', 'sage', 'peach', 'sky'];
 const FCOL = { Carousel: 'peach', Reel: 'pink', Story: 'lav', Static: 'butter', UGC: 'sage', Blog: 'sky' };
 const ICOL = { Draft: 'sky', Sent: 'lav', Paid: 'sage', Overdue: 'pink' };
-const ONE = { clients: 'client', camps: 'campaign', inv: 'invoice', posts: 'post', tasks: 'task', testimonials: 'testimonial', work: 'project', prices: 'price', skills: 'skill', designs: 'design' };
+const ONE = { clients: 'client', camps: 'campaign', inv: 'invoice', posts: 'post', tasks: 'task', testimonials: 'testimonial', work: 'project', prices: 'price', skills: 'skill', designs: 'design', expenses: 'expense' };
 const invStatus = x => x.status === 'Paid' ? 'Paid' : (x.status === 'Sent' && x.due && x.due < today()) ? 'Overdue' : (x.status || 'Draft');
 
 const NAV = [
   [null, [['Home', 'home']]],
+  ['Insights', [['Analytics', 'analytics'], ['Expenses', 'expenses']]],
   ['Plan', [['Content planner', 'plan'], ['Instagram', 'insta'], ['Tasks', 'tasks']]],
   ['Clients', [['Leads', 'leads'], ['Clients', 'clients'], ['Campaigns', 'camps'], ['Audits', 'audits']]],
   ['Money', [['Numbers', 'numbers'], ['Invoices', 'inv']]],
@@ -36,7 +37,7 @@ const HIDDEN = { project: 'clients' }; // pages reached from another page -> the
 const PAGES = [...NAV.flatMap(g => g[1].map(x => x[1])), ...Object.keys(HIDDEN)];
 
 let SPECS = {};          // key -> spec from /api/specs
-let D = { clients: [], camps: [], inv: [], posts: [], tasks: [], testimonials: [], work: [], prices: [], skills: [], designs: [], gens: [], audits: [] };
+let D = { clients: [], camps: [], inv: [], posts: [], tasks: [], testimonials: [], work: [], prices: [], skills: [], designs: [], gens: [], audits: [], expenses: [] };
 let loaded = false, loadErr = '';
 let [page, parg] = location.hash.slice(1).split('/').map(decodeURIComponent);
 if (!PAGES.includes(page)) [page, parg] = ['home', ''];
@@ -111,7 +112,7 @@ function pHome() {
   return hd(esc(g) + ',', 'Sagnik.', new Date().toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' }), newBtn('tasks', 'Add task')) +
     `<div class="stiles">${tile('Monthly retainers', pair(sumc(act, 'retainer')), act.length + ' active client' + (act.length === 1 ? '' : 's'), 'pink')}${tile('Open leads', open.length, 'Pipeline ' + pair(sumc(open, 'budget')), 'lav')}${tile('Waiting to be paid', pair(sumc(owed, 'amount')), owed.filter(x => invStatus(x) === 'Overdue').length + ' overdue', 'butter')}${tile('Posts this week', posts.length, 'Next 7 days', 'sage')}</div>
  <div class="sgrid2"><div class="spanel"><h2>To do this week</h2>${taskRows(tasks)}</div>
- <div class="spanel"><h2>Quick links</h2><div class="quick"><button type="button" style="background:var(--sky)" data-pa="new-lead">+ New lead</button><button type="button" style="background:var(--butter)" data-pa="new" data-k="inv">+ New invoice</button><button type="button" style="background:var(--peach)" data-pa="new" data-k="posts">+ Plan a post</button><button type="button" style="background:var(--sage)" data-pa="new" data-k="clients">+ Add client</button></div></div></div>
+ <div class="spanel"><h2>Quick links</h2><div class="quick"><button type="button" style="background:var(--sky)" data-pa="new-lead">+ New lead</button><button type="button" style="background:var(--butter)" data-pa="new" data-k="inv">+ New invoice</button><button type="button" style="background:var(--peach)" data-pa="new" data-k="posts">+ Plan a post</button><button type="button" style="background:var(--sage)" data-pa="new" data-k="clients">+ Add client</button><button type="button" style="background:var(--lav)" data-pa="meet">+ Schedule a call</button></div></div></div>
  <div class="sgrid2"><div class="spanel"><h2>Coming up on the calendar</h2>${posts.length ? `<div class="slist">${posts.map(p => `<div class="sitem">${pill(p.format || 'Post', FCOL[p.format])}${editLink('posts', p, p.title)}<small>${fdt(p.date)} · ${esc(p.platform || '')}</small></div>`).join('')}</div>` : '<p class="sempty">No posts scheduled in the next 7 days.</p>'}</div>
  ${G.connected && G.events ? `<div class="spanel"><h2>Meetings, next 14 days</h2>${G.events.length ? `<div class="slist">${G.events.slice(0, 8).map(ev => `<div class="sitem">${pill(ev.allDay ? 'All day' : new Date(ev.start).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }), 'sky')}<a href="${esc(ev.link)}" target="_blank" rel="noopener">${esc(ev.title || '(no title)')}</a><small>${esc(fdt(ev.start))}${ev.meetLink ? ` · <a href="${esc(ev.meetLink)}" target="_blank" rel="noopener">Meet</a>` : ''}</small></div>`).join('')}</div>` : '<p class="sempty">Nothing on the calendar.</p>'}</div>` : ''}<div class="spanel"><h2>Follow-ups due</h2>${fu.length ? `<div class="slist">${fu.map(l => `<div class="sitem">${pill(l.status || 'New', 'sky')}<button type="button" class="lnk" data-pa="open-lead" data-id="${esc(l.id)}">${esc(l.name + (l.company ? ' · ' + l.company : ''))}</button><small>${fdt(l.next)}</small></div>`).join('')}</div>` : '<p class="sempty">No follow-ups due.</p>'}</div></div>`;
 }
@@ -140,7 +141,7 @@ function pClients() {
   const won = leads().filter(l => l.status === 'Won' && !D.clients.some(c => String(c.name || '').toLowerCase() === String(l.company || l.name || '').toLowerCase()));
   return hd('Your', 'clients', C.length + ' client' + (C.length === 1 ? '' : 's'), newBtn('clients')) +
     (won.length ? `<div class="spanel"><h2>Won leads not added yet</h2><div class="slist">${won.map(l => `<div class="sitem">${pill('Won', 'sage')}<span>${esc(l.company || l.name)}</span><button type="button" class="sm" data-pa="won-client" data-id="${esc(l.id)}">Add as client</button></div>`).join('')}</div></div>` : '') +
-    `<div class="spanel">${C.length ? `<table class="stbl stack"><thead><tr><th>Client</th><th>Services</th><th class="n">Retainer</th><th>Status</th><th>Since</th><th></th></tr></thead><tbody>${C.map(x => `<tr><td><button type="button" class="lnk" data-pa="go" data-p="project" data-arg="${esc(x._id)}"><b>${esc(x.name || '(untitled)')}</b> →</button></td><td>${esc(x.services || '—')}</td><td class="n">${x.retainer ? mny(x.retainer, x.cur) + '/mo' : '—'}</td><td>${pill(x.status || 'Active', { Active: 'sage', Paused: 'butter', Ended: 'pink' }[x.status || 'Active'])}</td><td>${fdt(x.start)}</td><td class="n">${editLink('clients', x, 'Edit')}</td></tr>`).join('')}</tbody></table>` : '<p class="sempty">No clients yet. When a lead is won, add them here.</p>'}</div>`;
+    `<div class="spanel">${C.length ? `<table class="stbl stack"><thead><tr><th>Client</th><th>Services</th><th class="n">Retainer</th><th>Status</th><th>Since</th><th></th></tr></thead><tbody>${C.map(x => `<tr><td><button type="button" class="lnk" data-pa="go" data-p="project" data-arg="${esc(x._id)}"><b>${esc(x.name || '(untitled)')}</b> →</button></td><td>${esc(x.services || '—')}</td><td class="n">${x.retainer ? mny(x.retainer, x.cur) + '/mo' : '—'}</td><td>${pill(x.status || 'Active', { Active: 'sage', Paused: 'butter', Ended: 'pink' }[x.status || 'Active'])}</td><td>${fdt(x.start)}</td><td class="n"><button type="button" class="sm" data-pa="meet" data-to="${esc(x.email || '')}" data-name="${esc(x.name || '')}">Call</button> ${editLink('clients', x, 'Edit')}</td></tr>`).join('')}</tbody></table>` : '<p class="sempty">No clients yet. When a lead is won, add them here.</p>'}</div>`;
 }
 
 function pCamps() {
@@ -297,31 +298,40 @@ async function sendEmail() {
   } catch (e) { m.textContent = e.message; }
   busy = false;
 }
+let meetBusy = false;
+// Everyone Studio knows an email for, so guests can be picked as you type.
+function knownEmails() {
+  const out = new Map();
+  (D.clients || []).forEach(c => { if (c.email) out.set(String(c.email).toLowerCase(), (c.contact ? c.contact + ' · ' : '') + c.name); });
+  leads().forEach(l => { if (l.email && !out.has(String(l.email).toLowerCase())) out.set(String(l.email).toLowerCase(), l.name + (l.company ? ' · ' + l.company : '')); });
+  return [...out];
+}
 function openMeet(o) {
-  if (!G.connected) { go('conn'); return toast('Connect Google to schedule calls from Studio.'); }
+  if (!G.connected) { go('conn'); return toast('Connect Google in Connections first: calls go into your Google Calendar with a Meet link.'); }
+  o = o || {};
   smod = { mode: 'meet', lead: o.lead || '' };
   const d = new Date(); d.setDate(d.getDate() + 1);
   $('#sform').innerHTML = `<h3>Schedule a call</h3>
   <label class="full">Title<input id="mtTitle" maxlength="150" value="${esc(o.name ? 'Aftermorphe × ' + o.name : 'Call with Aftermorphe')}"></label>
   <label>Date<input id="mtDate" type="date" value="${ymd(d)}"></label><label>Time<input id="mtTime" type="time" value="11:00" step="900"></label>
   <label>Length<select id="mtMin">${[15, 30, 45, 60, 90].map(n => `<option value="${n}"${n === 30 ? ' selected' : ''}>${n} minutes</option>`).join('')}</select></label>
-  <label>Guests<input id="mtWho" value="${esc(o.to || '')}" placeholder="emails, separated by commas"></label>
+  <label>Guests<input id="mtWho" list="mtWhoList" value="${esc(o.to || '')}" placeholder="emails, separated by commas" autocomplete="off"><datalist id="mtWhoList">${knownEmails().map(([e, n]) => `<option value="${esc(e)}">${esc(n)}</option>`).join('')}</datalist></label>
   <label class="full">Agenda<textarea id="mtDesc" placeholder="What you’ll cover">Intro call: goals, current marketing, budget and next steps.</textarea></label>
   <label class="full chk"><input type="checkbox" id="mtMeet" checked> Add a Google Meet link</label>
   <p class="smsg" id="smsg"></p><div class="row"><button type="button" class="sbtn" data-pa="meet-go">Create and invite</button><button type="button" class="sbtn ghost" data-pa="mclose">Cancel</button></div>`;
   $('#smodal').hidden = false; setTimeout(() => $('#mtTitle').focus(), 30);
 }
 async function createMeet() {
-  if (busy) return; const m = $('#smsg'); busy = true; m.textContent = 'Creating the event…';
+  if (meetBusy) return; const m = $('#smsg'); meetBusy = true; m.textContent = 'Creating the event…';
   let tz = 'Asia/Kolkata'; try { tz = Intl.DateTimeFormat().resolvedOptions().timeZone || tz; } catch (_) { }
   const body = { title: $('#mtTitle').value.trim(), date: $('#mtDate').value, time: $('#mtTime').value, minutes: +$('#mtMin').value, timeZone: tz, attendees: $('#mtWho').value.split(/[,;\s]+/).filter(Boolean), description: $('#mtDesc').value, meet: $('#mtMeet').checked };
   try {
     const ev = await api('POST', '/api/google/meet', body);
     if (smod.lead) api('POST', `/api/leads/${encodeURIComponent(smod.lead)}/activities`, { type: 'Meeting', text: `Booked ${body.title} on ${fdt(body.date)} at ${body.time}${ev.meetLink ? ' · ' + ev.meetLink : ''}` }).catch(() => { });
-    $('#sform').innerHTML = `<h3>Call booked</h3><p class="full">${esc(body.title)}<br>${esc(fdt(body.date))} at ${esc(body.time)} · ${body.minutes} minutes${body.attendees.length ? '<br>Invites sent to ' + esc(body.attendees.join(', ')) : ''}</p>${ev.meetLink ? `<p class="full"><a href="${esc(ev.meetLink)}" target="_blank" rel="noopener">${esc(ev.meetLink)}</a></p>` : ''}<div class="row">${ev.meetLink ? `<button type="button" class="sbtn" data-pa="copy" data-v="${esc(ev.meetLink)}">Copy Meet link</button>` : ''}${ev.link ? `<a class="sbtn ghost" href="${esc(ev.link)}" target="_blank" rel="noopener">Open in Calendar</a>` : ''}<button type="button" class="sbtn ghost" data-pa="mclose">Done</button></div>`;
+    $('#sform').innerHTML = `<h3>Call booked</h3><p class="full">${esc(body.title)}<br>${esc(fdt(body.date))} at ${esc(body.time)} · ${body.minutes} minutes${body.attendees.length ? '<br>Invites sent to ' + esc(body.attendees.join(', ')) : ''}</p>${ev.meetLink ? `<p class="full"><a href="${esc(ev.meetLink)}" target="_blank" rel="noopener">${esc(ev.meetLink)}</a></p>` : ''}<div class="row">${ev.meetLink ? `<button type="button" class="sbtn" data-pa="copy" data-v="${esc(ev.meetLink)}">Copy Meet link</button><button type="button" class="sbtn ghost" data-pa="copy" data-v="${esc(`${body.title}\n${fdt(body.date)} at ${body.time} (${body.minutes} min)\nJoin: ${ev.meetLink}`)}">Copy invite for WhatsApp</button>` : ''}${ev.link ? `<a class="sbtn ghost" href="${esc(ev.link)}" target="_blank" rel="noopener">Open in Calendar</a>` : ''}<button type="button" class="sbtn ghost" data-pa="mclose">Done</button></div>`;
     smod = null; loadGoogle();
   } catch (e) { m.textContent = e.message; }
-  busy = false;
+  meetBusy = false;
 }
 
 async function exportSheet(k) {
@@ -346,6 +356,7 @@ function defaults(k) {
     clients: { status: 'Active', cur: scur, start: t }, camps: { status: 'Planned', platform: 'Meta', cur: scur, start: t },
     inv: { number: 'INV-' + yr + '-' + String(D.inv.filter(x => String(x.number || '').startsWith('INV-' + yr)).length + 1).padStart(3, '0'), issued: t, due: addD(t, 15), status: 'Draft', cur: scur },
     posts: { brand: 'Aftermorphe', platform: 'Instagram', format: 'Carousel', status: 'Idea' }, tasks: { due: t, priority: 'Normal' },
+    expenses: { date: t, currency: 'INR', category: 'Software', repeat: 'Once' },
   }[k] || {};
 }
 function openForm(k, id, pre) {

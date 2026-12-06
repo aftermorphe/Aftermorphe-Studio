@@ -72,7 +72,8 @@ var Providers = []Provider{
 		Docs: "https://business.facebook.com/latest/settings/system_users",
 		Caps: []Cap{{"Audits", true}, {"Instagram publishing", true}, {"Instagram insights", true}},
 		Fields: []Field{{Key: "token", Label: "System user token", Secret: true, Env: "META_ACCESS_TOKEN", Hint: "EAA..."},
-			{Key: "account", Label: "Instagram account ID to post to", Env: "META_PUBLISH_IG", Hint: "17841...", Digits: true}},
+			{Key: "account", Label: "Instagram account ID to post to", Env: "META_PUBLISH_IG", Hint: "17841...", Digits: true},
+			{Key: "adAccount", Label: "Aftermorphe's own ad account ID (for Analytics)", Env: "META_OWN_AD_ACCOUNT", Hint: "1632...", Digits: true}},
 		test: func(ctx context.Context, c *http.Client, v func(string) string) error {
 			base := strings.TrimRight(v("base"), "/")
 			if base == "" {
