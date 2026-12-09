@@ -417,7 +417,8 @@ function viewer() {
         <div class="gprow" style="padding:0">${btn('v-edit-go', ICON.edit, 'Make the edit', true)}<button type="button" class="gvbtn" data-ga="v-edit">Cancel</button></div></div>`
       : btn('v-edit', ICON.edit, 'Edit image')}
       ${V.final ? `<div class="gv-edit"><h4 style="margin:0">Make the final with</h4>
-        <div class="gfinal" role="radiogroup" aria-label="Model for the final">${FINAL_MODELS.map(([id, name, desc]) => `<button type="button" class="gfopt" role="radio" aria-checked="${(V.fm || 'sunburst') === id}" data-ga="v-fm" data-v="${id}">${logo('openai')}<span><b>${esc(name)}</b><small>${esc(desc)}</small></span></button>`).join('')}</div>
+        <label class="gfsel">${logo('openai')}<select id="gvFm" aria-label="Model for the final">${FINAL_MODELS.map(([id, name]) => `<option value="${id}"${(V.fm || 'sunburst') === id ? ' selected' : ''}>${esc(name)}</option>`).join('')}</select><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 10 5 5 5-5"/></svg></label>
+        <p class="note gfdesc">${esc((FINAL_MODELS.find(f => f[0] === (V.fm || 'sunburst')) || FINAL_MODELS[0])[2])}</p>
         <div class="gfq" role="group" aria-label="Quality">${['medium', 'high'].map(q => `<button type="button" data-ga="v-fq" data-v="${q}" aria-pressed="${(V.fq || 'high') === q}">${q === 'high' ? 'High' : 'Medium'}</button>`).join('')}</div>
         <div class="gprow" style="padding:0">${btn('v-final-go', ICON.spark, 'Make the final', true)}<button type="button" class="gvbtn" data-ga="v-final">Cancel</button></div></div>`
       : btn('v-final', ICON.spark, 'Make the final…', true)}
@@ -530,7 +531,7 @@ document.addEventListener('change', e => {
   if (a === 'field') { GN[t.dataset.k] = t.value; if (t.dataset.k === 'campaign') { GN.page = 1; render(); } else if (t.dataset.k === 'client') render(); }
 });
 document.addEventListener('input', e => { const t = e.target; if (t.dataset && t.dataset.ga === 'field') GN[t.dataset.k] = t.value; if (t.id === 'gvEdit' && GN.view) GN.view.text = t.value; });
-document.addEventListener('change', e => { if (e.target.id === 'gvSun' && GN.view) GN.view.sun = e.target.checked; });
+document.addEventListener('change', e => { if (e.target.id === 'gvSun' && GN.view) GN.view.sun = e.target.checked; if (e.target.id === 'gvFm' && GN.view) { GN.view.fm = e.target.value; render(); } });
 document.addEventListener('keydown', e => {
   if (P.page() !== 'gen') return;
   if (GN.view && !(e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) {

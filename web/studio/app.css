@@ -797,3 +797,9 @@ h2.psec{font:700 30px/1.1 var(--hd);margin:0}
 .gfq{display:inline-flex;background:rgba(255,255,255,.06);border-radius:999px;padding:3px;justify-self:start}
 .gfq button{border:0;background:none;color:#bdb7ad;font:600 12.5px var(--tx);padding:6px 14px;border-radius:999px;cursor:pointer}
 .gfq button[aria-pressed=true]{background:#f3efe7;color:#141312}
+.gfsel{position:relative;display:flex;align-items:center;gap:8px;border:1px solid rgba(255,255,255,.18);background:rgba(255,255,255,.05);border-radius:10px;padding:0 10px}
+.gfsel:focus-within{border-color:#FFD84D}
+.gfsel select{appearance:none;-webkit-appearance:none;flex:1;min-width:0;border:0;background:none;color:#f3efe7;font:600 14px var(--tx);padding:10px 22px 10px 0;cursor:pointer;outline:none}
+.gfsel select option{background:#1d1b19;color:#f3efe7}
+.gfsel>svg{position:absolute;right:10px;width:16px;height:16px;fill:none;stroke:#bdb7ad;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;pointer-events:none}
+.gfdesc{margin:-2px 0 0;font-size:12.5px;color:#bdb7ad}
