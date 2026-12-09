@@ -19,25 +19,55 @@ const hd = (a, b, sub, btn) => `<div class="shd"><div><h1>${a} <span>${b}</span>
 const toast = t => A() ? A().toast(t) : alert(t);
 const COLS = ['pink', 'lav', 'butter', 'sage', 'peach', 'sky'];
 const FCOL = { Carousel: 'peach', Reel: 'pink', Story: 'lav', Static: 'butter', UGC: 'sage', Blog: 'sky' };
-const ICOL = { Draft: 'sky', Sent: 'lav', Paid: 'sage', Overdue: 'pink' };
-const ONE = { clients: 'client', camps: 'campaign', inv: 'invoice', posts: 'post', tasks: 'task', testimonials: 'testimonial', work: 'project', prices: 'price', skills: 'skill', designs: 'design', expenses: 'expense' };
-const invStatus = x => x.status === 'Paid' ? 'Paid' : (x.status === 'Sent' && x.due && x.due < today()) ? 'Overdue' : (x.status || 'Draft');
+const ICOL = { Draft: 'sky', Sent: 'lav', 'Partially paid': 'butter', Paid: 'sage', Overdue: 'pink', Accepted: 'sage', Declined: 'peach', Cancelled: 'bg' };
+const ONE = { clients: 'client', camps: 'campaign', inv: 'invoice', posts: 'post', tasks: 'task', testimonials: 'testimonial', work: 'project', prices: 'price', skills: 'skill', designs: 'design', expenses: 'expense', biz: 'business details' };
+const invStatus = x => { const s = x.status || 'Draft'; return (s === 'Sent' || s === 'Partially paid') && (x.kind || 'Invoice') === 'Invoice' && x.due && x.due < today() ? 'Overdue' : s; };
+const invBal = x => Math.max(0, (+x.amount || 0) - (+x.paid || 0));
 
 const NAV = [
-  [null, [['Home', 'home']]],
-  ['Insights', [['Analytics', 'analytics'], ['Expenses', 'expenses']]],
-  ['Plan', [['Content planner', 'plan'], ['Instagram', 'insta'], ['Tasks', 'tasks']]],
-  ['Clients', [['Leads', 'leads'], ['Clients', 'clients'], ['Campaigns', 'camps'], ['Audits', 'audits']]],
-  ['Money', [['Numbers', 'numbers'], ['Invoices', 'inv']]],
-  ['Website', [['Testimonials', 'site-t'], ['Work', 'site-w'], ['Prices', 'site-p']]],
-  ['Create', [['Generate', 'gen'], ['Decks & carousels', 'decks'], ['Files', 'files'], ['Skills', 'skills']]],
-  ['Connect', [['Connections', 'conn'], ['Integrations', 'keys'], ['Claude', 'ai']]],
+  [null, [['Home', 'home', 'home']]],
+  ['Insights', [['Analytics', 'analytics', 'chart'], ['Expenses', 'expenses', 'wallet']]],
+  ['Plan', [['Content planner', 'plan', 'calendar'], ['Instagram', 'insta', 'camera'], ['Tasks', 'tasks', 'check']]],
+  ['Clients', [['Leads', 'leads', 'funnel'], ['Clients', 'clients', 'users'], ['Campaigns', 'camps', 'megaphone'], ['Audits', 'audits', 'search']]],
+  ['Money', [['Numbers', 'numbers', 'trend'], ['Invoices', 'inv', 'receipt']]],
+  ['Website', [['Testimonials', 'site-t', 'quote'], ['Work', 'site-w', 'grid'], ['Prices', 'site-p', 'tag']]],
+  ['Create', [['Generate', 'gen', 'sparkle'], ['Decks & carousels', 'decks', 'layers'], ['Files', 'files', 'folder'], ['Skills', 'skills', 'book']]],
+  ['Connect', [['Connections', 'conn', 'plug'], ['Integrations', 'keys', 'key'], ['Claude', 'ai', 'chat']]],
 ];
-const HIDDEN = { project: 'clients' }; // pages reached from another page -> the nav item they belong to
+// Line icons for the side rail (24px grid, drawn with currentColor).
+const ICONS = {
+  home: '<path d="M4 11l8-7 8 7"/><path d="M6 10v10h12V10"/><path d="M10 20v-5h4v5"/>',
+  chart: '<path d="M4 20V4"/><path d="M4 20h16"/><path d="M8 16v-4"/><path d="M12 16V8"/><path d="M16 16v-6"/>',
+  wallet: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18"/><circle cx="16.5" cy="14.5" r="1"/>',
+  calendar: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17"/><path d="M8 3v4"/><path d="M16 3v4"/>',
+  camera: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="3.8"/><circle cx="17" cy="7" r=".8"/>',
+  check: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M8 12.5l2.8 2.8L16.5 9"/>',
+  funnel: '<path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/>',
+  users: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><path d="M15.5 5.6a3.2 3.2 0 0 1 0 6"/><path d="M17.5 14.3c1.6.6 2.7 2.2 3 4.7"/>',
+  megaphone: '<path d="M4 10v4h3l7 4V6l-7 4z"/><path d="M17.5 9.5a3.5 3.5 0 0 1 0 5"/><path d="M7 14l1 5"/>',
+  search: '<circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/>',
+  trend: '<path d="M4 17l5-5 4 3 7-7"/><path d="M15 8h5v5"/>',
+  receipt: '<path d="M6 3h12v18l-3-2-3 2-3-2-3 2z"/><path d="M9 8h6"/><path d="M9 12h6"/><path d="M9 16h3"/>',
+  quote: '<path d="M5 18c2-1 3-3 3-6V7H4v5h4"/><path d="M14 18c2-1 3-3 3-6V7h-4v5h4"/>',
+  grid: '<rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/>',
+  tag: '<path d="M3.5 12.5V4h8.5l8.5 8.5-8 8z"/><circle cx="8" cy="8.5" r="1.3"/>',
+  sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18.5 15.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/>',
+  layers: '<path d="M12 4l8.5 4.5L12 13 3.5 8.5z"/><path d="M3.5 12.5L12 17l8.5-4.5"/><path d="M3.5 16.5L12 21l8.5-4.5"/>',
+  folder: '<path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+  book: '<path d="M5 4.5h10a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h10"/>',
+  plug: '<path d="M9 3v5"/><path d="M15 3v5"/><path d="M6.5 8h11v3a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.5V21"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8"/><path d="M16.5 6.5l2.5 2.5"/>',
+  chat: '<path d="M4.5 5.5h15v10h-8l-4.5 3.5v-3.5h-2.5z"/><path d="M8.5 10.5h.01"/><path d="M12 10.5h.01"/><path d="M15.5 10.5h.01"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/>',
+  logout: '<path d="M14 4.5H6.5v15H14"/><path d="M10.5 12H20"/><path d="M16.5 8.5L20 12l-3.5 3.5"/>',
+  panel: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>',
+};
+const icon = n => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ''}</svg>`;
+const HIDDEN = { project: 'clients', 'inv-edit': 'inv' }; // pages reached from another page -> the nav item they belong to
 const PAGES = [...NAV.flatMap(g => g[1].map(x => x[1])), ...Object.keys(HIDDEN)];
 
 let SPECS = {};          // key -> spec from /api/specs
-let D = { clients: [], camps: [], inv: [], posts: [], tasks: [], testimonials: [], work: [], prices: [], skills: [], designs: [], gens: [], audits: [], expenses: [] };
+let D = { clients: [], camps: [], inv: [], posts: [], tasks: [], testimonials: [], work: [], prices: [], skills: [], designs: [], gens: [], audits: [], expenses: [], biz: [] };
 let loaded = false, loadErr = '';
 let [page, parg] = location.hash.slice(1).split('/').map(decodeURIComponent);
 if (!PAGES.includes(page)) [page, parg] = ['home', ''];
@@ -72,7 +102,7 @@ function safeRender() {
 }
 
 function renderNav() {
-  $('#snav').innerHTML = NAV.map(([g, items]) => (g ? `<div class="sgrp">${g}</div>` : '') + items.map(([l, p]) => `<button type="button" class="nv" data-pa="go" data-p="${p}"${p === (HIDDEN[page] || page) ? ' aria-current="page"' : ''}>${l}</button>`).join('')).join('');
+  $('#snav').innerHTML = NAV.map(([g, items]) => (g ? `<div class="sgrp"><span>${g}</span></div>` : '') + items.map(([l, p, ic]) => `<button type="button" class="nv" data-pa="go" data-p="${p}" data-tip="${esc(l)}" aria-label="${esc(l)}"${p === (HIDDEN[page] || page) ? ' aria-current="page"' : ''}>${icon(ic)}<span class="nvl">${l}</span></button>`).join('')).join('');
 }
 
 function go(p, arg) {
@@ -88,7 +118,7 @@ function render() {
   renderNav();
   if (page === 'leads') { if (A()) A().render(); return; }
   if (!loaded) { $('#smain').innerHTML = `<p class="sempty">${loadErr ? esc(loadErr) : 'Loading from Notion…'}</p>`; return; }
-  const fn = { home: pHome, plan: pPlan, tasks: pTasks, clients: pClients, camps: pCamps, numbers: pNumbers, inv: pInv, 'site-t': pSiteT, 'site-w': pSiteW, 'site-p': pSiteP, files: pFiles, conn: pConn }[page] || (window.AMC && window.AMC.pages[page]) || pHome;
+  const fn = { home: pHome, plan: pPlan, tasks: pTasks, clients: pClients, camps: pCamps, numbers: pNumbers, 'site-t': pSiteT, 'site-w': pSiteW, 'site-p': pSiteP, files: pFiles, conn: pConn }[page] || (window.AMC && window.AMC.pages[page]) || pHome;
   $('#smain').innerHTML = (loadErr ? `<p class="adminnote">${esc(loadErr)}</p>` : '') + fn();
 }
 
@@ -105,7 +135,7 @@ function pHome() {
   const h = new Date().getHours(), g = h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
   const act = D.clients.filter(c => c.status !== 'Paused' && c.status !== 'Ended');
   const L = leads(), open = L.filter(l => l.status !== 'Won' && l.status !== 'Lost');
-  const owed = D.inv.filter(x => x.status === 'Sent'), wk = addD(today(), 7);
+  const owed = D.inv.filter(x => (x.kind || 'Invoice') === 'Invoice' && (x.status === 'Sent' || x.status === 'Partially paid')).map(x => Object.assign({}, x, { amount: invBal(x) })), wk = addD(today(), 7);
   const posts = D.posts.filter(p => p.date && p.date >= today() && p.date <= wk).sort((a, b) => a.date < b.date ? -1 : 1);
   const tasks = D.tasks.filter(t => !t.done && (!t.due || t.due <= wk)).sort((a, b) => (a.due || '9') < (b.due || '9') ? -1 : 1).slice(0, 8);
   const fu = open.filter(l => l.next && l.next <= addD(today(), 3)).sort((a, b) => a.next < b.next ? -1 : 1);
@@ -151,13 +181,6 @@ function pCamps() {
  <div class="spanel">${C.length ? `<table class="stbl stack"><thead><tr><th>Campaign</th><th>Client</th><th>Platform</th><th class="n">Spend</th><th class="n">Revenue</th><th class="n">ROAS</th><th>Status</th></tr></thead><tbody>${C.map(x => `<tr><td>${editLink('camps', x, x.name)}</td><td>${esc(x.client || '—')}</td><td>${esc(x.platform || '—')}</td><td class="n">${mny(x.spend, x.cur)}</td><td class="n">${mny(x.revenue, x.cur)}</td><td class="n"><b>${+x.spend ? ((+x.revenue || 0) / x.spend).toFixed(1) + 'x' : '—'}</b></td><td>${pill(x.status || 'Planned', { Live: 'sage', Planned: 'sky', Paused: 'butter', Ended: 'bg' }[x.status || 'Planned'])}</td></tr>`).join('')}</tbody></table>` : '<p class="sempty">No campaigns yet.</p>'}</div>`;
 }
 
-function pInv() {
-  const I = [...D.inv].sort((a, b) => (b.issued || '') < (a.issued || '') ? -1 : 1);
-  const owed = I.filter(x => x.status === 'Sent'), od = owed.filter(x => invStatus(x) === 'Overdue');
-  const mk = today().slice(0, 7), pm = I.filter(x => x.status === 'Paid' && (x.paidOn || '').startsWith(mk));
-  return hd('Your', 'invoices', 'Overdue is worked out from the due date.', newBtn('inv')) + `<div class="stiles">${tile('Waiting to be paid', pair(sumc(owed, 'amount')), owed.length + ' sent', 'lav')}${tile('Overdue', pair(sumc(od, 'amount')), od.length + ' invoice' + (od.length === 1 ? '' : 's'), 'pink')}${tile('Paid this month', pair(sumc(pm, 'amount')), pm.length + ' invoice' + (pm.length === 1 ? '' : 's'), 'sage')}${tile('Drafts', I.filter(x => (x.status || 'Draft') === 'Draft').length, 'Not sent yet', 'butter')}</div>
- <div class="spanel">${I.length ? `<table class="stbl stack"><thead><tr><th>No.</th><th>Client</th><th class="n">Amount</th><th>Issued</th><th>Due</th><th>Status</th><th></th></tr></thead><tbody>${I.map(x => { const s = invStatus(x); return `<tr><td>${editLink('inv', x, x.number)}</td><td>${esc(x.client || '—')}</td><td class="n">${mny(x.amount, x.cur)}</td><td>${fdt(x.issued)}</td><td>${fdt(x.due)}</td><td>${pill(s, ICOL[s])}</td><td>${s !== 'Paid' ? `<button type="button" class="sm" data-pa="paid" data-id="${esc(x._id)}">Mark paid</button>` : ''}</td></tr>`; }).join('')}</tbody></table>` : '<p class="sempty">No invoices yet.</p>'}</div>`;
-}
 
 function pPlan() {
   const seg = `<div class="sseg" role="group" aria-label="View">${[['week', 'Week'], ['month', 'Calendar'], ['ideas', 'Content ideas']].map(([v, l]) => `<button type="button" data-pa="view" data-v="${v}" aria-pressed="${sview === v}">${l}</button>`).join('')}</div>`;
@@ -268,6 +291,7 @@ const TPL = {
   'Blank': ['', ''],
   'Follow-up': ['Following up', 'Hi {first},\n\nJust following up on our chat. Would you like to set up a quick call this week to go through the plan?\n\nThanks,\nSagnik\nAftermorphe'],
   'Proposal': ['Your growth plan from Aftermorphe', 'Hi {first},\n\nThanks for your time. Here is a summary of what we discussed and what we recommend.\n\n• \n• \n• \n\nHappy to walk you through it on a call.\n\nThanks,\nSagnik\nAftermorphe'],
+  'New invoice': ['Invoice {inv} from Aftermorphe', 'Hi {first},\n\nHere is invoice {inv} for {amt}, due on {due}.\n\nThanks for working with us,\nSagnik\nAftermorphe'],
   'Invoice reminder': ['Invoice {inv} is due', 'Hi {first},\n\nA quick reminder that invoice {inv} for {amt} is due on {due}. Let me know if you need anything from us.\n\nThanks,\nSagnik\nAftermorphe'],
 };
 function fillTpl(t, ctx) { return t.replace(/\{(\w+)\}/g, (_, k) => ctx[k] || ''); }
@@ -280,7 +304,7 @@ function openEmail(o) {
   <label>To<input id="emTo" type="email" multiple value="${esc(o.to || '')}" placeholder="name@company.com"></label><label>Cc<input id="emCc" type="email" multiple placeholder="optional"></label>
   <label class="full">Template<select id="emTpl">${Object.keys(TPL).map(k => `<option${k === t ? ' selected' : ''}>${k}</option>`).join('')}</select></label>
   <label class="full">Subject<input id="emSub" maxlength="200" value="${esc(fillTpl(TPL[t][0], ctx))}"></label>
-  <label class="full">Message<textarea id="emBody" style="min-height:220px">${esc(fillTpl(TPL[t][1], ctx))}</textarea></label>
+  <label class="full">Message<textarea id="emBody" style="min-height:220px">${esc(fillTpl(TPL[t][1], ctx) + (o.extra || ''))}</textarea></label>
   <p class="smsg" id="smsg"></p><div class="row"><button type="button" class="sbtn" data-pa="email-send">Send email</button><button type="button" class="sbtn ghost" data-pa="mclose">Cancel</button></div>`;
   $('#smodal').hidden = false; setTimeout(() => $(o.to ? '#emSub' : '#emTo').focus(), 30);
 }
@@ -353,6 +377,7 @@ const clientNames = () => [...new Set(D.clients.map(c => String(c.name || '')).f
 function defaults(k) {
   const t = today(), yr = t.slice(0, 4);
   return {
+    biz: { name: 'Aftermorphe', state: '19 West Bengal', city: 'Kolkata', signatory: 'Sagnik Mukherjee' },
     clients: { status: 'Active', cur: scur, start: t }, camps: { status: 'Planned', platform: 'Meta', cur: scur, start: t },
     inv: { number: 'INV-' + yr + '-' + String(D.inv.filter(x => String(x.number || '').startsWith('INV-' + yr)).length + 1).padStart(3, '0'), issued: t, due: addD(t, 15), status: 'Draft', cur: scur },
     posts: { brand: 'Aftermorphe', platform: 'Instagram', format: 'Carousel', status: 'Idea' }, tasks: { due: t, priority: 'Normal' },
@@ -423,6 +448,8 @@ const priceTimers = {};
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-pa]'); if (!b) return; const a = b.dataset.pa;
   if (a === 'go') return go(b.dataset.p, b.dataset.arg);
+  if (a === 'new' && b.dataset.k === 'inv' && window.AMI) return window.AMI.create(b.dataset.kind || 'Invoice');
+  if (a === 'edit' && b.dataset.k === 'inv' && window.AMI) return go('inv-edit', b.dataset.id);
   if (a === 'new') return openForm(b.dataset.k, null, b.dataset.pre ? JSON.parse(b.dataset.pre) : null);
   if (a === 'edit') return openForm(b.dataset.k, b.dataset.id);
   if (a === 'save') return save();
@@ -485,9 +512,11 @@ document.addEventListener('dragleave', e => { const dz = $('#drop'); if (dz && e
 window.addEventListener('hashchange', () => { const p = location.hash.slice(1); if (PAGES.includes(p) && p !== page) go(p); });
 
 window.AMP = {
+  icon, ready: () => loaded || !!loadErr || page === 'leads',
   page: () => page, arg: () => parg, render, refresh: () => { if (page !== 'leads') safeRender(); }, google: () => G.connected,
   // helpers for create.js (Ask Claude, Skills, Decks)
   esc, hd, api, toast, go, safeRender, load, openEmail, openMeet, upsert, newBtn, clientNames, pill, fdt, fsize, COLS, D: () => D, G,
+  mny, today, addD, openForm, invStatus, invBal, tile, ICOL,
 };
 { // result of the Google sign-in redirect
   const q = new URLSearchParams(location.search).get('google');
@@ -499,3 +528,17 @@ loadGoogle();
 setInterval(() => { if (!document.hidden) load(true); }, 30000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) load(true); });
 }
+
+// Side rail: icons only (like ElevenLabs) with labels on hover; the panel
+// button shows the full labels, remembered per browser.
+(() => {
+  const root = document.documentElement, t = document.getElementById('stoggle');
+  if (!t) return;
+  const sync = () => { const w = root.classList.contains('rail-wide'); t.setAttribute('aria-expanded', String(w)); t.setAttribute('aria-label', w ? 'Hide menu labels' : 'Show menu labels'); t.dataset.tip = w ? 'Collapse' : 'Expand'; };
+  t.addEventListener('click', () => { root.classList.toggle('rail-wide'); try { localStorage.setItem('am-rail', root.classList.contains('rail-wide') ? 'wide' : 'rail'); } catch (_) { } sync(); });
+  sync();
+  // Loading screen: shown until Studio has painted its first page.
+  const hide = () => { const l = document.getElementById('sload'); if (l && !l.classList.contains('gone')) { l.classList.add('gone'); setTimeout(() => l.remove(), 400); } };
+  const wait = setInterval(() => { if (window.AMP && window.AMP.ready()) { clearInterval(wait); hide(); } }, 120);
+  setTimeout(hide, 8000);
+})();

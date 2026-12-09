@@ -76,6 +76,12 @@ func (s *server) collCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if r.PathValue("key") == "inv" {
+		if err := s.prepInvoice(in); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
 	rec, err := s.Coll.Create(r.Context(), r.PathValue("key"), in)
 	if err != nil {
 		s.collErr(w, err)
@@ -91,6 +97,12 @@ func (s *server) collUpdate(w http.ResponseWriter, r *http.Request) {
 	if err := readJSON(w, r, &in, 64<<10); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	if r.PathValue("key") == "inv" {
+		if err := s.prepInvoice(in); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
 	}
 	rec, err := s.Coll.Update(r.Context(), r.PathValue("key"), r.PathValue("id"), in)
 	if err != nil {

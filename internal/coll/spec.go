@@ -78,6 +78,10 @@ var Specs = []Spec{
 		{Key: "status", Prop: "Status", Kind: Select, Options: []string{"Active", "Paused", "Ended"}},
 		{Key: "start", Prop: "Started", Kind: Date}, {Key: "notes", Prop: "Notes", Kind: Text},
 		{Key: "folder", Prop: "Drive folder", Kind: URL},
+		{Key: "gstin", Prop: "GSTIN", Kind: Text, Max: 15},
+		{Key: "address", Prop: "Billing address", Kind: Text, Max: 400}, {Key: "city", Prop: "City", Kind: Text, Max: 80},
+		{Key: "state", Prop: "State", Kind: Select, Options: IndianStates}, {Key: "pin", Prop: "PIN / ZIP code", Kind: Text, Max: 12},
+		{Key: "country", Prop: "Country", Kind: Text, Max: 60},
 	}},
 	{Key: "camps", Title: "Campaigns", Fields: []Field{
 		{Key: "name", Prop: "Name", Kind: Title}, {Key: "client", Prop: "Client", Kind: Text},
@@ -91,8 +95,26 @@ var Specs = []Spec{
 		{Key: "number", Prop: "Invoice no.", Kind: Title}, {Key: "client", Prop: "Client", Kind: Text},
 		{Key: "amount", Prop: "Amount", Kind: Number}, {Key: "cur", Prop: "Currency", Kind: Select, Options: currencies},
 		{Key: "issued", Prop: "Issued", Kind: Date}, {Key: "due", Prop: "Due", Kind: Date},
-		{Key: "status", Prop: "Status", Kind: Select, Options: []string{"Draft", "Sent", "Paid"}},
+		{Key: "status", Prop: "Status", Kind: Select, Options: InvoiceStatuses},
 		{Key: "paidOn", Prop: "Paid on", Kind: Date}, {Key: "items", Prop: "Line items", Kind: Text},
+		{Key: "kind", Prop: "Document", Kind: Select, Options: InvoiceKinds},
+		{Key: "paid", Prop: "Amount received", Kind: Number},
+		{Key: "viewed", Prop: "Viewed by client", Kind: Date},
+		{Key: "doc", Prop: "Invoice details (JSON)", Kind: Text, Max: 32000},
+	}},
+	{Key: "biz", Title: "Business details", Fields: []Field{
+		{Key: "name", Prop: "Business name", Kind: Title, Max: 160},
+		{Key: "address", Prop: "Address", Kind: Text, Max: 400}, {Key: "city", Prop: "City", Kind: Text, Max: 80},
+		{Key: "state", Prop: "State", Kind: Select, Options: IndianStates}, {Key: "pin", Prop: "PIN code", Kind: Text, Max: 12},
+		{Key: "gstin", Prop: "GSTIN", Kind: Text, Max: 15}, {Key: "pan", Prop: "PAN", Kind: Text, Max: 10},
+		{Key: "email", Prop: "Email", Kind: Email}, {Key: "phone", Prop: "Phone", Kind: Text, Max: 30},
+		{Key: "bank", Prop: "Bank name", Kind: Text, Max: 80}, {Key: "accName", Prop: "Account name", Kind: Text, Max: 120},
+		{Key: "accNo", Prop: "Account number", Kind: Text, Max: 30}, {Key: "ifsc", Prop: "IFSC", Kind: Text, Max: 11},
+		{Key: "swift", Prop: "SWIFT (for international clients)", Kind: Text, Max: 11},
+		{Key: "upi", Prop: "UPI ID", Kind: Text, Max: 60},
+		{Key: "signatory", Prop: "Authorised signatory", Kind: Text, Max: 80},
+		{Key: "terms", Prop: "Default terms", Kind: Text, Max: 2000},
+		{Key: "notes", Prop: "Default notes", Kind: Text, Max: 1000},
 	}},
 	{Key: "posts", Title: "Content", Fields: []Field{
 		{Key: "title", Prop: "Title", Kind: Title}, {Key: "brand", Prop: "Brand", Kind: Text},
@@ -243,4 +265,20 @@ func seedPrices() []Rec {
 		out = append(out, Rec{"name": o.name, "id": o.id, "kind": "À la carte", "category": o.cat, "inr": o.inr, "usd": o.usd, "unit": o.unit, "desc": o.desc})
 	}
 	return out
+}
+
+// InvoiceKinds are the documents the Invoices page makes.
+var InvoiceKinds = []string{"Invoice", "Quotation", "Proforma"}
+
+// InvoiceStatuses: Overdue is worked out from the due date, not stored.
+var InvoiceStatuses = []string{"Draft", "Sent", "Partially paid", "Paid", "Accepted", "Declined", "Cancelled"}
+
+// IndianStates with their GST state codes, for place of supply.
+var IndianStates = []string{
+	"01 Jammu & Kashmir", "02 Himachal Pradesh", "03 Punjab", "04 Chandigarh", "05 Uttarakhand", "06 Haryana", "07 Delhi",
+	"08 Rajasthan", "09 Uttar Pradesh", "10 Bihar", "11 Sikkim", "12 Arunachal Pradesh", "13 Nagaland", "14 Manipur",
+	"15 Mizoram", "16 Tripura", "17 Meghalaya", "18 Assam", "19 West Bengal", "20 Jharkhand", "21 Odisha", "22 Chhattisgarh",
+	"23 Madhya Pradesh", "24 Gujarat", "26 Dadra & Nagar Haveli and Daman & Diu", "27 Maharashtra", "29 Karnataka", "30 Goa",
+	"31 Lakshadweep", "32 Kerala", "33 Tamil Nadu", "34 Puducherry", "35 Andaman & Nicobar Islands", "36 Telangana",
+	"37 Andhra Pradesh", "38 Ladakh", "97 Other Territory", "96 Outside India",
 }

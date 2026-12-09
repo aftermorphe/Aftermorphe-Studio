@@ -767,6 +767,11 @@ func (s *server) toolCreateRecord(ctx context.Context, a map[string]any) (any, e
 			rec["endCard"] = true // new posts end with the brand's end card unless told otherwise
 		}
 	}
+	if key == "inv" {
+		if err := s.prepInvoice(rec); err != nil {
+			return nil, err
+		}
+	}
 	saved, err := s.Coll.Create(ctx, key, rec)
 	if err != nil {
 		return nil, err
@@ -815,6 +820,11 @@ func (s *server) toolUpdateRecord(ctx context.Context, a map[string]any) (any, e
 	}
 	for k, v := range change {
 		cur[k] = v
+	}
+	if key == "inv" {
+		if err := s.prepInvoice(cur); err != nil {
+			return nil, err
+		}
 	}
 	saved, err := s.Coll.Update(ctx, key, id, cur)
 	if err != nil {

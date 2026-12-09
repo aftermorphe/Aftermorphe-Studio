@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="/assets/aftermorphe-mark.svg" type="image/svg+xml">
+<title>Invoice — Aftermorphe</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/assets/invoice-doc.css">
+<style>
+body{margin:0;background:#141312;color:#F3EFE7;font:15px/1.5 Inter,system-ui,sans-serif;min-height:100vh}
+.bar{max-width:794px;margin:0 auto;padding:22px 16px 16px;display:flex;flex-wrap:wrap;gap:10px;align-items:center;justify-content:space-between}
+.bar p{margin:0;font-size:14px;color:#A19C93}.bar p b{color:#F3EFE7}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.btn{min-height:44px;padding:0 18px;border-radius:999px;border:1.5px solid rgba(243,239,231,.3);background:none;color:#F3EFE7;font:600 14px Inter,sans-serif;cursor:pointer;text-decoration:none;display:inline-flex;align-items:center}
+.btn.main{background:#FFD84D;border-color:#FFD84D;color:#141312}
+.wrap{padding:0 16px 48px}
+.msg{max-width:794px;margin:60px auto;text-align:center;color:#A19C93}
+@media print{.bar{display:none}.wrap{padding:0}body{background:#fff}}
+</style>
+</head>
+<body>
+<div class="bar" id="bar" hidden><p id="who"></p><div class="acts" id="acts"></div></div>
+<main class="wrap" id="doc"><p class="msg">Loading…</p></main>
+<script src="/assets/invoice-doc.js"></script>
+<script>
+(async () => {
+  const [, , id, sig] = location.pathname.split('/');
+  const $ = s => document.querySelector(s);
+  const api = '/api/public/inv/' + encodeURIComponent(id) + '/' + encodeURIComponent(sig);
+  let x;
+  try { const r = await fetch(api, { cache: 'no-store' }); x = await r.json(); if (!r.ok) throw new Error(x.error || 'This link isn’t valid any more.'); }
+  catch (e) { $('#doc').innerHTML = '<p class="msg"></p>'; $('#doc .msg').textContent = e.message; return; }
+  const draw = () => {
+    document.title = (x.kind || 'Invoice') + ' ' + x.number + ' — ' + (x.biz.name || 'Aftermorphe');
+    $('#doc').innerHTML = AMInvoice.render(x);
+    const t = x.totals, M = AMInvoice.money;
+    $('#who').innerHTML = '';
+    const p = document.createElement('span');
+    p.innerHTML = x.kind === 'Quotation' ? `Quotation from <b></b>` : t.balance > 0 && !/Draft|Cancelled/.test(x.status) ? `<b>${M(t.balance, x.cur)}</b> due ${x.due ? 'by ' + AMInvoice.fdate(x.due) : ''}` : x.status === 'Paid' ? 'Paid in full. Thank you!' : '';
+    if (p.querySelector('b') && x.kind === 'Quotation') p.querySelector('b').textContent = x.biz.name || 'Aftermorphe';
+    $('#who').append(p);
+    const acts = [`<button type="button" class="btn" id="print">Download PDF</button>`];
+    if (x.kind === 'Quotation' && /Sent|Accepted|Declined/.test(x.status)) acts.unshift(x.status === 'Sent' ? `<button type="button" class="btn" data-r="0">Decline</button><button type="button" class="btn main" data-r="1">Accept quotation</button>` : `<span class="btn" aria-live="polite">${x.status}</span>`);
+    $('#acts').innerHTML = acts.join('');
+    $('#bar').hidden = false;
+  };
+  draw();
+  document.addEventListener('click', async e => {
+    if (e.target.id === 'print') return window.print();
+    const b = e.target.closest('[data-r]'); if (!b) return;
+    b.disabled = true;
+    try { const r = await fetch(api + '/respond', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accept: b.dataset.r === '1' }) }); const o = await r.json(); if (!r.ok) throw new Error(o.error); x.status = o.status; draw(); }
+    catch (err) { alert(err.message || 'Couldn’t send your reply.'); b.disabled = false; }
+  });
+  if (new URLSearchParams(location.search).get('print') === '1') setTimeout(() => window.print(), 600);
+})();
+</script>
+</body>
+</html>
