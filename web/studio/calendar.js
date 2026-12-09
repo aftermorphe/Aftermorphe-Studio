@@ -11,7 +11,14 @@ const render = () => P.render();
 const TZ = 'Asia/Kolkata';
 const HOUR_H = 52, H0 = 8, H1 = 21; // grid from 8 am to 9 pm
 const LENS = [15, 30, 45, 60, 90];
-const ZONES = [['Asia/Kolkata', 'India'], ['Asia/Dubai', 'Dubai'], ['Asia/Singapore', 'Singapore'], ['Europe/London', 'London'], ['Europe/Berlin', 'Berlin, Paris'], ['America/New_York', 'New York'], ['America/Chicago', 'Chicago'], ['America/Los_Angeles', 'Los Angeles'], ['Australia/Sydney', 'Sydney']];
+// Time zones and the country → zone lookup come from the server (internal/tz).
+const Z = { zones: [{ id: 'Asia/Kolkata', label: 'India', city: 'India' }, { id: 'Europe/London', label: 'United Kingdom', city: 'London' }, { id: 'America/New_York', label: 'US Eastern', city: 'New York' }, { id: 'Asia/Dubai', label: 'UAE', city: 'Dubai' }], countries: {}, loaded: false };
+async function loadZones() { if (Z.loaded) return; try { const r = await api('GET', '/api/calendar/zones'); Z.zones = r.zones || Z.zones; Z.countries = r.countries || {}; Z.loaded = true; } catch (_) { } }
+const zoneFor = (zone, country) => (zone && Z.zones.some(z => z.id === zone)) ? zone : (Z.countries[String(country || '').trim().replace(/\.$/, '').toLowerCase()] || '');
+const zoneOf = id => Z.zones.find(z => z.id === id) || { id, label: id, city: id };
+function inZone(iso, zone) { const f = new Intl.DateTimeFormat('en-GB', { timeZone: zone, weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hourCycle: 'h23' }); const o = {}; f.formatToParts(new Date(iso)).forEach(p => o[p.type] = p.value); return { h: +o.hour, m: +o.minute, day: `${o.weekday} ${o.day} ${o.month}` }; }
+// the guest's local time for a slot on a date (India time HH:MM)
+function guestTime(date, time, zone) { const p = inZone(`${date}T${time}:00+05:30`, zone); return { text: clock(p.h, p.m), day: p.day, odd: p.h < 8 || p.h >= 21 }; }
 const KINDS = { call: ['Calls', 'sky'], task: ['Tasks', 'sage'], post: ['Posts', 'peach'], inv: ['Invoices due', 'butter'], fu: ['Follow-ups', 'lav'] };
 
 // ---- dates in India time ----
@@ -81,6 +88,7 @@ const ico = n => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="
 
 // ---- page ----
 function pCal() {
+  if (!Z.loaded) loadZones().then(() => { if (P.page() === 'cal') render(); });
   if (!S.week) S.week = monday(todayIST());
   if (!P.google()) return hd('Your', 'calendar', 'Client calls, tasks, posts and due dates in one week.') + `<div class="spanel"><p style="font-size:18px">The calendar uses your Google Calendar, so calls can’t be double-booked.</p><button type="button" class="sbtn" data-pa="g-connect">Connect Google</button></div>`;
   loadWeek();
@@ -138,7 +146,7 @@ function drawer(ev) {
   let act = '';
   if (S.act === 'move') {
     act = `<div class="caldrawer-act"><h4>Move to a new time</h4><div class="calrow2"><label class="ivf"><span>Date</span><input type="date" data-calm="date" min="${todayIST()}" value="${esc(S.mv.date)}"></label><label class="ivf"><span>Length</span><select data-calm="minutes">${LENS.map(n => `<option value="${n}"${n === S.mv.minutes ? ' selected' : ''}>${n} min</option>`).join('')}</select></label></div>
-      ${slotGrid(S.slots, S.mv.time, 'mv')}
+      ${slotGrid(S.slots, S.mv.time, 'mv', ev.private && ev.private.amGuestTZ, S.mv.date)}
       <label class="ivf"><span>Note to the guest (optional)</span><textarea data-calm="msg" rows="2" maxlength="600" placeholder="e.g. Something came up at our end, sorry for the shuffle.">${esc(S.msg)}</textarea></label>
       <p class="note">${branded ? 'They get Aftermorphe’s “New time” email and their calendar updates.' : 'Google emails the guests the new time.'}</p>
       <div class="row"><button type="button" class="sbtn" data-cal="move-go"${S.mv.time && !S.busy ? '' : ' disabled'}>${S.busy ? 'Moving…' : 'Move and notify'}</button>${branded ? `<button type="button" class="sbtn ghost" data-cal="pv" data-kind="update">Preview email</button>` : ''}<button type="button" class="sbtn ghost" data-cal="act" data-v="">Back</button></div></div>`;
@@ -150,6 +158,7 @@ function drawer(ev) {
   return `<aside class="caldrawer" aria-label="Event details"><div class="caldrawer-h"><span class="pdot" style="background:var(--sky)"></span><button type="button" class="pdots" data-cal="close" aria-label="Close">${ico('x')}</button></div>
     <h3>${esc(ev.title || '(no title)')}</h3>
     <p class="caldt">${ico('clock')}<span>${when}</span></p>
+    ${!ev.allDay && ev.private && ev.private.amGuestTZ && ev.private.amGuestTZ !== TZ ? `<p class="caldt">${ico('user')}<span>${esc(inZone(ev.start, ev.private.amGuestTZ).day)}, ${esc(clock(inZone(ev.start, ev.private.amGuestTZ).h, inZone(ev.start, ev.private.amGuestTZ).m))} for ${esc(ev.private.amGuest ? ev.private.amGuest.split(' ')[0] : 'the guest')} <small class="note">(${esc(zoneOf(ev.private.amGuestTZ).city)})</small></span></p>` : ''}
     ${ev.meetLink ? `<p class="caldt">${ico('video')}<span><a href="${esc(ev.meetLink)}" target="_blank" rel="noopener">${esc(ev.meetLink.replace('https://', ''))}</a></span></p>` : ''}
     ${ev.guests && ev.guests.length ? `<div class="calguests">${ev.guests.map(g => `<div>${ico('user')}<span>${esc(g.name || g.email)}${g.name ? `<small>${esc(g.email)}</small>` : ''}</span>${pill(...(RSVP[g.response] || RSVP.needsAction))}</div>`).join('')}</div>` : ''}
     ${ev.description ? `<p class="caldesc">${esc(ev.description).replace(/\n/g, '<br>')}</p>` : ''}
@@ -159,11 +168,11 @@ function drawer(ev) {
     ${!ev.organizer ? '<p class="note">Someone else organised this, so it can only be changed by them.</p>' : ''}${act}</aside>`;
 }
 
-function slotGrid(sl, cur, who) {
+function slotGrid(sl, cur, who, gz, date) {
   if (!sl) return `<div class="calslots"><p class="note">Checking your calendar…</p></div>`;
   if (sl.error) return `<div class="calslots"><p class="smsg">${esc(sl.error)}</p></div>`;
   const free = sl.list.filter(s => s.free).length;
-  return `<div class="calslots" role="group" aria-label="Start time, India time"><div class="calslots-h"><span>Start time <small>India time</small></span><small>${free ? `${free} free` : 'No free slots this day'}</small></div><div class="calslots-g">${sl.list.filter(s => !s.past || s.clash).map(s => `<button type="button" class="calslot${s.time === cur ? ' on' : ''}" data-cal="pick" data-who="${who}" data-v="${s.time}"${s.free ? '' : ' disabled'} title="${s.free ? 'Free' : s.past ? 'Already passed' : 'Booked: ' + esc(s.clash)}" aria-pressed="${s.time === cur}">${hm(s.time)}</button>`).join('')}</div>${sl.list.some(s => !s.free && s.clash) ? '<p class="note">Greyed-out times clash with a call that’s already booked.</p>' : ''}</div>`;
+  return `<div class="calslots" role="group" aria-label="Start time, India time"><div class="calslots-h"><span>Start time <small>India time${gz && gz !== TZ ? ` · theirs (${esc(zoneOf(gz).city)}) underneath` : ''}</small></span><small>${free ? `${free} free` : 'No free slots this day'}</small></div><div class="calslots-g">${sl.list.filter(s => !s.past || s.clash).map(s => `${(() => { const g = gz && gz !== TZ ? guestTime(date, s.time, gz) : null; return `<button type="button" class="calslot${s.time === cur ? ' on' : ''}${g && g.odd && s.free ? ' odd' : ''}" data-cal="pick" data-who="${who}" data-v="${s.time}"${s.free ? '' : ' disabled'} title="${s.free ? (g ? `${g.text} for them${g.odd ? ' (outside their usual hours)' : ''}` : 'Free') : s.past ? 'Already passed' : 'Booked: ' + esc(s.clash)}" aria-pressed="${s.time === cur}">${hm(s.time)}${g ? `<small>${esc(g.text)}</small>` : ''}</button>`; })()}`).join('')}</div>${sl.list.some(s => !s.free && s.clash) ? '<p class="note">Greyed-out times clash with a call that’s already booked.</p>' : ''}${gz && gz !== TZ && sl.list.some(s => s.free && guestTime(date, s.time, gz).odd) ? `<p class="note">Times with a dashed border are before 8 am or after 9 pm in ${esc(zoneOf(gz).city)}.</p>` : ''}</div>`;
 }
 async function fetchSlots(date, minutes, ignore) {
   try { const r = await api('GET', `/api/calendar/slots?date=${date}&minutes=${minutes}${ignore ? '&ignore=' + encodeURIComponent(ignore) : ''}`); return { list: r.slots || [] }; }
@@ -180,12 +189,13 @@ async function moveSlots() {
 // ---- booking ----
 function people() {
   const out = [];
-  (D().clients || []).forEach(c => { if (c.email) out.push({ key: 'c:' + c._id, name: c.contact || c.name, company: c.name, email: c.email, client: c.name }); });
-  (window.AM ? window.AM.leads() : []).forEach(l => { if (l.email && !['Lost'].includes(l.status)) out.push({ key: 'l:' + l.id, name: l.name, company: l.company || '', email: l.email, lead: l.id }); });
+  (D().clients || []).forEach(c => { if (c.email) out.push({ key: 'c:' + c._id, name: c.contact || c.name, company: c.name, email: c.email, client: c.name, zone: zoneFor(c.tz, c.country), country: c.country || '' }); });
+  (window.AM ? window.AM.leads() : []).forEach(l => { if (l.email && !['Lost'].includes(l.status)) out.push({ key: 'l:' + l.id, name: l.name, company: l.company || '', email: l.email, lead: l.id, zone: zoneFor('', l.country), country: l.country || '' }); });
   return out;
 }
-function book(o) {
+async function book(o) {
   o = o || {};
+  await loadZones();
   if (!P.google()) { P.go('conn'); return toast('Connect Google first: calls go into your Google Calendar with a Meet link.'); }
   const t = todayIST();
   let date = o.date || addDays(t, 1);
@@ -193,7 +203,7 @@ function book(o) {
   const who = o.lead ? people().find(p => p.lead === o.lead) : o.to ? people().find(p => p.email.toLowerCase() === String(o.to).toLowerCase()) : null;
   const biz = (D().biz && D().biz[0] && D().biz[0].name) || 'Aftermorphe';
   B.f = { who: who ? who.key : '', guest: who ? who.email : (o.to || ''), name: who ? who.name : (o.name || ''), lead: who ? who.lead || '' : (o.lead || ''), client: who ? who.client || '' : '',
-    title: who ? `${biz} × ${who.company || who.name}` : o.name ? `${biz} × ${o.name}` : `Call with ${biz}`, date, time: o.time || '', minutes: 30, gtz: 'Asia/Kolkata', meet: true, style: 'branded',
+    title: who ? `${biz} × ${who.company || who.name}` : o.name ? `${biz} × ${o.name}` : `Call with ${biz}`, date, time: o.time || '', minutes: 30, gtz: (who && who.zone) || 'Asia/Kolkata', gtzSrc: who && who.zone ? (who.country ? `From ${who.country}` : 'Saved on the client') : '', meet: true, style: 'branded',
     agenda: 'Your goals for the next 3 months\nWhat’s working in your marketing today\nBudget, timeline and next steps' };
   Object.assign(B, { open: true, step: 'form', slots: null, slotKey: '', preview: null, pvKey: '', err: '', busy: false, done: null });
   drawModal(); bookSlots(); queuePreview(true);
@@ -240,7 +250,7 @@ function drawModal() {
     <label class="ivf"><span>Title</span><input data-calb="title" value="${esc(f.title)}" maxlength="150"></label>
     <div class="calrow2"><label class="ivf"><span>Date</span><input type="date" data-calb="date" min="${todayIST()}" value="${esc(f.date)}"></label><div class="ivf"><span>Length</span><div class="pbill calLen" role="group" aria-label="Length">${LENS.map(n => `<button type="button" data-cal="len" data-v="${n}" aria-pressed="${n === f.minutes}">${n < 60 ? n + 'm' : n === 60 ? '1h' : '1½h'}</button>`).join('')}</div></div></div>
     <div id="calbslots"></div>
-    <label class="ivf"><span>Guest’s time zone <small class="note">shown next to India time in the invite</small></span><select data-calb="gtz">${ZONES.map(([z, n]) => `<option value="${z}"${z === f.gtz ? ' selected' : ''}>${n}</option>`).join('')}</select></label>
+    <label class="ivf"><span>Guest’s time zone <small class="note" id="calgtzsrc">${esc(f.gtzSrc || 'The invite leads with their local time')}</small></span><select data-calb="gtz">${Z.zones.map(z => `<option value="${esc(z.id)}"${z.id === f.gtz ? ' selected' : ''}>${esc(z.label)}${z.city !== z.label ? ' · ' + esc(z.city) : ''} · ${esc(guestTime(todayIST(), ist(new Date()).h.toString().padStart(2, '0') + ':' + String(ist(new Date()).m).padStart(2, '0'), z.id).text)} now</option>`).join('')}</select></label>
     <label class="ivf"><span>What you’ll cover <small class="note">one point per line</small></span><textarea data-calb="agenda" rows="3" maxlength="1200">${esc(f.agenda)}</textarea></label>
     <div class="calopts"><label class="psw"><input type="checkbox" data-calb="meet"${f.meet ? ' checked' : ''}><i aria-hidden="true"></i><span>Google Meet link</span></label>
       <div class="pbill" role="group" aria-label="Invitation"><button type="button" data-cal="style" data-v="branded" aria-pressed="${f.style === 'branded'}">Aftermorphe invite</button><button type="button" data-cal="style" data-v="google" aria-pressed="${f.style === 'google'}">Google invite</button></div></div>
@@ -248,12 +258,12 @@ function drawModal() {
   <div class="calm-f" id="calbfoot"></div></div>`;
   drawSlots(); drawPreview(); drawFoot();
 }
-function drawSlots() { const el = document.getElementById('calbslots'); if (el) el.innerHTML = slotGrid(B.slots, B.f.time, 'b'); }
+function drawSlots() { const el = document.getElementById('calbslots'); if (el) el.innerHTML = slotGrid(B.slots, B.f.time, 'b', B.f.gtz, B.f.date); }
 function drawFoot() {
   const el = document.getElementById('calbfoot'); if (!el) return;
   const f = B.f, g = split(f.guest);
   const ready = f.title.trim() && f.date && f.time;
-  el.innerHTML = `<p class="smsg" role="status">${esc(B.err)}</p><span class="note">${f.time ? `${esc(dayName(f.date, { weekday: 'short', day: 'numeric', month: 'short' }))} · ${esc(hm(f.time))} · ${f.minutes} min${g.length ? ' · ' + esc(g.join(', ')) : ' · no guests'}` : 'Pick a free start time'}</span><button type="button" class="sbtn ghost" data-cal="b-close">Cancel</button><button type="button" class="sbtn" data-cal="b-go"${ready && !B.busy ? '' : ' disabled'}>${B.busy ? 'Booking…' : g.length ? 'Book and send invite' : 'Book it'}</button>`;
+  el.innerHTML = `<p class="smsg" role="status">${esc(B.err)}</p><span class="note">${f.time ? `${esc(dayName(f.date, { weekday: 'short', day: 'numeric', month: 'short' }))} · ${esc(hm(f.time))} IST${f.gtz !== TZ ? ` (${esc(guestTime(f.date, f.time, f.gtz).day)}, ${esc(guestTime(f.date, f.time, f.gtz).text)} in ${esc(zoneOf(f.gtz).city)})` : ''} · ${f.minutes} min${g.length ? ' · ' + esc(g.join(', ')) : ' · no guests'}` : 'Pick a free start time'}</span><button type="button" class="sbtn ghost" data-cal="b-close">Cancel</button><button type="button" class="sbtn" data-cal="b-go"${ready && !B.busy ? '' : ' disabled'}>${B.busy ? 'Booking…' : g.length ? 'Book and send invite' : 'Book it'}</button>`;
 }
 function drawPreview() {
   const el = document.getElementById('calbpv'); if (!el) return;
@@ -339,6 +349,7 @@ document.addEventListener('input', e => {
   if (t.dataset.calm) { if (t.dataset.calm === 'msg') S.msg = t.value; return; }
   const k = t.dataset.calb; if (!k || !B.f) return;
   if (k === 'meet') B.f.meet = t.checked; else if (k !== 'who' && k !== 'date' && k !== 'gtz') B.f[k] = t.value;
+  if (k === 'guest' && !B.f.who) { const p = people().find(x => x.email.toLowerCase() === t.value.trim().toLowerCase()); if (p && p.zone && B.f.gtzSrc !== 'Set by you') { B.f.gtz = p.zone; B.f.gtzSrc = p.country ? `From ${p.country}` : 'Saved on the client'; const sel = document.querySelector('[data-calb="gtz"]'); if (sel) sel.value = p.zone; const h = document.getElementById('calgtzsrc'); if (h) h.textContent = B.f.gtzSrc; drawSlots(); } }
   if (k === 'guest' || k === 'title') drawFoot();
   queuePreview();
 });
@@ -348,11 +359,11 @@ document.addEventListener('change', e => {
   const k = t.dataset.calb; if (!k || !B.f) return;
   if (k === 'who') {
     const p = people().find(x => x.key === t.value); const biz = (D().biz && D().biz[0] && D().biz[0].name) || 'Aftermorphe';
-    Object.assign(B.f, p ? { who: p.key, guest: p.email, name: p.name, lead: p.lead || '', client: p.client || '', title: `${biz} × ${p.company || p.name}` } : { who: '', lead: '', client: '' });
+    Object.assign(B.f, p ? { who: p.key, guest: p.email, name: p.name, lead: p.lead || '', client: p.client || '', title: `${biz} × ${p.company || p.name}`, gtz: p.zone || 'Asia/Kolkata', gtzSrc: p.zone ? (p.country ? `From ${p.country}` : 'Saved on the client') : (p.country ? `Couldn’t tell the time zone from “${p.country}”, so pick it` : 'No country saved, so pick their time zone') } : { who: '', lead: '', client: '', gtzSrc: '' });
     drawModal(); return queuePreview();
   }
   if (k === 'date') { B.f.date = t.value; B.f.time = ''; bookSlots(); return queuePreview(); }
-  if (k === 'gtz') { B.f.gtz = t.value; return queuePreview(); }
+  if (k === 'gtz') { B.f.gtz = t.value; B.f.gtzSrc = 'Set by you'; drawSlots(); drawFoot(); return queuePreview(); }
   if (k === 'meet') { B.f.meet = t.checked; return queuePreview(); }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.getElementById('calmodal')) close(); });

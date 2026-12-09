@@ -3,6 +3,8 @@
 // one database per collection, with an in-memory copy for fast reads.
 package coll
 
+import "github.com/aftermorphe/aftermorphe-studio/internal/tz"
+
 // Kind is a field's Notion property type.
 type Kind string
 
@@ -82,6 +84,7 @@ var Specs = []Spec{
 		{Key: "address", Prop: "Billing address", Kind: Text, Max: 400}, {Key: "city", Prop: "City", Kind: Text, Max: 80},
 		{Key: "state", Prop: "State", Kind: Select, Options: IndianStates}, {Key: "pin", Prop: "PIN / ZIP code", Kind: Text, Max: 12},
 		{Key: "country", Prop: "Country", Kind: Text, Max: 60},
+		{Key: "tz", Prop: "Time zone", Kind: Select, Options: tz.IDs()},
 	}},
 	{Key: "camps", Title: "Campaigns", Fields: []Field{
 		{Key: "name", Prop: "Name", Kind: Title}, {Key: "client", Prop: "Client", Kind: Text},

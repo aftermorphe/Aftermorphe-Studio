@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/aftermorphe/aftermorphe-studio/internal/google"
+	tzpkg "github.com/aftermorphe/aftermorphe-studio/internal/tz"
 )
 
 // Kinds of email.
@@ -62,20 +63,11 @@ func (d Details) mins() int {
 	return d.Minutes
 }
 
-// Zones offered for the guest, with friendly names.
-var Zones = [][2]string{
-	{"Asia/Kolkata", "India"}, {"Asia/Dubai", "Dubai"}, {"Asia/Singapore", "Singapore"}, {"Europe/London", "London"},
-	{"Europe/Berlin", "Berlin, Paris"}, {"America/New_York", "New York"}, {"America/Chicago", "Chicago"},
-	{"America/Los_Angeles", "Los Angeles"}, {"Australia/Sydney", "Sydney"},
-}
-
 // ZoneName is a readable name and GMT offset for a zone at a moment.
 func ZoneName(tz string, at time.Time) string {
 	name := ""
-	for _, z := range Zones {
-		if z[0] == tz {
-			name = z[1]
-		}
+	if z, ok := tzpkg.Get(tz); ok {
+		name = z.City
 	}
 	if name == "" {
 		name = strings.ReplaceAll(tz[strings.LastIndex(tz, "/")+1:], "_", " ")
@@ -92,7 +84,29 @@ func ZoneName(tz string, at time.Time) string {
 	if tz == "Asia/Kolkata" || tz == "Asia/Calcutta" {
 		return "India Standard Time (" + g + ")"
 	}
+	if tz == "UTC" {
+		return "UTC"
+	}
 	return name + " time (" + g + ")"
+}
+
+// short is a brief zone name for subjects: "IST", "London time".
+func short(tz string) string {
+	if tz == "Asia/Kolkata" || tz == "Asia/Calcutta" || tz == "" {
+		return "IST"
+	}
+	if z, ok := tzpkg.Get(tz); ok {
+		if tz == "UTC" {
+			return "UTC"
+		}
+		return z.City + " time"
+	}
+	return strings.ReplaceAll(tz[strings.LastIndex(tz, "/")+1:], "_", " ") + " time"
+}
+
+// guestFirst says whether to lead with the guest's local time.
+func (d Details) guestFirst() bool {
+	return d.GuestTZ != "" && d.GuestTZ != d.TZ && !(d.GuestTZ == "Asia/Calcutta" && d.TZ == "Asia/Kolkata")
 }
 
 func clock(t time.Time) string { return strings.ToLower(t.Format("3:04 PM")) }
@@ -150,8 +164,12 @@ func (d Details) biz() string {
 
 // Subject of the email.
 func (d Details) Subject() string {
-	date := d.Start.In(d.loc(d.TZ)).Format("Mon 2 Jan")
-	t := clock(d.Start.In(d.loc(d.TZ)))
+	z := d.TZ
+	if d.guestFirst() {
+		z = d.GuestTZ
+	}
+	date := d.Start.In(d.loc(z)).Format("Mon 2 Jan")
+	t := clock(d.Start.In(d.loc(z))) + " " + short(z)
 	switch d.Kind {
 	case Cancel:
 		return "Cancelled: " + d.Title + " (" + date + ")"
@@ -209,8 +227,32 @@ func row(label, value, sub string, strike bool) string {
 
 // HTML is the designed email. It uses tables and inline styles so it looks
 // the same in Gmail, Outlook and Apple Mail, and reads well without images.
+// primary is the zone the email leads with: the guest's when it's known
+// and different from the agency's.
+func (d Details) primary() string {
+	if d.guestFirst() {
+		return d.GuestTZ
+	}
+	return d.TZ
+}
+
+// ourTime is the agency's time when the email leads with the guest's.
+func (d Details) ourTime(date string) string {
+	if !d.guestFirst() {
+		return ""
+	}
+	od, ot, oz := d.when(d.Start, d.TZ)
+	if od != date {
+		ot = od + ", " + ot
+	}
+	if d.TZ == "Asia/Kolkata" {
+		return "That’s " + ot + " in India (IST)"
+	}
+	return "That’s " + ot + " " + oz
+}
+
 func (d Details) HTML() string {
-	date, times, zone := d.when(d.Start, d.TZ)
+	date, times, zone := d.when(d.Start, d.primary())
 	var eyebrow, eyeBg, eyeFg, title, lead, pre string
 	switch d.Kind {
 	case Cancel:
@@ -231,20 +273,12 @@ func (d Details) HTML() string {
 	}
 	var rows strings.Builder
 	if d.Kind == Update && !d.OldStart.IsZero() {
-		od, ot, _ := d.when(d.OldStart, d.TZ)
+		od, ot, _ := d.when(d.OldStart, d.primary())
 		rows.WriteString(row("Was", od+", "+ot, "", true))
 	}
-	guestLine := ""
-	if d.GuestTZ != "" && d.GuestTZ != d.TZ && d.Kind != Cancel {
-		gd, gt, gz := d.when(d.Start, d.GuestTZ)
-		if gd != date {
-			gt = gd + ", " + gt
-		}
-		guestLine = esc(gt) + " " + esc(gz)
-	}
 	sub := esc(zone)
-	if guestLine != "" {
-		sub += "<br>" + guestLine
+	if o := d.ourTime(date); o != "" && d.Kind != Cancel {
+		sub += "<br>" + esc(o)
 	}
 	rows.WriteString(row("Date", date, "", d.Kind == Cancel))
 	rows.WriteString(row("Time", times, sub, d.Kind == Cancel))
@@ -326,7 +360,7 @@ func (d Details) HTML() string {
 
 // Text is the plain-text version.
 func (d Details) Text() string {
-	date, times, zone := d.when(d.Start, d.TZ)
+	date, times, zone := d.when(d.Start, d.primary())
 	var b strings.Builder
 	b.WriteString(d.greeting() + "\n\n")
 	switch d.Kind {
@@ -342,9 +376,8 @@ func (d Details) Text() string {
 	}
 	if d.Kind != Cancel {
 		b.WriteString("\n" + d.Title + "\nDate: " + date + "\nTime: " + times + " " + zone + "\n")
-		if d.GuestTZ != "" && d.GuestTZ != d.TZ {
-			gd, gt, gz := d.when(d.Start, d.GuestTZ)
-			b.WriteString("      " + gd + ", " + gt + " " + gz + "\n")
+		if o := d.ourTime(date); o != "" {
+			b.WriteString("      (" + o + ")\n")
 		}
 		b.WriteString("Length: " + length(d.mins()) + "\n")
 		if d.MeetLink != "" {
