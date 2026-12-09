@@ -31,6 +31,10 @@ func TestDeckPPTXAndSkills(t *testing.T) {
 	if resp, _ := e.do(t, "POST", "/api/decks/pptx", map[string]any{"title": "x", "sections": []any{}}, true); resp.StatusCode != 400 {
 		t.Fatalf("empty deck: %d", resp.StatusCode)
 	}
+	resp, pv := e.do(t, "POST", "/api/decks/preview", map[string]any{"title": "Plan", "type": "proposal", "sections": []map[string]any{{"title": "Today", "points": []string{"2,400 — followers", "1.2% — engagement"}}}}, true)
+	if resp.StatusCode != 200 || len(pv["slides"].([]any)) != 3 || pv["w"].(float64) < 959 {
+		t.Fatalf("preview: %d %v", resp.StatusCode, pv["w"])
+	}
 
 	resp, out := e.do(t, "POST", "/api/skills/import", map[string]any{"files": []map[string]string{{"name": "seo-audit/SKILL.md", "text": "---\nname: SEO audit\ndescription: Audits\n---\nCheck speed."}, {"name": "empty.md", "text": "---\nname: x\n---\n"}}}, true)
 	if resp.StatusCode != 200 || len(out["saved"].([]any)) != 1 || len(out["skipped"].([]any)) != 1 {
