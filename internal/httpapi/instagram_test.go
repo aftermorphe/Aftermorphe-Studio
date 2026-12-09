@@ -211,7 +211,7 @@ func TestPublicMediaLinks(t *testing.T) {
 	}
 	for _, bad := range []string{
 		strings.Replace(link, img.ID, "1drv000000000000000000009999", 1), // another file
-		link[:cut] + flip + "/media.jpg",                                  // wrong signature
+		link[:cut] + flip + "/media.jpg",                                 // wrong signature
 		strings.Replace(link, "/m/", "/m/1", 1),                          // changed expiry
 	} {
 		if res, _ := http.Get(bad); res.StatusCode != 404 {
