@@ -529,7 +529,8 @@ $('#useBrief').addEventListener('click',()=>{if($('#useBrief').dataset.small)ret
 
 /* pricing */
 const PR=[['Launch','launch','/month',0,['One ad channel (Meta or Google)','8 AI creatives a month','Tracking setup','Monthly report'],'Start with Launch'],['Grow','grow','/month',1,['Two ad channels','20+ AI creatives a month','SEO: 4 articles + technical fixes','Landing page CRO','Weekly report and call'],'Choose Grow'],['Scale',null,'',0,['All channels incl. YouTube & LinkedIn','Unlimited creative testing','Full SEO and AI-search program','Automation and AI chat agent','Dedicated strategist'],'Talk to us']];
-function drawPricing(){$('#priceGrid').innerHTML=PR.map(p=>`<article class="${p[3]?'hl':''}"><h3>${p[0]}</h3><div class="amt">${p[1]?money(amt(PKV[p[1]])):'Custom'} <small>${p[2]}</small></div><ul>${p[4].map(x=>`<li>${x}</li>`).join('')}</ul><a class="btn${p[3]?' solid':''}" href="#contact">${p[5]} →</a></article>`).join('')+`<article style="grid-column:1/-1;flex-direction:row;flex-wrap:wrap;align-items:center;gap:16px;background:var(--butter);color:var(--on);border:0"><h3 style="flex:1 1 260px">Just need a website?</h3><p style="margin:0;flex:2 1 300px">Design and build from <b>${money(amt(PKV.site))}</b>, one-time. Includes SEO setup, speed tuning and analytics.</p><a class="btn" style="border-color:var(--on);color:var(--on)" href="#contact">Get a quote →</a></article>`;}
+const PX=[],PHIDE={};
+function drawPricing(){const PL=[...PR.slice(0,2).filter(p=>!PHIDE[p[1]]),...PX,PR[2]];$('#priceGrid').innerHTML=PL.map(p=>`<article class="${p[3]?'hl':''}"><h3>${p[0]}</h3><div class="amt">${p[1]?money(amt(PKV[p[1]])):'Custom'} <small>${p[2]}</small></div><ul>${p[4].map(x=>`<li>${x}</li>`).join('')}</ul><a class="btn${p[3]?' solid':''}" href="#contact">${p[5]} →</a></article>`).join('')+`<article style="grid-column:1/-1;flex-direction:row;flex-wrap:wrap;align-items:center;gap:16px;background:var(--butter);color:var(--on);border:0"><h3 style="flex:1 1 260px">Just need a website?</h3><p style="margin:0;flex:2 1 300px">Design and build from <b>${money(amt(PKV.site))}</b>, one-time. Includes SEO setup, speed tuning and analytics.</p><a class="btn" style="border-color:var(--on);color:var(--on)" href="#contact">Get a quote →</a></article>`;}
 drawPricing();
 
 /* faq */
@@ -579,7 +580,15 @@ const OFD=OF.map(o=>Object.assign({},o));
 function applyPricing(d){
  const num=(v,f)=>(v!==''&&v!=null&&Number.isFinite(+v)&&+v>=0)?Math.round(+v):f;
  for(const k in PKD)for(const c of ['INR','USD'])PKV[k][c]=num(d&&d.pk&&d.pk[k]&&d.pk[k][c],PKD[k][c]);
- OF.forEach((o,i)=>{const df=OFD[i],x=(d&&d.of&&d.of[o.id])||{};
+ // Packages added in Studio show as cards between Grow and Scale.
+ PX.length=0;const dpk=(d&&d.pk)||{};
+ for(const k of ['launch','grow'])PHIDE[k]=!!(dpk[k]&&dpk[k].hide===true);
+ for(const k in dpk){if(PKD[k]||!dpk[k]||dpk[k].hide===true||typeof dpk[k].n!='string'||!dpk[k].n.trim())continue;PKV[k]={INR:num(dpk[k].INR,0),USD:num(dpk[k].USD,0)};
+  PX.push([escH(dpk[k].n.trim().slice(0,40)),k,'/month',0,String(dpk[k].d||'').split(/[;\n]/).map(x=>escH(x.trim())).filter(Boolean).slice(0,6),'Ask about it'])}
+ // Services added in Studio join the list; ones deleted there leave it.
+ const dof=(d&&d.of)||{},has=Object.keys(dof).length>0,CATS=Object.keys(OC);
+ for(const id in dof){if(!OF.some(o=>o.id==id)&&typeof dof[id].n=='string'&&dof[id].n.trim()){const x=dof[id],c=CATS.includes(x.c)?x.c:CATS[0];const o={id,c,n:'',p:0,pu:0,u:'',d:''};OF.push(o);OFD.push({id,c,n:x.n.trim().slice(0,60),p:0,pu:0,u:'',d:'',extra:true})}}
+ OF.forEach((o,i)=>{const df=OFD[i],x=(d&&d.of&&d.of[o.id])||{};if(has&&!dof[o.id]){o.hide=true;return}
   o.p=num(x.p,df.p);o.pu=num(x.pu,df.pu);
   o.n=typeof x.n=='string'&&x.n.trim()?x.n.trim().slice(0,60):df.n;
   o.d=typeof x.d=='string'&&x.d.trim()?x.d.trim().slice(0,180):df.d;

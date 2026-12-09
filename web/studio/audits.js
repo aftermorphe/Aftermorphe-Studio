@@ -32,6 +32,8 @@ async function act(label, fn) {
 }
 function store(a) { P.upsert('audits', a); if (AU.info) AU.info.audit = a; }
 
+const PHASE = a => { const st = a.status || 'Waiting for data'; return st === 'Ready' || st === 'Shared' ? 'done' : st === 'Data in' || st === 'Access given' ? 'you' : 'client'; };
+const ago = s => { if (!s) return ''; const d = new Date(String(s).length <= 10 ? s + 'T00:00:00' : s); if (isNaN(d)) return ''; const n = Math.round((Date.now() - d) / 864e5); return n <= 0 ? 'today' : n === 1 ? 'yesterday' : n < 30 ? n + ' days ago' : d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: n > 300 ? 'numeric' : undefined }); };
 function pList() {
   const L = list();
   const form = AU.showNew ? `<div class="spanel"><h2>New audit</h2><div class="dform" style="grid-template-columns:repeat(auto-fit,minmax(200px,1fr))">
@@ -39,9 +41,23 @@ function pList() {
     <label>Instagram handle<input id="auHandle" data-au-n="nHandle" value="${esc(AU.nHandle)}" placeholder="@brand"></label>
     <label>Period<select id="auDays" data-au-n="nDays">${[['30', 'Last 30 days'], ['60', 'Last 60 days'], ['90', 'Last 90 days'], ['180', 'Last 6 months']].map(o => `<option value="${o[0]}"${AU.nDays === o[0] ? ' selected' : ''}>${o[1]}</option>`).join('')}</select></label></div>
     <div class="row" style="margin-top:12px;display:flex;gap:8px"><button type="button" class="sbtn" data-au="create"${AU.busy ? ' disabled' : ''}>${AU.busy === 'create' ? 'Creating…' : 'Create and get the client link'}</button><button type="button" class="sbtn ghost" data-au="cancel-new">Cancel</button></div></div>` : '';
-  const rows = L.length ? `<div class="aulist">${L.map(a => `<button type="button" class="aurow" data-au="open" data-id="${esc(a._id)}"><span><b>${esc(a.client || '@' + (a.handle || ''))}</b>${a.handle ? ` <span class="note">@${esc(a.handle)}</span>` : ''}<br><span class="note">${esc(a.headline || a.sources || 'No data yet')}</span></span>${pill(a.status || 'Waiting for data', STEP[a.status] || 'bg')}</button>`).join('')}</div>`
-    : '<p class="sempty">No audits yet. Create one, send the link to your client, and Studio does the rest.</p>';
-  return hd('Audits', 'instagram + ads', 'Audit a client’s Instagram and Meta ads: they share read-only access or upload their exports through a private link, and get a report back.', AU.showNew ? '' : '<button type="button" class="sbtn" data-au="new">+ New audit</button>') + form + `<div class="spanel">${rows}</div>` + howItWorks();
+  const C = window.AMCat;
+  const n = ph => L.filter(a => PHASE(a) === ph).length;
+  const month = L.filter(a => (a.created || '').slice(0, 7) === new Date().toISOString().slice(0, 7)).length;
+  const top = form + `<div class="stiles">${P.tile('Waiting on clients', n('client'), 'link sent, no data yet', 'sky')}${P.tile('Needs you', n('you'), 'data in: pull, write or check', 'butter')}${P.tile('Finished', n('done'), 'report ready or shared', 'sage')}${P.tile('This month', month, L.length + ' audits in all', 'lav')}</div>`;
+  const items = L.map((a, i) => {
+    const who = a.client || (a.handle ? '@' + a.handle : 'Unnamed');
+    return { id: a._id, name: who, phase: PHASE(a), attrs: `data-au="open" data-id="${esc(a._id)}"`,
+      icon: C.mono(a.client || a.handle || '?', i), q: [a.handle, a.status, a.headline, a.sources].join(' '),
+      sub: `${a.handle && a.client ? '@' + esc(a.handle) + ' · ' : ''}${esc(a.sources || 'No data yet')}${a.updated || a.created ? ' · updated ' + esc(ago(a.updated || a.created)) : ''}`,
+      meta: a.headline ? esc(a.headline) : '', pill: [a.status || 'Waiting for data', STEP[a.status] || 'sky'] };
+  });
+  if (!L.length) return hd('Audits', 'instagram + ads', 'Audit a client’s Instagram and Meta ads through a private link, and get a report back.', AU.showNew ? '' : '<button type="button" class="sbtn" data-au="new">+ New audit</button>') + form + '<div class="spanel"><p class="sempty">No audits yet. Create one, send the link to your client, and Studio does the rest.</p></div>' + howItWorks();
+  return C.page({ key: 'audits', kicker: 'Audits', title: 'instagram + ads', sub: 'Audit a client’s Instagram and Meta ads through a private link, and get a report back.', items, top,
+    actions: AU.showNew ? '' : '<button type="button" class="sbtn" data-au="new">+ New audit</button>',
+    tabs: [['all', 'All'], ['you', 'Needs you', i => i.phase === 'you'], ['client', 'Waiting on client', i => i.phase === 'client'], ['done', 'Finished', i => i.phase === 'done']],
+    groups: [['Needs you', i => i.phase === 'you'], ['Waiting on client', i => i.phase === 'client'], ['Finished', i => i.phase === 'done']],
+    after: `<details class="spanel audetails"><summary>How audits work</summary>${howItWorks().replace(/^<div class="spanel"><h2>How it works<\/h2>/, '').replace(/<\/div>$/, '')}</details>` });
 }
 
 function howItWorks() {

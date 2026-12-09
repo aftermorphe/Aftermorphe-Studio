@@ -183,16 +183,16 @@ func (s *server) publicSite(w http.ResponseWriter, r *http.Request) {
 			}
 			inr, _ := p["inr"].(float64)
 			usd, _ := p["usd"].(float64)
+			hidden, _ := p["hidden"].(bool)
 			if p["kind"] == "Package" {
-				pk[id] = map[string]any{"INR": inr, "USD": usd}
+				pk[id] = map[string]any{"INR": inr, "USD": usd, "n": p["name"], "d": p["desc"], "hide": hidden}
 				continue
 			}
 			unit, _ := p["unit"].(string)
 			if unit == "once" {
 				unit = ""
 			}
-			hidden, _ := p["hidden"].(bool)
-			of[id] = map[string]any{"n": p["name"], "d": p["desc"], "p": inr, "pu": usd, "u": unit, "hide": hidden}
+			of[id] = map[string]any{"n": p["name"], "d": p["desc"], "c": p["category"], "p": inr, "pu": usd, "u": unit, "hide": hidden}
 		}
 		body["pricing"] = map[string]any{"pk": pk, "of": of}
 	}

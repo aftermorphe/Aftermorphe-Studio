@@ -86,7 +86,7 @@ function anSummary(d) {
 
 function anInsta(d) {
   const ig = d.instagram || {};
-  if (!ig.configured) return `<div class="spanel pjsetup"><div><h2>Connect Instagram</h2><p style="margin:0">${esc(ig.note || '')}</p></div><button type="button" class="sbtn" data-pa="go" data-p="keys">Open Integrations</button></div>`;
+  if (!ig.configured) return `<div class="spanel pjsetup"><div><h2>Connect Instagram</h2><p style="margin:0">${esc(ig.note || '')}</p></div><button type="button" class="sbtn" data-cat-go="keys:meta">Open Meta settings</button></div>`;
   if (ig.error) return `<p class="adminnote">${esc(ig.error)}</p>`;
   const a = ig.account || {}, t = ig.account30 || {}, pa = ig.prevAccount || {}, p = ig.posts || {}, pp = ig.prevPosts || {};
   let h = `<div class="stiles six">
@@ -117,7 +117,7 @@ function anInsta(d) {
 
 function anAds(d) {
   const ad = d.ads || {};
-  if (!ad.configured) return `<div class="spanel"><h2>Connect Aftermorphe’s ad account</h2><ol class="ansteps"><li>In Meta Business Settings → <b>Ad accounts</b>, open Aftermorphe’s ad account and choose <b>Assign people / partners</b>; give the <b>AuditReader</b> system user <b>View performance</b>.</li><li>Make sure the system user’s token includes <b>ads_read</b>.</li><li>In Studio → <b>Integrations → Meta</b>, paste the ad account’s number (without “act_”) into <b>Aftermorphe’s own ad account ID</b> and save.</li></ol><button type="button" class="sbtn" data-pa="go" data-p="keys">Open Integrations</button></div>`;
+  if (!ad.configured) return `<div class="spanel"><h2>Connect Aftermorphe’s ad account</h2><ol class="ansteps"><li>In Meta Business Settings → <b>Ad accounts</b>, open Aftermorphe’s ad account and choose <b>Assign people / partners</b>; give the <b>AuditReader</b> system user <b>View performance</b>.</li><li>Make sure the system user’s token includes <b>ads_read</b>.</li><li>In Studio → <b>Connections → API keys → Meta</b>, paste the ad account’s number (without “act_”) into <b>Aftermorphe’s own ad account ID</b> and save.</li></ol><button type="button" class="sbtn" data-cat-go="keys:meta">Open Meta settings</button></div>`;
   if (ad.error) return `<p class="adminnote">Meta Ads: ${esc(ad.error)}</p>`;
   const t = ad.totals || {}, p = ad.prev || {}, c = ad.currency, m = v => money(v, c), rt = ad.resultType || 'Results';
   let h = `<div class="stiles six">

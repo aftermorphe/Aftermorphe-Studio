@@ -115,6 +115,18 @@ func (s *server) saveAudit(ctx context.Context, rec coll.Rec, changes map[string
 	return s.Coll.Update(ctx, "audits", str(rec["_id"]), in)
 }
 
+// auditBrand is whose Drive folder an audit's files go in: the client, or the
+// @handle for a prospect with no name.
+func auditBrand(rec coll.Rec) string {
+	if n := strings.TrimSpace(str(rec["client"])); n != "" {
+		return n
+	}
+	if h := strings.TrimPrefix(strings.TrimSpace(str(rec["handle"])), "@"); h != "" {
+		return "@" + h
+	}
+	return "Unnamed audits"
+}
+
 func auditName(rec coll.Rec) string {
 	n := strings.TrimSpace(str(rec["client"]))
 	if h := strings.TrimSpace(str(rec["handle"])); h != "" {
@@ -145,12 +157,14 @@ func (s *server) loadDataset(ctx context.Context, rec coll.Rec) (audit.Dataset, 
 	return d, nil
 }
 
-func (s *server) storeJSON(ctx context.Context, name string, v any) (string, error) {
+// storeJSON saves audit data in the brand's "06 Audits" folder (a client's,
+// a prospect's or Aftermorphe's own).
+func (s *server) storeJSON(ctx context.Context, client, name string, v any) (string, error) {
 	b, err := json.Marshal(v)
 	if err != nil {
 		return "", err
 	}
-	f, err := s.Google.Upload(ctx, name, "application/json", bytes.NewReader(b))
+	f, err := s.saveMedia(ctx, client, "audits", name, "application/json", bytes.NewReader(b))
 	if err != nil {
 		return "", err
 	}
@@ -165,7 +179,7 @@ func (s *server) addData(ctx context.Context, rec coll.Rec, nd audit.Dataset, ex
 		return nil, d, err
 	}
 	d.Merge(nd)
-	fid, err := s.storeJSON(ctx, fmt.Sprintf("Audit data – %s – %s.json", auditName(rec), time.Now().In(ist).Format("2006-01-02 1504")), d)
+	fid, err := s.storeJSON(ctx, auditBrand(rec), fmt.Sprintf("Audit data – %s – %s.json", auditName(rec), time.Now().In(ist).Format("2006-01-02 1504")), d)
 	if err != nil {
 		return nil, d, fmt.Errorf("couldn't save the audit data to Drive: %w", err)
 	}
@@ -321,7 +335,7 @@ func (s *server) analyzeAudit(ctx context.Context, rec coll.Rec, write bool, ski
 		ch["headline"] = clipStr(w.Headline, 500)
 		ch["skill"] = sid
 	}
-	fid, err := s.storeJSON(ctx, fmt.Sprintf("Audit report – %s – %s.json", auditName(rec), time.Now().In(ist).Format("2006-01-02 1504")), v)
+	fid, err := s.storeJSON(ctx, auditBrand(rec), fmt.Sprintf("Audit report – %s – %s.json", auditName(rec), time.Now().In(ist).Format("2006-01-02 1504")), v)
 	if err != nil {
 		return nil, v, fmt.Errorf("couldn't save the report to Drive: %w", err)
 	}
@@ -690,7 +704,7 @@ func (s *server) makeAuditDeck(ctx context.Context, rec coll.Rec) (string, coll.
 	if err != nil {
 		return "", nil, err
 	}
-	f, err := s.Google.Upload(ctx, pptx.FileName(d.Title), pptxMime, bytes.NewReader(b))
+	f, err := s.saveMedia(ctx, auditBrand(rec), "audits", pptx.FileName(d.Title), pptxMime, bytes.NewReader(b))
 	if err != nil {
 		return "", nil, fmt.Errorf("couldn't save the deck to Drive: %w", err)
 	}
@@ -1023,7 +1037,7 @@ func (s *server) toolSaveAuditAnalysis(ctx context.Context, a map[string]any) (a
 		wu.Skill = name
 	}
 	v.Writeup = &wu
-	fid, err := s.storeJSON(ctx, fmt.Sprintf("Audit report – %s – %s.json", auditName(rec), time.Now().In(ist).Format("2006-01-02 1504")), v)
+	fid, err := s.storeJSON(ctx, auditBrand(rec), fmt.Sprintf("Audit report – %s – %s.json", auditName(rec), time.Now().In(ist).Format("2006-01-02 1504")), v)
 	if err != nil {
 		return nil, err
 	}

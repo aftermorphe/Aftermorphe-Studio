@@ -123,39 +123,6 @@ func (s *server) googleEmail(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"id": id})
 }
 
-func (s *server) googleMeet(w http.ResponseWriter, r *http.Request) {
-	if !s.needGoogle(w) {
-		return
-	}
-	var in struct {
-		Title, Description, Date, Time, TimeZone string
-		Minutes                                  int
-		Attendees                                []string
-		Meet                                     *bool
-	}
-	if err := readJSON(w, r, &in, 32<<10); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	loc, err := time.LoadLocation(in.TimeZone)
-	if err != nil || in.TimeZone == "" {
-		loc, _ = time.LoadLocation("Asia/Kolkata")
-		in.TimeZone = "Asia/Kolkata"
-	}
-	start, err := time.ParseInLocation("2006-01-02 15:04", in.Date+" "+in.Time, loc)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "Pick a date and a time.")
-		return
-	}
-	meet := in.Meet == nil || *in.Meet
-	ev, err := s.Google.CreateMeeting(r.Context(), google.Meeting{Title: in.Title, Description: in.Description, Start: start, Minutes: in.Minutes, TimeZone: in.TimeZone, Attendees: in.Attendees, Meet: meet})
-	if err != nil {
-		s.googleErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, ev)
-}
-
 func (s *server) googleEvents(w http.ResponseWriter, r *http.Request) {
 	if !s.needGoogle(w) {
 		return
@@ -192,6 +159,19 @@ func (s *server) googleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer r.MultipartForm.RemoveAll()
+	// Into the folder being browsed; from the top level, into Aftermorphe's
+	// folder for the file's type (02 Images, 03 Videos, …).
+	folder := r.URL.Query().Get("folder")
+	if folder != "" {
+		path, err := s.studioPath(r.Context(), folder)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if len(path) == 1 {
+			folder = ""
+		}
+	}
 	var out []google.File
 	for _, fh := range r.MultipartForm.File["file"] {
 		if fh.Size > maxUpload {
@@ -207,7 +187,12 @@ func (s *server) googleUpload(w http.ResponseWriter, r *http.Request) {
 		if name == "" {
 			name = "Untitled"
 		}
-		up, err := s.Google.Upload(r.Context(), name, fh.Header.Get("Content-Type"), f)
+		var up google.File
+		if folder != "" {
+			up, err = s.Google.UploadTo(r.Context(), folder, name, fh.Header.Get("Content-Type"), f)
+		} else {
+			up, err = s.saveMedia(r.Context(), "", "", name, fh.Header.Get("Content-Type"), f)
+		}
 		f.Close()
 		if err != nil {
 			s.googleErr(w, err)
@@ -260,7 +245,12 @@ func (s *server) googleSheet(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	f, err := s.Google.ExportSheet(r.Context(), in.Title, in.Rows)
+	folder, err := s.mediaFolder(r.Context(), "", "exports")
+	if err != nil {
+		s.googleErr(w, err)
+		return
+	}
+	f, err := s.Google.ExportSheetTo(r.Context(), folder, in.Title, in.Rows)
 	if err != nil {
 		s.googleErr(w, err)
 		return

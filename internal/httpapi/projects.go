@@ -41,6 +41,7 @@ var ProjectFolders = []MediaFolder{
 	{"audio", "04 Audio"},
 	{"docs", "05 Decks & docs"},
 	{"audits", "06 Audits"},
+	{"exports", "07 Exports"},
 }
 
 const (

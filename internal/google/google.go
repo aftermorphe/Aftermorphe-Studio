@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -308,6 +309,54 @@ type Email struct {
 	Cc      []string `json:"cc"`
 	Subject string   `json:"subject"`
 	Body    string   `json:"body"`
+	// Optional: a designed HTML version (Body stays as the plain-text
+	// fallback), a display name for From, and a calendar invite (.ics text
+	// with its METHOD, e.g. REQUEST or CANCEL) that mail apps show as an
+	// invitation card.
+	HTML      string `json:"-"`
+	FromName  string `json:"-"`
+	Calendar  string `json:"-"`
+	CalMethod string `json:"-"`
+}
+
+func b64lines(s string) string {
+	e := base64.StdEncoding.EncodeToString([]byte(s))
+	var b strings.Builder
+	for len(e) > 76 {
+		b.WriteString(e[:76] + "\r\n")
+		e = e[76:]
+	}
+	b.WriteString(e)
+	return b.String()
+}
+
+// body writes the MIME body: plain text alone, or HTML + text (+ invite).
+func (m Email) body(b *strings.Builder) {
+	text := strings.ReplaceAll(m.Body, "\n", "\r\n")
+	if m.HTML == "" && m.Calendar == "" {
+		b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")
+		b.WriteString(b64lines(text))
+		return
+	}
+	mix, alt := "mix-"+NewState()[:24], "alt-"+NewState()[:24]
+	method := strings.ToUpper(strings.TrimSpace(m.CalMethod))
+	if method == "" {
+		method = "REQUEST"
+	}
+	b.WriteString("MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=\"" + mix + "\"\r\n\r\n")
+	b.WriteString("--" + mix + "\r\nContent-Type: multipart/alternative; boundary=\"" + alt + "\"\r\n\r\n")
+	b.WriteString("--" + alt + "\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + b64lines(text) + "\r\n")
+	if m.HTML != "" {
+		b.WriteString("--" + alt + "\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + b64lines(m.HTML) + "\r\n")
+	}
+	if m.Calendar != "" {
+		b.WriteString("--" + alt + "\r\nContent-Type: text/calendar; charset=UTF-8; method=" + method + "\r\nContent-Transfer-Encoding: base64\r\n\r\n" + b64lines(m.Calendar) + "\r\n")
+	}
+	b.WriteString("--" + alt + "--\r\n")
+	if m.Calendar != "" {
+		b.WriteString("--" + mix + "\r\nContent-Type: application/ics; name=\"invite.ics\"\r\nContent-Disposition: attachment; filename=\"invite.ics\"\r\nContent-Transfer-Encoding: base64\r\n\r\n" + b64lines(m.Calendar) + "\r\n")
+	}
+	b.WriteString("--" + mix + "--\r\n")
 }
 
 func hdr(s string) string { return strings.NewReplacer("\r", " ", "\n", " ").Replace(s) }
@@ -359,15 +408,18 @@ func (c *Client) SendEmail(ctx context.Context, m Email) (string, error) {
 	}
 	var b strings.Builder
 	if tok.Email != "" {
-		b.WriteString("From: " + hdr(tok.Email) + "\r\n")
+		if n := strings.Trim(hdr(m.FromName), "\" <>"); n != "" {
+			b.WriteString("From: " + encodeSubject(strings.ReplaceAll(n, "\"", "")) + " <" + hdr(tok.Email) + ">\r\n")
+		} else {
+			b.WriteString("From: " + hdr(tok.Email) + "\r\n")
+		}
 	}
 	b.WriteString("To: " + strings.Join(to, ", ") + "\r\n")
 	if len(cc) > 0 {
 		b.WriteString("Cc: " + strings.Join(cc, ", ") + "\r\n")
 	}
 	b.WriteString("Subject: " + encodeSubject(m.Subject) + "\r\n")
-	b.WriteString("MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n")
-	b.WriteString(base64.StdEncoding.EncodeToString([]byte(strings.ReplaceAll(m.Body, "\n", "\r\n"))))
+	m.body(&b)
 	var out struct{ ID string }
 	err = c.callJSON(ctx, http.MethodPost, c.GmailURL+"/users/me/messages/send", map[string]string{"raw": base64.RawURLEncoding.EncodeToString([]byte(b.String()))}, &out)
 	return out.ID, err
@@ -384,26 +436,53 @@ type Meeting struct {
 	TimeZone    string    `json:"timeZone"`
 	Attendees   []string  `json:"attendees"`
 	Meet        bool      `json:"meet"`
+	// Quiet stops Google sending its own invitation emails (Studio sends a
+	// designed one with the invite attached instead).
+	Quiet bool `json:"-"`
+	// Names are guests' display names by email; Private is kept on the
+	// event for Studio (lead, invite style, guest time zone).
+	Names   map[string]string `json:"-"`
+	Private map[string]string `json:"-"`
+}
+
+// Guest is someone invited to an event.
+type Guest struct {
+	Email    string `json:"email"`
+	Name     string `json:"name,omitempty"`
+	Response string `json:"response,omitempty"` // needsAction, accepted, declined, tentative
 }
 
 // Event is a calendar event as Studio shows it.
 type Event struct {
-	ID        string   `json:"id"`
-	Title     string   `json:"title"`
-	Start     string   `json:"start"`
-	End       string   `json:"end"`
-	AllDay    bool     `json:"allDay"`
-	Link      string   `json:"link"`
-	MeetLink  string   `json:"meetLink"`
-	Attendees []string `json:"attendees"`
+	ID          string            `json:"id"`
+	Title       string            `json:"title"`
+	Description string            `json:"description,omitempty"`
+	Start       string            `json:"start"`
+	End         string            `json:"end"`
+	AllDay      bool              `json:"allDay"`
+	Link        string            `json:"link"`
+	MeetLink    string            `json:"meetLink"`
+	Attendees   []string          `json:"attendees"`
+	Guests      []Guest           `json:"guests,omitempty"`
+	Organizer   bool              `json:"organizer"` // the agency account organises it (so it can cancel it)
+	Busy        bool              `json:"busy"`      // blocks the time (not marked "free", not declined)
+	Status      string            `json:"status,omitempty"`
+	ICalUID     string            `json:"iCalUID,omitempty"`
+	Sequence    int               `json:"sequence,omitempty"`
+	Private     map[string]string `json:"private,omitempty"`
 }
 
 type gEvent struct {
-	ID       string `json:"id"`
-	Summary  string `json:"summary"`
-	HTMLLink string `json:"htmlLink"`
-	Hangout  string `json:"hangoutLink"`
-	Start    struct {
+	ID           string `json:"id"`
+	Summary      string `json:"summary"`
+	Description  string `json:"description"`
+	Status       string `json:"status"`
+	Transparency string `json:"transparency"`
+	ICalUID      string `json:"iCalUID"`
+	Sequence     int    `json:"sequence"`
+	HTMLLink     string `json:"htmlLink"`
+	Hangout      string `json:"hangoutLink"`
+	Start        struct {
 		DateTime string `json:"dateTime"`
 		Date     string `json:"date"`
 	} `json:"start"`
@@ -411,18 +490,46 @@ type gEvent struct {
 		DateTime string `json:"dateTime"`
 		Date     string `json:"date"`
 	} `json:"end"`
-	Attendees []struct{ Email string } `json:"attendees"`
+	Organizer struct {
+		Email string `json:"email"`
+		Self  bool   `json:"self"`
+	} `json:"organizer"`
+	Attendees []struct {
+		Email          string `json:"email"`
+		DisplayName    string `json:"displayName"`
+		ResponseStatus string `json:"responseStatus"`
+		Self           bool   `json:"self"`
+	} `json:"attendees"`
+	ExtendedProperties struct {
+		Private map[string]string `json:"private"`
+	} `json:"extendedProperties"`
 }
 
 func (g gEvent) event() Event {
-	e := Event{ID: g.ID, Title: g.Summary, Link: g.HTMLLink, MeetLink: g.Hangout, Start: g.Start.DateTime, End: g.End.DateTime}
+	e := Event{ID: g.ID, Title: g.Summary, Description: g.Description, Link: g.HTMLLink, MeetLink: g.Hangout, Start: g.Start.DateTime, End: g.End.DateTime,
+		Organizer: g.Organizer.Self || g.Organizer.Email == "", Status: g.Status, ICalUID: g.ICalUID, Sequence: g.Sequence, Private: g.ExtendedProperties.Private}
 	if e.Start == "" {
 		e.Start, e.End, e.AllDay = g.Start.Date, g.End.Date, true
 	}
+	e.Busy = !e.AllDay && g.Transparency != "transparent" && g.Status != "cancelled"
 	for _, a := range g.Attendees {
+		if a.Self {
+			if a.ResponseStatus == "declined" {
+				e.Busy = false
+			}
+			continue
+		}
 		e.Attendees = append(e.Attendees, a.Email)
+		e.Guests = append(e.Guests, Guest{Email: a.Email, Name: a.DisplayName, Response: a.ResponseStatus})
 	}
 	return e
+}
+
+func sendUpdates(quiet bool) string {
+	if quiet {
+		return "none"
+	}
+	return "all"
 }
 
 // CreateMeeting adds an event to the primary calendar, invites attendees
@@ -449,7 +556,11 @@ func (c *Client) CreateMeeting(ctx context.Context, m Meeting) (Event, error) {
 		if !validAddr(a) {
 			return Event{}, fmt.Errorf("%q doesn't look like an email address", a)
 		}
-		att = append(att, map[string]string{"email": a})
+		g := map[string]string{"email": a}
+		if n := strings.TrimSpace(m.Names[strings.ToLower(a)]); n != "" {
+			g["displayName"] = n
+		}
+		att = append(att, g)
 	}
 	body := map[string]any{
 		"summary": m.Title, "description": m.Description,
@@ -459,28 +570,84 @@ func (c *Client) CreateMeeting(ctx context.Context, m Meeting) (Event, error) {
 	if len(att) > 0 {
 		body["attendees"] = att
 	}
+	if len(m.Private) > 0 {
+		body["extendedProperties"] = map[string]any{"private": m.Private}
+	}
 	if m.Meet {
 		body["conferenceData"] = map[string]any{"createRequest": map[string]any{"requestId": NewState()[:20], "conferenceSolutionKey": map[string]string{"type": "hangoutsMeet"}}}
 	}
 	var g gEvent
-	err := c.callJSON(ctx, http.MethodPost, c.CalendarURL+"/calendars/primary/events?conferenceDataVersion=1&sendUpdates=all", body, &g)
+	err := c.callJSON(ctx, http.MethodPost, c.CalendarURL+"/calendars/primary/events?conferenceDataVersion=1&sendUpdates="+sendUpdates(m.Quiet), body, &g)
 	return g.event(), err
+}
+
+// Events lists events on the primary calendar between two times (recurring
+// events expanded, cancelled ones left out).
+func (c *Client) Events(ctx context.Context, from, to time.Time) ([]Event, error) {
+	c.init()
+	out := []Event{}
+	page := ""
+	for i := 0; i < 4; i++ {
+		q := url.Values{"timeMin": {from.Format(time.RFC3339)}, "timeMax": {to.Format(time.RFC3339)}, "singleEvents": {"true"}, "orderBy": {"startTime"}, "maxResults": {"250"}}
+		if page != "" {
+			q.Set("pageToken", page)
+		}
+		var r struct {
+			Items         []gEvent
+			NextPageToken string `json:"nextPageToken"`
+		}
+		if err := c.callJSON(ctx, http.MethodGet, c.CalendarURL+"/calendars/primary/events?"+q.Encode(), nil, &r); err != nil {
+			return nil, err
+		}
+		for _, g := range r.Items {
+			if g.Status != "cancelled" {
+				out = append(out, g.event())
+			}
+		}
+		if page = r.NextPageToken; page == "" {
+			break
+		}
+	}
+	return out, nil
 }
 
 // Upcoming lists events on the primary calendar in the next days.
 func (c *Client) Upcoming(ctx context.Context, days int) ([]Event, error) {
-	c.init()
 	now := time.Now()
-	q := url.Values{"timeMin": {now.Format(time.RFC3339)}, "timeMax": {now.AddDate(0, 0, days).Format(time.RFC3339)}, "singleEvents": {"true"}, "orderBy": {"startTime"}, "maxResults": {"25"}}
-	var r struct{ Items []gEvent }
-	if err := c.callJSON(ctx, http.MethodGet, c.CalendarURL+"/calendars/primary/events?"+q.Encode(), nil, &r); err != nil {
-		return nil, err
+	return c.Events(ctx, now, now.AddDate(0, 0, days))
+}
+
+// GetEvent reads one event.
+func (c *Client) GetEvent(ctx context.Context, id string) (Event, error) {
+	c.init()
+	var g gEvent
+	err := c.callJSON(ctx, http.MethodGet, c.CalendarURL+"/calendars/primary/events/"+url.PathEscape(id), nil, &g)
+	return g.event(), err
+}
+
+// CancelEvent deletes an event; with quiet, Google sends guests nothing
+// (Studio sends its own cancellation).
+func (c *Client) CancelEvent(ctx context.Context, id string, quiet bool) error {
+	c.init()
+	return c.callJSON(ctx, http.MethodDelete, c.CalendarURL+"/calendars/primary/events/"+url.PathEscape(id)+"?sendUpdates="+sendUpdates(quiet), nil, nil)
+}
+
+// MoveEvent gives an event a new start and length.
+func (c *Client) MoveEvent(ctx context.Context, id string, start time.Time, minutes int, tz string, quiet bool) (Event, error) {
+	c.init()
+	if minutes <= 0 || minutes > 480 {
+		minutes = 30
 	}
-	out := []Event{}
-	for _, g := range r.Items {
-		out = append(out, g.event())
+	if _, err := time.LoadLocation(tz); err != nil || tz == "" {
+		tz = "Asia/Kolkata"
 	}
-	return out, nil
+	body := map[string]any{
+		"start": map[string]string{"dateTime": start.Format(time.RFC3339), "timeZone": tz},
+		"end":   map[string]string{"dateTime": start.Add(time.Duration(minutes) * time.Minute).Format(time.RFC3339), "timeZone": tz},
+	}
+	var g gEvent
+	err := c.callJSON(ctx, http.MethodPatch, c.CalendarURL+"/calendars/primary/events/"+url.PathEscape(id)+"?sendUpdates="+sendUpdates(quiet), body, &g)
+	return g.event(), err
 }
 
 // ---- Drive ----
@@ -789,5 +956,64 @@ func (c *Client) ExportSheet(ctx context.Context, title string, rows [][]any) (F
 		return File{}, err
 	}
 	err = c.callJSON(ctx, http.MethodPut, c.SheetsURL+"/spreadsheets/"+url.PathEscape(f.ID)+"/values/A1?valueInputOption=USER_ENTERED", map[string]any{"values": rows}, nil)
+	return f, err
+}
+
+// Children lists what's directly inside a folder: folders first (by name),
+// then files, newest first.
+func (c *Client) Children(ctx context.Context, folder string) ([]File, error) {
+	c.init()
+	var out []File
+	page := ""
+	for {
+		q := url.Values{"q": {qstr(folder) + " in parents and trashed = false"}, "fields": {"nextPageToken,files(" + fileFields + ")"},
+			"orderBy": {"folder,name_natural"}, "pageSize": {"500"}}
+		if page != "" {
+			q.Set("pageToken", page)
+		}
+		var r struct {
+			Files []File
+			Next  string `json:"nextPageToken"`
+		}
+		if err := c.callJSON(ctx, http.MethodGet, c.DriveURL+"/files?"+q.Encode(), nil, &r); err != nil {
+			return nil, err
+		}
+		out = append(out, r.Files...)
+		if r.Next == "" || len(out) >= 2000 {
+			break
+		}
+		page = r.Next
+	}
+	var dirs, files []File
+	for _, f := range out {
+		if f.MimeType == FolderMime {
+			dirs = append(dirs, f)
+		} else {
+			files = append(files, f)
+		}
+	}
+	sort.SliceStable(files, func(i, j int) bool { return files[i].Modified > files[j].Modified })
+	return append(append([]File{}, dirs...), files...), nil
+}
+
+// Move puts a file or folder in another folder.
+func (c *Client) Move(ctx context.Context, id, from, to string) error {
+	c.init()
+	q := url.Values{"addParents": {to}, "removeParents": {from}, "fields": {"id"}}
+	return c.callJSON(ctx, http.MethodPatch, c.DriveURL+"/files/"+url.PathEscape(id)+"?"+q.Encode(), map[string]any{}, nil)
+}
+
+// ExportSheetTo makes a Google Sheet with rows in a folder Studio created.
+func (c *Client) ExportSheetTo(ctx context.Context, folder, title string, rows [][]any) (File, error) {
+	c.init()
+	if len(rows) == 0 {
+		return File{}, errors.New("nothing to export")
+	}
+	var f File
+	meta := map[string]any{"name": title, "mimeType": "application/vnd.google-apps.spreadsheet", "parents": []string{folder}}
+	if err := c.callJSON(ctx, http.MethodPost, c.DriveURL+"/files?fields="+fileFields, meta, &f); err != nil {
+		return File{}, err
+	}
+	err := c.callJSON(ctx, http.MethodPut, c.SheetsURL+"/spreadsheets/"+url.PathEscape(f.ID)+"/values/A1?valueInputOption=USER_ENTERED", map[string]any{"values": rows}, nil)
 	return f, err
 }

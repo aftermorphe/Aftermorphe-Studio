@@ -110,27 +110,37 @@ async function uploadTo(list) {
 const KY = { data: null, err: '', busy: '', msg: {} };
 async function loadKeys() {
   try { KY.data = await api('GET', '/api/integrations'); KY.err = ''; } catch (e) { KY.err = e.message; }
-  if (P.page() === 'keys') render();
+  if (P.page() === 'keys' || P.page() === 'conn') render();
 }
-function keyCard(p) {
+const KICON = {
+  openai: ['<circle cx="12" cy="12" r="7.5"/><path d="M12 4.5v15M5.5 8.25l13 7.5M5.5 15.75l13-7.5"/>', 'sky'],
+  meta: ['<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="3.8"/><circle cx="17" cy="7" r=".8"/>', 'pink'],
+  google: ['<path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9z"/>', 'lav'],
+  elevenlabs: ['<path d="M9 5v14M15 5v14"/>', 'butter'],
+  suno: ['<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>', 'peach'],
+  seedance: ['<rect x="3.5" y="6" width="12" height="12" rx="2.5"/><path d="M15.5 10l5-3v10l-5-3z"/>', 'sage'],
+};
+function keyIcon(p, i) { const g = KICON[p.id]; return g ? window.AMCat.glyph(g[0], g[1]) : window.AMCat.mono(p.name, i); }
+function keySub(p) {
+  const f = p.fields.find(x => x.secret) || p.fields[0];
+  if (!p.ready) return 'API key · Not set';
+  return `API key · ${f && f.source === 'studio' ? 'Saved in Studio' : 'From server setting'}${f && f.shown ? ' · ' + esc(f.shown) : ''}`;
+}
+function keyDetail(p) {
   const m = KY.msg[p.id];
-  const fields = p.fields.map(f => `<label class="kyf"><span>${esc(f.label)} ${f.set ? `<em class="kyset">${f.source === 'studio' ? 'Saved in Studio' : 'From server setting'}${f.shown ? ' · ' + esc(f.shown) : ''}</em>` : '<em>Not set</em>'}</span><input type="${f.secret ? 'password' : 'url'}" autocomplete="off" spellcheck="false" data-ky="${esc(p.id)}" data-f="${esc(f.key)}" placeholder="${esc(f.set ? 'Paste a new value to replace it' : (f.hint || 'Paste here'))}"></label>`).join('');
+  const fields = p.fields.map(f => `<label class="kyf"><span>${esc(f.label)} ${f.set ? `<em class="kyset">${f.source === 'studio' ? 'Saved in Studio' : 'From server setting'}${f.shown ? ' · ' + esc(f.shown) : ''}</em>` : '<em>Not set</em>'}</span><input type="${f.secret ? 'password' : 'text'}" autocomplete="off" spellcheck="false" data-ky="${esc(p.id)}" data-f="${esc(f.key)}" placeholder="${esc(f.set ? 'Paste a new value to replace it' : (f.hint || 'Paste here'))}"></label>`).join('');
   const studio = p.fields.some(f => f.source === 'studio');
-  return `<div class="spanel kycard"><div class="kyhd"><h2>${esc(p.name)}</h2>${p.ready ? pill('Ready', 'sage') : pill('No key', 'bg')}</div><p class="note" style="margin:-4px 0 10px;font-size:14px">${esc(p.blurb)}</p>
-    <div class="tagrow">${p.caps.map(c => `<span class="tag" style="background:var(--${c.live ? 'sage' : 'bg'})">${esc(c.label)}${c.live ? ' · in use' : ' · coming'}</span>`).join('')}</div>
-    ${fields}
-    <div class="row" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:10px"><button type="button" class="sbtn${KY.busy === p.id + ':save' ? ' busy' : ''}" data-kya="save" data-id="${esc(p.id)}"${KY.busy ? ' disabled' : ''}>Save</button>${p.testable ? `<button type="button" class="sbtn ghost${KY.busy === p.id + ':test' ? ' busy' : ''}" data-kya="test" data-id="${esc(p.id)}"${KY.busy || !p.ready ? ' disabled' : ''}>Test key</button>` : ''}${studio ? `<button type="button" class="sbtn ghost warn" data-kya="clear" data-id="${esc(p.id)}"${KY.busy ? ' disabled' : ''}>${KY.busy === p.id + ':confirm' ? 'Confirm remove' : 'Remove'}</button>` : ''}<a class="sbtn ghost" href="${esc(p.docs)}" target="_blank" rel="noopener">Get a key ↗</a></div>
-    ${m ? `<p class="kymsg ${m.ok ? 'ok' : 'bad'}" role="status">${esc(m.text)}</p>` : ''}</div>`;
+  return `<p style="margin-top:0">${esc(p.blurb)}</p>
+    <h3 class="cph3">What it powers</h3><ul class="ccaps">${p.caps.map(c => `<li class="${c.live ? 'live' : ''}"><span>${c.live ? '✓' : '·'}</span>${esc(c.label)}<em>${c.live ? 'in use' : 'coming'}</em></li>`).join('')}</ul>
+    <h3 class="cph3">Keys</h3>${fields}
+    <div class="row" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px"><button type="button" class="sbtn${KY.busy === p.id + ':save' ? ' busy' : ''}" data-kya="save" data-id="${esc(p.id)}"${KY.busy ? ' disabled' : ''}>Save</button>${p.testable ? `<button type="button" class="sbtn ghost${KY.busy === p.id + ':test' ? ' busy' : ''}" data-kya="test" data-id="${esc(p.id)}"${KY.busy || !p.ready ? ' disabled' : ''}>Test key</button>` : ''}${studio ? `<button type="button" class="sbtn ghost warn" data-kya="clear" data-id="${esc(p.id)}"${KY.busy ? ' disabled' : ''}>${KY.busy === p.id + ':confirm' ? 'Confirm remove' : 'Remove'}</button>` : ''}<a class="sbtn ghost" href="${esc(p.docs)}" target="_blank" rel="noopener">Get a key ↗</a></div>
+    ${m ? `<p class="kymsg ${m.ok ? 'ok' : 'bad'}" role="status">${esc(m.text)}</p>` : ''}
+    <p class="note" style="margin-top:16px">${KY.data.persistent ? 'Kept in Google Secret Manager. Studio only shows the last 4 characters, and a new key works straight away.' : 'Keys pasted here last until the server restarts: set INTEGRATIONS_SECRET on Cloud Run to keep them in Secret Manager.'} A key saved here replaces the same key set as a server setting; remove it to go back to the server setting.</p>`;
 }
-function pKeys() {
-  if (!KY.data && !KY.err) { loadKeys(); return hd('API', 'integrations', 'Loading…'); }
-  if (KY.err) return hd('API', 'integrations', '') + `<div class="spanel"><p>${esc(KY.err)}</p></div>`;
-  const where = KY.data.persistent
-    ? 'Keys are kept in Google Secret Manager. Studio only ever shows their last 4 characters, and a new key works straight away, no redeploy.'
-    : 'Keys pasted here last until the server restarts: set INTEGRATIONS_SECRET on Cloud Run to keep them in Secret Manager.';
-  return hd('API', 'integrations', KY.data.persistent ? where : 'Keys for Studio’s image, video, voice and music tools.') + (KY.data.persistent ? '' : `<p class="adminnote">${esc(where)}</p>`) +
-    `<div class="kygrid">${KY.data.providers.map(keyCard).join('')}</div>
-    <p class="note">A key saved here replaces the same key set as a server setting. Remove it to go back to the server setting.</p>`;
+function keyItems() {
+  if (!KY.data) return null;
+  return KY.data.providers.map((p, i) => ({ id: p.id, name: p.name, on: p.ready, icon: keyIcon(p, i), sub: keySub(p),
+    meta: p.caps.map(c => esc(c.label) + (c.live ? '' : ' (coming)')).join(' · '), pill: p.ready ? ['Ready', 'sage'] : ['No key', ''], q: p.blurb + ' api key', detail: () => keyDetail(p) }));
 }
 async function keyAct(a, id) {
   if (a === 'clear' && KY.busy !== id + ':confirm') { KY.busy = id + ':confirm'; render(); setTimeout(() => { if (KY.busy === id + ':confirm') { KY.busy = ''; render(); } }, 4000); return; }
@@ -173,5 +183,7 @@ document.addEventListener('change', e => {
 }));
 
 window.AMC.pages.project = pProject;
-window.AMC.pages.keys = pKeys;
+window.AMC.keyItems = keyItems;
+window.AMC.keysData = () => KY.data;
+window.AMC.loadKeys = () => { if (!KY.data && !KY.err && !KY.busy) { KY.busy = 'load'; loadKeys().finally(() => { if (KY.busy === 'load') KY.busy = ''; }); } };
 })();

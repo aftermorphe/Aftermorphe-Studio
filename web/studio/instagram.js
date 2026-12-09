@@ -59,7 +59,7 @@ function pInsta() {
   if (IG.err) return h + `<div class="spanel"><p>${esc(IG.err)}</p></div>`;
   if (!IG.info) return h + '<p class="sempty">Loading…</p>';
   if (!i.configured || !i.account) {
-    h += `<div class="spanel pjsetup"><div><h2>${!i.configured ? 'Connect Meta' : 'Choose the account to post to'}</h2><p style="margin:0;max-width:70ch">${!i.configured ? 'Paste Aftermorphe’s system user token (with Instagram publishing permission) in Integrations → Meta.' : 'Add the Instagram account ID (17841…) in Integrations → Meta. You can still plan posts now.'}</p></div><button type="button" class="sbtn" data-pa="go" data-p="keys">Open Integrations</button></div>`;
+    h += `<div class="spanel pjsetup"><div><h2>${!i.configured ? 'Connect Meta' : 'Choose the account to post to'}</h2><p style="margin:0;max-width:70ch">${!i.configured ? 'Paste Aftermorphe’s system user token (with Instagram publishing permission) in Connections → API keys → Meta.' : 'Add the Instagram account ID (17841…) in Connections → API keys → Meta. You can still plan posts now.'}</p></div><button type="button" class="sbtn" data-cat-go="keys:meta">Open Meta settings</button></div>`;
   }
   if (i.errors && i.errors.length) h += `<p class="adminnote">Meta: ${esc(i.errors.join(' · '))}</p>`;
   const posts = P.D().posts.filter(isIG);

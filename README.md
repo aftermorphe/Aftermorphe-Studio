@@ -134,7 +134,7 @@ Each running Studio instance checks for due posts every minute. Cloud Run stops 
 1. In Business Suite → Settings → Business assets → **Instagram profiles**, add @aftermorphe to the Aftermorphe portfolio (log in to Instagram when asked).
 2. On @aftermorphe, **Assign people** → AuditReader with **Content** and **Insights**.
 3. In the developer app, make sure the Instagram publishing permission is available (Use cases → Instagram), then on AuditReader **Generate token** again with `instagram_content_publish` added to the existing permissions.
-4. Paste the new token, and @aftermorphe's Instagram account ID (17841…), in **Connect → Integrations → Meta** (this needs `INTEGRATIONS_SECRET`; or update the `META_ACCESS_TOKEN` secret and set `META_PUBLISH_IG`).
+4. Paste the new token, and @aftermorphe's Instagram account ID (17841…), in **Connections → API keys → Meta** (this needs `INTEGRATIONS_SECRET`; or update the `META_ACCESS_TOKEN` secret and set `META_PUBLISH_IG`).
 5. Add the Cloud Scheduler job above.
 
 ## Insights: Analytics and Expenses
@@ -143,12 +143,26 @@ Each running Studio instance checks for due posts every minute. Cloud Run stops 
 
 - **Overall summary**: followers, Instagram reach, engagement rate, ad spend (in ₹), leads and cost per lead, website visitors and the share who became leads; a funnel from Instagram reach → profile visits → website taps → website visitors → leads → won; leads by source; daily visitors, leads, Instagram reach and ad spend.
 - **Instagram**: accounts reached, views, accounts engaged, profile visits, website taps (Meta keeps 30 days of account insights), posts published, average reach, engagement rate (interactions ÷ reach), saves and shares; results by format; daily reach and new followers; best day to post; top posts.
-- **Instagram ads**: spend, impressions, reach, link clicks and CTR, results and cost per result, CPM/CPC or ROAS; spend per day; campaigns; top ads. Set up once: share Aftermorphe's ad account with the AuditReader system user (**View performance**), keep `ads_read` in its token, and enter the ad account number in **Integrations → Meta → Aftermorphe's own ad account ID** (or `META_OWN_AD_ACCOUNT`).
+- **Instagram ads**: spend, impressions, reach, link clicks and CTR, results and cost per result, CPM/CPC or ROAS; spend per day; campaigns; top ads. Set up once: share Aftermorphe's ad account with the AuditReader system user (**View performance**), keep `ads_read` in its token, and enter the ad account number in **Connections → API keys → Meta → Aftermorphe's own ad account ID** (or `META_OWN_AD_ACCOUNT`).
 - **Website**: visitors, page views, sessions, new vs returning, bounce rate, time on page; daily visits; sources (referring site or `utm_source`), top pages, devices, hours of the day (India time) and UTM campaigns. The public site counts visits itself with a small cookie-free script (`web/site/t.js` → `POST /api/public/hit`): bots, browsers with Do Not Track and anyone who has opened Studio in that browser aren't counted. Counts are kept per day in memory and added to the day's **Website stats** row in Notion every 2–3 minutes.
 
 Results are cached for 10 minutes (**Refresh** fetches again).
 
 **Insights → Expenses** adds up what Aftermorphe spends. Image generation costs are counted automatically from the Generations log (in USD); add everything else with **+ Add expense** (amount in ₹ or $, category, vendor, client, and **Repeats** once, monthly or yearly). Every cost is converted at **that day's** USD→INR reference rate (Frankfurter, from the European Central Bank and other central banks; weekends use the previous working day; rates are cached), so switch **₹ INR / $ USD** to see all totals in either currency. The page shows the total, this month so far, AI & API costs, today's rate, spend by month, by category, by client, by vendor and by image model, the last 30 days, and every entry. Creative director tokens are listed but not priced. Claude can add expenses through the connector (`create_record` type `expenses`).
+
+## Studio files (Drive folders)
+
+Everything Studio saves lives in the **Aftermorphe Studio** folder on Drive, one folder per brand:
+
+```
+Aftermorphe Studio/
+  Aftermorphe/          our own work
+  Clients/<client>/     (or the client's own Drive folder, once set up)
+  Prospects/<name>/     audits and work before someone becomes a client
+    01 Brand assets · 02 Images · 03 Videos · 04 Audio · 05 Decks & docs · 06 Audits · 07 Exports
+```
+
+Folders are made the first time something needs them: generated images go to the brand's **02 Images**, audit data, reports and audit decks to **06 Audits**, decks to **05 Decks & docs**, Sheets exports to Aftermorphe's **07 Exports**. **Create → Files** browses this tree (breadcrumbs, folders first, search), makes new folders, uploads into the folder you're in (from the top level, into Aftermorphe's folder for the file's type), and **Tidy up** moves loose files left at the top by older versions into their brand's folders.
 
 ## Invoices
 
@@ -165,7 +179,7 @@ The server works out the totals from the line items on every save (`internal/inv
 
 **+ Schedule a call** on Home, **Call** on each client (Clients table and the client's project page) and **Schedule call** in a lead's drawer open the same form: title, date, time, length, guests (pick from clients and leads, or type emails) and agenda, with a Google Meet link. **Create and invite** creates the event in the agency Google Calendar and Google emails the invite to every guest; afterwards **Copy invite for WhatsApp** copies the time and Meet link to paste in a chat. Needs Google connected (Connect → Connections).
 
-## Integrations: API keys from Studio
+## API keys from Studio (Connections → API keys)
 
 **Connect → Integrations** takes the API keys for generative providers: OpenAI (images now, Sora video later), Google Gemini API (Veo, Imagen), ElevenLabs (voice, music, sound effects), Suno (music, through the API service you use) and Seedance (BytePlus ModelArk video). Paste a key and **Save**; **Test key** checks it with a free read-only call (OpenAI, Google, ElevenLabs). Keys are never sent back to the browser, only their last 4 characters, and a new key works straight away without a redeploy. A key saved here wins over the same key set as a server setting (e.g. `OPENAI_API_KEY`); **Remove** goes back to the server setting.
 
@@ -216,7 +230,7 @@ Reference roles: Composition, **Whole look** (framing plus light, flash, grain a
 
 **Setup.**
 1. At platform.openai.com create a project for Aftermorphe, add credit, set a monthly budget, and create an API key for that project. Image models may need your organization to be verified first.
-2. Paste the key in **Connect → Integrations → OpenAI** (see Integrations below). Or the server-setting way: in Google Cloud, **Secret Manager → Create secret** `OPENAI_API_KEY` with the key, give the Cloud Run service account **Secret Manager Secret Accessor** on it, then in **Cloud Run → Edit & deploy new revision → Variables & Secrets** reference it as the environment variable `OPENAI_API_KEY`. Optionally add `IMAGE_MONTHLY_CAP_USD` and `IMAGE_DAILY_LIMIT` as plain variables.
+2. Paste the key in **Connections → API keys → OpenAI** (see API keys below). Or the server-setting way: in Google Cloud, **Secret Manager → Create secret** `OPENAI_API_KEY` with the key, give the Cloud Run service account **Secret Manager Secret Accessor** on it, then in **Cloud Run → Edit & deploy new revision → Variables & Secrets** reference it as the environment variable `OPENAI_API_KEY`. Optionally add `IMAGE_MONTHLY_CAP_USD` and `IMAGE_DAILY_LIMIT` as plain variables.
 3. Raise the Cloud Run **request timeout** to 300 seconds (a Sunburst run at high quality can take a few minutes).
 
 Claude can do the same through the connector: it reads the **Ad image prompts** skill, shows you the brief, and calls `generate_images`. Product photos and references must be in the Studio Drive folder (upload them on the **Files** page). Sunburst calls need your yes.
@@ -279,8 +293,8 @@ New passwords are stored as PBKDF2 hashes, never in plain text; older versions a
 | `ANTHROPIC_API_KEY` | no | Optional: turns on "Qualify with Claude" and "Paste a DM" in the lead drawer (API billing). Not needed for the Claude connector |
 | `ANTHROPIC_MODEL` | no | Defaults to `claude-sonnet-5-5` |
 | `OPENAI_API_KEY` | no | Turns on Generate and the image tools (OpenAI API billing); a key saved in Integrations replaces it |
-| `META_PUBLISH_IG` | no | Instagram account ID to post to (or set it in Integrations → Meta) |
-| `META_OWN_AD_ACCOUNT` | no | Aftermorphe's own ad account number, for Insights → Analytics (or set it in Integrations → Meta) |
+| `META_PUBLISH_IG` | no | Instagram account ID to post to (or set it in Connections → API keys → Meta) |
+| `META_OWN_AD_ACCOUNT` | no | Aftermorphe's own ad account number, for Insights → Analytics (or set it in Connections → API keys → Meta) |
 | `INTEGRATIONS_SECRET` | no | Secret Manager secret for keys pasted on the Integrations page (e.g. `STUDIO_INTEGRATIONS`) |
 | `OPENAI_IMAGE_DRAFT_MODEL`, `OPENAI_IMAGE_FINAL_MODEL`, `OPENAI_IMAGE_GPT2_MODEL` | no | Default `gpt-image-2.6-flare`, `gpt-image-2.6-sunburst` and `gpt-image-2` |
 | `META_ACCESS_TOKEN` | for audits from Meta | System user token from your Business Manager (read-only permissions; see Audits) |

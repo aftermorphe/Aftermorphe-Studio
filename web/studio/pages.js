@@ -27,12 +27,12 @@ const invBal = x => Math.max(0, (+x.amount || 0) - (+x.paid || 0));
 const NAV = [
   [null, [['Home', 'home', 'home']]],
   ['Insights', [['Analytics', 'analytics', 'chart'], ['Expenses', 'expenses', 'wallet']]],
-  ['Plan', [['Content planner', 'plan', 'calendar'], ['Instagram', 'insta', 'camera'], ['Tasks', 'tasks', 'check']]],
+  ['Plan', [['Calendar', 'cal', 'clock'], ['Content planner', 'plan', 'calendar'], ['Instagram', 'insta', 'camera'], ['Tasks', 'tasks', 'check']]],
   ['Clients', [['Leads', 'leads', 'funnel'], ['Clients', 'clients', 'users'], ['Campaigns', 'camps', 'megaphone'], ['Audits', 'audits', 'search']]],
   ['Money', [['Numbers', 'numbers', 'trend'], ['Invoices', 'inv', 'receipt']]],
   ['Website', [['Testimonials', 'site-t', 'quote'], ['Work', 'site-w', 'grid'], ['Prices', 'site-p', 'tag']]],
   ['Create', [['Generate', 'gen', 'sparkle'], ['Decks & carousels', 'decks', 'layers'], ['Files', 'files', 'folder'], ['Skills', 'skills', 'book']]],
-  ['Connect', [['Connections', 'conn', 'plug'], ['Integrations', 'keys', 'key'], ['Claude', 'ai', 'chat']]],
+  ['Connect', [['Connections', 'conn', 'plug'], ['Claude', 'ai', 'chat']]],
 ];
 // Line icons for the side rail (24px grid, drawn with currentColor).
 const ICONS = {
@@ -41,6 +41,7 @@ const ICONS = {
   wallet: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18"/><circle cx="16.5" cy="14.5" r="1"/>',
   calendar: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17"/><path d="M8 3v4"/><path d="M16 3v4"/>',
   camera: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="3.8"/><circle cx="17" cy="7" r=".8"/>',
+  clock: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M8 3v4"/><path d="M16 3v4"/><circle cx="12" cy="13.5" r="3.6"/><path d="M12 12v1.6l1.1.8"/>',
   check: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M8 12.5l2.8 2.8L16.5 9"/>',
   funnel: '<path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/>',
   users: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><path d="M15.5 5.6a3.2 3.2 0 0 1 0 6"/><path d="M17.5 14.3c1.6.6 2.7 2.2 3 4.7"/>',
@@ -63,7 +64,7 @@ const ICONS = {
   panel: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>',
 };
 const icon = n => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ''}</svg>`;
-const HIDDEN = { project: 'clients', 'inv-edit': 'inv' }; // pages reached from another page -> the nav item they belong to
+const HIDDEN = { project: 'clients', 'inv-edit': 'inv', keys: 'conn' }; // pages reached from another page -> the nav item they belong to
 const PAGES = [...NAV.flatMap(g => g[1].map(x => x[1])), ...Object.keys(HIDDEN)];
 
 let SPECS = {};          // key -> spec from /api/specs
@@ -118,7 +119,7 @@ function render() {
   renderNav();
   if (page === 'leads') { if (A()) A().render(); return; }
   if (!loaded) { $('#smain').innerHTML = `<p class="sempty">${loadErr ? esc(loadErr) : 'Loading from Notion…'}</p>`; return; }
-  const fn = { home: pHome, plan: pPlan, tasks: pTasks, clients: pClients, camps: pCamps, numbers: pNumbers, 'site-t': pSiteT, 'site-w': pSiteW, 'site-p': pSiteP, files: pFiles, conn: pConn }[page] || (window.AMC && window.AMC.pages[page]) || pHome;
+  const fn = { home: pHome, plan: pPlan, tasks: pTasks, clients: pClients, camps: pCamps, numbers: pNumbers, 'site-t': pSiteT, 'site-w': pSiteW, 'site-p': pSiteP, files: pFiles, conn: pConn, keys: pConn }[page] || (window.AMC && window.AMC.pages[page]) || pHome;
   $('#smain').innerHTML = (loadErr ? `<p class="adminnote">${esc(loadErr)}</p>` : '') + fn();
 }
 
@@ -144,7 +145,7 @@ function pHome() {
  <div class="sgrid2"><div class="spanel"><h2>To do this week</h2>${taskRows(tasks)}</div>
  <div class="spanel"><h2>Quick links</h2><div class="quick"><button type="button" style="background:var(--sky)" data-pa="new-lead">+ New lead</button><button type="button" style="background:var(--butter)" data-pa="new" data-k="inv">+ New invoice</button><button type="button" style="background:var(--peach)" data-pa="new" data-k="posts">+ Plan a post</button><button type="button" style="background:var(--sage)" data-pa="new" data-k="clients">+ Add client</button><button type="button" style="background:var(--lav)" data-pa="meet">+ Schedule a call</button></div></div></div>
  <div class="sgrid2"><div class="spanel"><h2>Coming up on the calendar</h2>${posts.length ? `<div class="slist">${posts.map(p => `<div class="sitem">${pill(p.format || 'Post', FCOL[p.format])}${editLink('posts', p, p.title)}<small>${fdt(p.date)} · ${esc(p.platform || '')}</small></div>`).join('')}</div>` : '<p class="sempty">No posts scheduled in the next 7 days.</p>'}</div>
- ${G.connected && G.events ? `<div class="spanel"><h2>Meetings, next 14 days</h2>${G.events.length ? `<div class="slist">${G.events.slice(0, 8).map(ev => `<div class="sitem">${pill(ev.allDay ? 'All day' : new Date(ev.start).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }), 'sky')}<a href="${esc(ev.link)}" target="_blank" rel="noopener">${esc(ev.title || '(no title)')}</a><small>${esc(fdt(ev.start))}${ev.meetLink ? ` · <a href="${esc(ev.meetLink)}" target="_blank" rel="noopener">Meet</a>` : ''}</small></div>`).join('')}</div>` : '<p class="sempty">Nothing on the calendar.</p>'}</div>` : ''}<div class="spanel"><h2>Follow-ups due</h2>${fu.length ? `<div class="slist">${fu.map(l => `<div class="sitem">${pill(l.status || 'New', 'sky')}<button type="button" class="lnk" data-pa="open-lead" data-id="${esc(l.id)}">${esc(l.name + (l.company ? ' · ' + l.company : ''))}</button><small>${fdt(l.next)}</small></div>`).join('')}</div>` : '<p class="sempty">No follow-ups due.</p>'}</div></div>`;
+ ${G.connected && G.events ? `<div class="spanel"><h2 style="display:flex;justify-content:space-between;align-items:baseline">Meetings, next 14 days <button type="button" class="lnk" style="flex:none;font-size:14px" data-pa="go" data-p="cal">Open calendar →</button></h2>${G.events.length ? `<div class="slist">${G.events.slice(0, 8).map(ev => `<div class="sitem">${pill(ev.allDay ? 'All day' : new Date(ev.start).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }), 'sky')}<a href="${esc(ev.link)}" target="_blank" rel="noopener">${esc(ev.title || '(no title)')}</a><small>${esc(fdt(ev.start))}${ev.meetLink ? ` · <a href="${esc(ev.meetLink)}" target="_blank" rel="noopener">Meet</a>` : ''}</small></div>`).join('')}</div>` : '<p class="sempty">Nothing on the calendar.</p>'}</div>` : ''}<div class="spanel"><h2>Follow-ups due</h2>${fu.length ? `<div class="slist">${fu.map(l => `<div class="sitem">${pill(l.status || 'New', 'sky')}<button type="button" class="lnk" data-pa="open-lead" data-id="${esc(l.id)}">${esc(l.name + (l.company ? ' · ' + l.company : ''))}</button><small>${fdt(l.next)}</small></div>`).join('')}</div>` : '<p class="sempty">No follow-ups due.</p>'}</div></div>`;
 }
 
 function pNumbers() {
@@ -229,13 +230,49 @@ function pSiteW() {
     (W.length ? `<div class="sitecards">${W.map((w, i) => `<article class="scard" style="background:var(--${w.colour || COLS[i % COLS.length]})"><small>${esc(w.category || 'Project')}${w.client ? ' · ' + esc(w.client) : ''}</small><h3>${esc(w.title)}</h3><p>${esc(w.summary || '')}</p>${w.metric ? `<p><b style="font-size:28px">${esc(w.metric)}</b> ${esc(w.metricLabel || '')}</p>` : ''}<div class="row">${visToggle('work', w)}${editLink('work', w, 'Edit')}</div></article>`).join('')}</div>` : '<div class="spanel"><p class="sempty">No projects yet. Add case studies here; they show on the site when Visible is ticked.</p></div>');
 }
 
+const CORE_PK = ['launch', 'grow', 'site', 'ad'];
+const PR_UI = { add: '', del: '', n: {}, cat: 'All', q: '', menu: '' };
+const PCAT = { Content: 'peach', Ads: 'pink', SEO: 'lav', 'Web & brand': 'sage' };
+const BILL = [['once', 'Once'], ['/mo', 'Monthly'], ['one-time', 'One-time']];
 function pSiteP() {
-  const P = D.prices, pk = P.filter(p => p.kind === 'Package').sort((a, b) => ['launch', 'grow', 'site', 'ad'].indexOf(a.id) - ['launch', 'grow', 'site', 'ad'].indexOf(b.id)), of = P.filter(p => p.kind !== 'Package').sort((a, b) => String(a.category).localeCompare(String(b.category)) || String(a.name).localeCompare(String(b.name)));
-  const num = (p, f) => `<input class="pin" type="number" min="0" step="1" inputmode="numeric" value="${p[f] ?? ''}" data-pa="price" data-id="${esc(p._id)}" data-f="${f}" aria-label="${esc(p.name)} ${f.toUpperCase()}">`;
-  return hd('Site', 'prices', 'Changes save as you type and show on the website within a minute. India sees INR; everywhere else sees USD.', `<a class="sbtn ghost" href="/#pricing" target="_blank" rel="noopener">View site ↗</a>`) +
-    `<div class="spanel"><h2>Packages</h2><table class="stbl"><thead><tr><th>Package</th><th class="n">₹ INR</th><th class="n">$ USD</th></tr></thead><tbody>${pk.map(p => `<tr><td>${editLink('prices', p, p.name)}</td><td class="n">${num(p, 'inr')}</td><td class="n">${num(p, 'usd')}</td></tr>`).join('')}</tbody></table></div>
- <div class="spanel"><h2>À la carte</h2><table class="stbl stack"><thead><tr><th>Service</th><th>Category</th><th class="n">₹ INR</th><th class="n">$ USD</th><th>Billing</th><th>Show</th></tr></thead><tbody>${of.map(p => `<tr><td>${editLink('prices', p, p.name)}</td><td>${esc(p.category || '—')}</td><td class="n">${num(p, 'inr')}</td><td class="n">${num(p, 'usd')}</td><td>${esc(p.unit === '/mo' ? 'Monthly' : p.unit === 'one-time' ? 'One-time' : 'Once')}</td><td><input type="checkbox" data-pa="price-show" data-id="${esc(p._id)}"${p.hidden ? '' : ' checked'} aria-label="Show ${esc(p.name)} on site"></td></tr>`).join('')}</tbody></table>
- <p class="note" style="margin-top:12px">To add a new service, add a row to the Prices database in Notion with a short unique Key. The site picks up services it already knows about.</p></div>`;
+  const P = D.prices;
+  const pk = P.filter(p => p.kind === 'Package'), cards = pk.filter(p => p.id !== 'site' && p.id !== 'ad').sort((a, b) => { const ia = CORE_PK.indexOf(a.id), ib = CORE_PK.indexOf(b.id); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || String(a.name).localeCompare(String(b.name)); });
+  const extras = ['site', 'ad'].map(id => pk.find(p => p.id === id)).filter(Boolean);
+  const of = P.filter(p => p.kind !== 'Package');
+  const cats = (typeof M !== 'undefined' && M && M.prices && M.prices.category) || Object.keys(PCAT);
+  const n = PR_UI.n;
+  const price = (p, f, big) => `<label class="pp${big ? ' big' : ''}"><span>${f === 'inr' ? '₹' : '$'}</span><input type="number" min="0" step="1" inputmode="numeric" value="${p[f] ?? ''}" data-pa="price" data-id="${esc(p._id)}" data-f="${f}" aria-label="${esc(p.name)} price in ${f === 'inr' ? 'rupees' : 'dollars'}"><em>${f === 'inr' ? 'India' : 'Rest of world'}</em></label>`;
+  const toggle = p => `<label class="psw" title="${p.hidden ? 'Hidden on the site' : 'Showing on the site'}"><input type="checkbox" data-pa="price-show" data-id="${esc(p._id)}"${p.hidden ? '' : ' checked'}><i aria-hidden="true"></i><span>${p.hidden ? 'Hidden' : 'On site'}</span></label>`;
+  const menu = p => `<div class="pmenu"><button type="button" class="pdots" data-pa="price-menu" data-id="${esc(p._id)}" aria-label="More for ${esc(p.name)}" aria-expanded="${PR_UI.menu === p._id}">···</button>${PR_UI.menu === p._id ? `<div class="pmenu-l" role="menu"><button type="button" role="menuitem" data-pa="edit" data-k="prices" data-id="${esc(p._id)}">Edit name &amp; details</button>${CORE_PK.includes(p.id) ? '<span class="note">The site needs this one</span>' : `<button type="button" role="menuitem" class="warn" data-pa="price-del" data-id="${esc(p._id)}">${PR_UI.del === p._id ? 'Click again to delete' : 'Delete'}</button>`}</div>` : ''}</div>`;
+  const incl = p => String(p.desc || '').split(/[;\n]/).map(x => x.trim()).filter(Boolean);
+  const pkCard = (p, i) => `<article class="pcard${p.hidden ? ' off' : ''}" style="--pc:var(--${['pink', 'lav', 'butter', 'sky', 'peach', 'sage'][i % 6]})"><div class="pcard-h"><div><small>${p.id === 'grow' ? 'Most picked · ' : ''}Monthly package</small><h3>${esc(p.name)}</h3></div>${menu(p)}</div>
+      <div class="pprices">${price(p, 'inr', true)}${price(p, 'usd', true)}</div><span class="pper">per month</span>
+      ${incl(p).length ? `<ul class="pincl">${incl(p).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : `<p class="note">${p.id === 'launch' || p.id === 'grow' ? 'What’s included is written on the website.' : 'Add what’s included from ··· → Edit (separate items with ;).'}</p>`}
+      <div class="pcard-f">${toggle(p)}</div></article>`;
+  const addCard = kind => PR_UI.add === kind ? `<article class="pcard padd-form">${addForm(kind)}</article>` : `<button type="button" class="pcard padd" data-pa="price-add" data-kind="${kind}"${kind !== 'Package' ? ` data-cat="${esc(kind)}"` : ''}><span>+</span>${kind === 'Package' ? 'Add a package' : 'Add a service'}</button>`;
+  const addForm = kind => { const pkgForm = kind === 'Package';
+    return `<h3 style="margin:0 0 10px">${pkgForm ? 'New package' : 'New service'}</h3><label class="ivf"><span>Name</span><input id="prName" data-prn="name" value="${esc(n.name || '')}" placeholder="${pkgForm ? 'e.g. Scale lite' : 'e.g. UGC video ad'}" maxlength="60"></label>
+      ${pkgForm ? '' : `<label class="ivf"><span>Category</span><select data-prn="category">${cats.map(c => `<option${n.category === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>`}
+      <div class="pprices"><label class="pp"><span>₹</span><input type="number" min="0" data-prn="inr" value="${esc(n.inr || '')}" aria-label="Price in rupees"></label><label class="pp"><span>$</span><input type="number" min="0" data-prn="usd" value="${esc(n.usd || '')}" aria-label="Price in dollars"></label></div>
+      ${pkgForm ? '' : `<div class="pbill" role="group" aria-label="Billing">${BILL.map(([v, l]) => `<button type="button" data-pa="price-nunit" data-v="${v}" aria-pressed="${(n.unit || 'once') === v}">${l}</button>`).join('')}</div>`}
+      <label class="ivf"><span>${pkgForm ? 'What’s included (separate with ;)' : 'Short description'}</span><textarea data-prn="desc" rows="2" maxlength="180">${esc(n.desc || '')}</textarea></label>
+      <div class="pcard-f"><button type="button" class="sbtn" data-pa="price-save" data-kind="${pkgForm ? 'Package' : 'À la carte'}">Add${pkgForm ? ' package' : ' service'}</button><button type="button" class="sbtn ghost" data-pa="price-add" data-kind="">Cancel</button></div>`; };
+  const svc = p => `<article class="pcard svc${p.hidden ? ' off' : ''}" style="--pc:var(--${PCAT[p.category] || 'sky'})"><div class="pcard-h"><div><small><i class="pdot"></i>${esc(p.category || 'Other')}</small><h3>${esc(p.name)}</h3></div>${menu(p)}</div>
+      ${p.desc ? `<p class="pdesc">${esc(p.desc)}</p>` : ''}
+      <div class="pprices">${price(p, 'inr')}${price(p, 'usd')}</div>
+      <div class="pcard-f"><div class="pbill" role="group" aria-label="Billing for ${esc(p.name)}">${BILL.map(([v, l]) => `<button type="button" data-pa="price-unit" data-id="${esc(p._id)}" data-v="${v}" aria-pressed="${(p.unit || 'once') === v}">${l}</button>`).join('')}</div>${toggle(p)}</div></article>`;
+  const q = PR_UI.q.trim().toLowerCase();
+  const shown = of.filter(p => (PR_UI.cat === 'All' || p.category === PR_UI.cat) && (!q || (p.name + ' ' + (p.desc || '')).toLowerCase().includes(q)));
+  const groups = (PR_UI.cat === 'All' ? cats : [PR_UI.cat]).map(c => { const list = shown.filter(p => (p.category || cats[0]) === c).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    return list.length || (!q && PR_UI.cat !== 'All') || (!q && PR_UI.add === c) ? `<section class="pgroup"><h3 class="ch"><i class="pdot" style="background:var(--${PCAT[c] || 'sky'})"></i>${esc(c)} <small>${list.length}</small></h3><div class="pgrid">${list.map(svc).join('')}${q ? '' : PR_UI.add === c ? `<article class="pcard padd-form">${addForm(c)}</article>` : `<button type="button" class="pcard padd" data-pa="price-add" data-kind="${esc(c)}"><span>+</span>Add to ${esc(c)}</button>`}</div></section>` : ''; }).join('');
+  const onSite = of.filter(p => !p.hidden).length;
+  return hd('Site', 'prices', 'Edit a price and it saves as you type; the website updates within a minute. India sees ₹, everyone else sees $.', `<a class="sbtn ghost" href="/#pricing" target="_blank" rel="noopener">View site ↗</a>`) +
+    `<section class="pgroup"><div class="ivsec-h"><h2 class="psec">Packages</h2><span class="note">Monthly retainers on the pricing section</span></div><div class="pgrid pk">${cards.map(pkCard).join('')}${addCard('Package')}</div></section>
+    <section class="pgroup"><div class="ivsec-h"><h2 class="psec">Site settings</h2><span class="note">Used in the website banner and the FAQ</span></div><div class="pgrid">${extras.map(p => `<article class="pcard svc" style="--pc:var(--butter)"><div class="pcard-h"><div><small>${p.id === 'site' ? 'One-time, “Just need a website?” banner' : 'Shown in the FAQ'}</small><h3>${esc(p.name)}</h3></div></div><div class="pprices">${price(p, 'inr')}${price(p, 'usd')}</div></article>`).join('')}</div></section>
+    <section><div class="ivsec-h"><h2 class="psec">À la carte <small class="note">${onSite} of ${of.length} on the site</small></h2></div>
+      <div class="cbar"><label class="csearch"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg><input type="search" data-prq placeholder="Search services" value="${esc(PR_UI.q)}" aria-label="Search services"></label>
+      <div class="sseg" role="group" aria-label="Category">${['All', ...cats].map(c => `<button type="button" data-pa="price-cat" data-v="${esc(c)}" aria-pressed="${PR_UI.cat === c}">${esc(c)} <small>${c === 'All' ? of.length : of.filter(p => p.category === c).length}</small></button>`).join('')}</div></div>
+      ${groups || '<p class="sempty">No services match.</p>'}</section>`;
 }
 
 // ---------- Google (Gmail, Calendar & Meet, Drive, Sheets) ----------
@@ -249,26 +286,71 @@ async function loadGoogle() {
 const gNeed = what => `<div class="spanel"><p style="font-size:18px">${what} uses your Google account.</p>${G.configured ? `<button type="button" class="sbtn" data-pa="g-connect">Connect Google</button>` : '<p class="note">Google sign-in isn’t set up on the server yet.</p>'}</div>`;
 
 function pConn() {
+  const C = window.AMCat, ky = window.AMC && window.AMC.keysData ? window.AMC.keysData() : null;
+  void ky;
+  if (!ky && window.AMC && window.AMC.loadKeys) window.AMC.loadKeys();
   const tick = t => `<li><span class="ok">✓</span> ${t}</li>`;
-  const google = !G.configured ? '<p class="note">Google sign-in isn’t set up on the server yet.</p>'
-    : !G.connected ? `<p style="max-width:62ch">Sign in once with the agency’s Google account. Studio can then send email from Gmail, put calls with Meet links in your Calendar, keep files in a Drive folder and export tables to Sheets. It can only see Drive files it created itself.</p><button type="button" class="sbtn" data-pa="g-connect">Connect Google</button><p class="note" style="margin-top:10px">Google may warn that the app isn’t verified: it’s your own app, so choose <b>Advanced → Go to Aftermorphe Studio</b>.</p>`
-    : `<p>Connected as <b>${esc(G.email || 'your Google account')}</b>${G.since ? ' since ' + esc(new Date(G.since).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })) : ''}.</p><ul class="conn">${tick('Gmail: send emails to leads and clients')}${tick('Calendar: schedule calls with Google Meet links')}${tick('Drive: files in the “Aftermorphe Studio” folder')}${tick('Sheets: export any table')}</ul><button type="button" class="sbtn ghost warn" data-pa="g-disc">${G.disc ? 'Confirm disconnect' : 'Disconnect Google'}</button>`;
+  const since = G.since ? ' since ' + new Date(G.since).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
   const ex = [['leads', 'Leads'], ['clients', 'Clients'], ['camps', 'Campaigns'], ['inv', 'Invoices'], ['tasks', 'Tasks'], ['posts', 'Content plan']];
-  return hd('Your', 'connections', 'Apps Studio works with.') +
-    `<div class="spanel"><h2>Google</h2>${google}</div>
- <div class="spanel"><h2>Export to Google Sheets</h2>${G.connected ? `<div class="quick">${ex.map(([k, l], i) => `<button type="button" style="background:var(--${COLS[i % COLS.length]})" data-pa="export" data-k="${k}">${l} → Sheets</button>`).join('')}</div><p class="note" style="margin-top:10px">Each export makes a new sheet in the Aftermorphe Studio folder on Drive.</p>` : '<p class="note">Connect Google first.</p>'}</div>
- ${window.AMC ? window.AMC.connCards() : ''}`;
+  const items = [
+    { id: 'google', name: 'Google', on: G.connected, icon: C.glyph('<path d="M20 12.2c0-.6-.1-1.2-.2-1.7H12v3.3h4.5a3.9 3.9 0 0 1-1.7 2.5v2.1h2.7c1.6-1.5 2.5-3.6 2.5-6.2z"/><path d="M12 20.5c2.3 0 4.2-.8 5.5-2.1l-2.7-2.1c-.7.5-1.7.8-2.8.8-2.2 0-4-1.5-4.7-3.4H4.5v2.2A8.5 8.5 0 0 0 12 20.5z"/><path d="M7.3 13.7a5 5 0 0 1 0-3.4V8.1H4.5a8.5 8.5 0 0 0 0 7.8z"/><path d="M12 6.9c1.2 0 2.4.4 3.3 1.3l2.4-2.4A8.5 8.5 0 0 0 4.5 8.1l2.8 2.2C8 8.4 9.8 6.9 12 6.9z"/>', 'sky'),
+      sub: G.connected ? `Connected · ${esc(G.email || '')}` : G.configured ? 'Not connected · Gmail, Calendar, Drive and Sheets' : 'Not set up on the server', meta: 'Gmail · Calendar with Meet · Drive · Sheets',
+      pill: G.connected ? ['Connected', 'sage'] : ['Connect', ''], q: 'gmail calendar drive meet email',
+      detail: () => !G.configured ? '<p class="note">Google sign-in isn’t set up on the server yet.</p>'
+        : !G.connected ? `<p>Sign in once with the agency’s Google account. Studio can then send email from Gmail, put calls with Meet links in your Calendar, keep files in a Drive folder and export tables to Sheets. It can only see Drive files it created itself.</p><button type="button" class="sbtn" data-pa="g-connect">Connect Google</button><p class="note" style="margin-top:10px">Google may warn that the app isn’t verified: it’s your own app, so choose <b>Advanced → Go to Aftermorphe Studio</b>.</p>`
+        : `<p>Connected as <b>${esc(G.email || 'your Google account')}</b>${esc(since)}.</p><ul class="conn">${tick('Gmail: send emails to leads and clients')}${tick('Calendar: schedule calls with Google Meet links')}${tick('Drive: files in the “Aftermorphe Studio” folder')}${tick('Sheets: export any table')}</ul><button type="button" class="sbtn ghost warn" data-pa="g-disc">${G.disc ? 'Confirm disconnect' : 'Disconnect Google'}</button>` },
+    { id: 'sheets', name: 'Google Sheets export', on: G.connected, icon: C.glyph('<rect x="4.5" y="3.5" width="15" height="17" rx="2"/><path d="M4.5 9h15M4.5 14h15M10 9v11.5"/>', 'sage'),
+      sub: G.connected ? 'Ready · a new sheet in the Studio Drive folder each time' : 'Needs Google', meta: ex.map(x => x[1]).join(' · '), pill: G.connected ? ['Ready', 'sage'] : ['Needs Google', ''], q: 'export spreadsheet',
+      detail: () => G.connected ? `<p>Export a table to a new Google Sheet in the Aftermorphe Studio folder on Drive.</p><div class="cexp">${ex.map(([k, l], i) => `<button type="button" style="background:var(--${COLS[i % COLS.length]})" data-pa="export" data-k="${k}">${l} → Sheets</button>`).join('')}</div>` : '<p>Connect Google first, then export any table to Sheets.</p><button type="button" class="sbtn" data-cat="open" data-k="conn" data-id="google">Open Google</button>' },
+    { id: 'claude', name: 'Claude', on: true, icon: C.glyph('<path d="M12 3.5l1.9 5.6L19.5 11l-5.6 1.9L12 18.5l-1.9-5.6L4.5 11l5.6-1.9z"/>', 'peach'),
+      sub: 'Custom connector · use Studio from your own Claude app', meta: 'Leads, money, content, Instagram drafts, audits, images', pill: ['Available', 'lav'], q: 'mcp connector ai assistant',
+      detail: () => `<p>Use Studio from your own Claude app, on your Claude plan. Add Studio as a connector once, then ask Claude about leads, money and content, or have it update Studio for you. Claude can draft Instagram posts but only Studio schedules and publishes them.</p><button type="button" class="sbtn" data-pa="go" data-p="ai">Set up the Claude connector</button>` },
+  ];
+  items.forEach(i => { i.cat = 'app'; });
+  const keys = window.AMC && window.AMC.keyItems ? window.AMC.keyItems() : null;
+  if (keys) keys.forEach(i => { i.cat = 'key'; items.push(i); });
+  else items.push({ id: 'keys-loading', cat: 'key', name: 'API keys', on: false, icon: C.glyph('<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8"/><path d="M16.5 6.5l2.5 2.5"/>', 'butter'), sub: 'Loading…', detail: () => '<p>Loading…</p>' });
+  if (page === 'keys' && !C.state.tab.conn) C.state.tab.conn = 'keys';
+  return C.page({ key: 'conn', kicker: 'Your', title: 'connections', sub: 'Apps, accounts and API keys Studio works with.', items,
+    tabs: [['all', 'All'], ['apps', 'Apps', i => i.cat === 'app'], ['keys', 'API keys', i => i.cat === 'key'], ['setup', 'Needs setup', i => !i.on]],
+    groups: [['Apps', i => i.cat === 'app'], ['API keys', i => i.cat === 'key']] });
 }
 
 const fsize = b => { b = +b || 0; return b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b > 1024 ? Math.round(b / 1024) + ' KB' : b ? b + ' B' : ''; };
-async function loadFiles() { try { G.files = await api('GET', '/api/google/files'); } catch (e) { G.files = []; toast(e.message); } if (page === 'files') render(); }
+// Files: a folder browser for the "Aftermorphe Studio" Drive folder.
+const FB = { id: '', data: null, q: '', newDir: false, dirName: '', tidy: null };
+async function loadFiles(id) {
+  if (id !== undefined) FB.id = id;
+  try { FB.data = await api('GET', '/api/google/browse' + (FB.id ? '?folder=' + encodeURIComponent(FB.id) : '')); G.files = FB.data.items; }
+  catch (e) { FB.data = { error: e.message, path: [], items: [] }; }
+  if (page === 'files') render();
+}
+const FOLDER_ICON = '<span class="ctile fbdir" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg></span>';
+const kindOf = f => { const m = f.mimeType || '', n = (f.name || '').toLowerCase(); return m.includes('folder') ? 'Folder' : m.startsWith('image/') ? 'Image' : m.startsWith('video/') ? 'Video' : m.startsWith('audio/') ? 'Audio' : m.includes('spreadsheet') ? 'Sheet' : n.endsWith('.pptx') || m.includes('presentation') ? 'Deck' : n.endsWith('.json') ? 'Data' : m.includes('pdf') ? 'PDF' : 'File'; };
+const FTINT = { Image: 'pink', Video: 'lav', Audio: 'butter', Sheet: 'sage', Deck: 'peach', Data: 'sky', PDF: 'peach', File: 'sky' };
 function pFiles() {
   if (!G.connected) return hd('Studio', 'files', '') + gNeed('Files');
-  if (G.files === null) { loadFiles(); return hd('Studio', 'files', 'Loading from Drive…'); }
-  const up = `<label class="sbtn${G.uploading ? ' busy' : ''}">${G.uploading ? 'Uploading…' : '+ Upload files'}<input type="file" multiple hidden data-pa="upload"${G.uploading ? ' disabled' : ''}></label>`;
-  return hd('Studio', 'files', `${G.files.length} file${G.files.length === 1 ? '' : 's'} in the “Aftermorphe Studio” folder on Drive. Up to 25 MB each.`, `<button type="button" class="sbtn ghost" data-pa="files-refresh">Refresh</button>` + up) +
-    `<div class="drop" id="drop">Drop files here to upload</div>` +
-    (G.files.length ? `<div class="spanel"><table class="stbl stack"><thead><tr><th>Name</th><th>Modified</th><th class="n">Size</th><th></th></tr></thead><tbody>${G.files.map(f => `<tr><td>${f.iconLink ? `<img src="${esc(f.iconLink)}" alt="" width="16" height="16" style="vertical-align:-3px;margin-right:6px">` : ''}<a href="${esc(f.webViewLink)}" target="_blank" rel="noopener">${esc(f.name)}</a></td><td>${esc(new Date(f.modifiedTime).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }))}</td><td class="n">${fsize(f.size)}</td><td class="n"><button type="button" class="sm" data-pa="file-del" data-id="${esc(f.id)}">${G.delId === f.id ? 'Confirm' : 'Delete'}</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="spanel"><p class="sempty">No files yet. Upload briefs, logos, photos and reports here.</p></div>');
+  if (!FB.data) { loadFiles(); return hd('Studio', 'files', 'Loading from Drive…'); }
+  const d = FB.data;
+  if (d.error) return hd('Studio', 'files', '') + `<div class="spanel"><p>${esc(d.error)}</p><button type="button" class="sbtn" data-pa="fb-go" data-id="">Back to the top</button></div>`;
+  const items = d.items || [], dirs = items.filter(f => kindOf(f) === 'Folder'), files = items.filter(f => kindOf(f) !== 'Folder');
+  const atTop = d.path.length <= 1;
+  const crumbs = `<nav class="fbpath" aria-label="Folder">${d.path.map((c, i) => i === d.path.length - 1 ? `<b aria-current="page">${esc(i ? c.name : 'Studio files')}</b>` : `<button type="button" class="lnk" data-pa="fb-go" data-id="${esc(i ? c.id : '')}">${esc(i ? c.name : 'Studio files')}</button><span aria-hidden="true">›</span>`).join('')}</nav>`;
+  const up = `<label class="sbtn${G.uploading ? ' busy' : ''}">${G.uploading ? 'Uploading…' : '+ Upload'}<input type="file" multiple hidden data-pa="upload"${G.uploading ? ' disabled' : ''}></label>`;
+  const acts = `<button type="button" class="sbtn ghost" data-pa="fb-new">+ New folder</button><button type="button" class="sbtn ghost" data-pa="files-refresh">Refresh</button>` + up;
+  const q = FB.q.trim().toLowerCase(), hit = f => !q || f.name.toLowerCase().includes(q);
+  const row = f => { const k = kindOf(f), dir = k === 'Folder';
+    return `<div class="fbrow${dir ? ' dir' : ''}" data-q="${esc(f.name.toLowerCase())}"${hit(f) ? '' : ' hidden'}>${dir ? `<button type="button" class="fbopen" data-pa="fb-go" data-id="${esc(f.id)}">` : `<a class="fbopen" href="${esc(f.webViewLink)}" target="_blank" rel="noopener">`}
+      ${dir ? FOLDER_ICON : f.thumbnailLink && k === 'Image' ? `<span class="ctile fbthumb" aria-hidden="true"><img src="${esc(f.thumbnailLink)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : `<span class="ctile" style="background:var(--${FTINT[k]})" aria-hidden="true">${esc(k.slice(0, 2).toUpperCase())}</span>`}
+      <span class="cmain"><b>${esc(f.name)}</b><span class="csub">${dir ? 'Folder' : esc(k) + (f.size ? ' · ' + fsize(f.size) : '')} · ${esc(new Date(f.modifiedTime).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }))}</span></span>${dir ? '</button>' : '</a>'}
+      ${atTop && dir ? '<span></span>' : `<button type="button" class="sm fbdel" data-pa="file-del" data-id="${esc(f.id)}" aria-label="Delete ${esc(f.name)}">${G.delId === f.id ? 'Confirm' : 'Delete'}</button>`}</div>`; };
+  const tidy = atTop && d.loose ? `<div class="spanel pjsetup"><div><h2>${d.loose} loose file${d.loose === 1 ? '' : 's'} at the top</h2><p style="margin:0;max-width:70ch">Move them into their brand’s folders: audits into <b>06 Audits</b>, decks into <b>05 Decks &amp; docs</b>, sheets into <b>07 Exports</b>, images into <b>02 Images</b>.</p></div><button type="button" class="sbtn" data-pa="fb-tidy"${FB.tidy === 'busy' ? ' disabled' : ''}>${FB.tidy === 'busy' ? 'Tidying…' : 'Tidy up'}</button></div>` : '';
+  const newDir = FB.newDir ? `<div class="spanel fbnew"><label class="ivf"><span>New folder in ${esc(atTop ? 'Studio files' : d.folder.name)}</span><input id="fbName" data-pa-in="dirName" value="${esc(FB.dirName)}" placeholder="e.g. Reels — January"></label><button type="button" class="sbtn" data-pa="fb-make">Create</button><button type="button" class="sbtn ghost" data-pa="fb-new">Cancel</button></div>` : '';
+  const help = atTop ? `<p class="note">Each brand has its own folder: <b>Aftermorphe</b> for our own work, <b>Clients</b> and <b>Prospects</b> for everyone else. Inside, Studio makes 01 Brand assets, 02 Images, 03 Videos, 04 Audio, 05 Decks &amp; docs, 06 Audits and 07 Exports the first time something needs them. Files uploaded here at the top go to Aftermorphe’s folder for their type.</p>` : '';
+  return hd('Studio', 'files', atTop ? 'The “Aftermorphe Studio” folder on Drive, one folder per brand. Up to 25 MB a file.' : `${dirs.length} folder${dirs.length === 1 ? '' : 's'}, ${files.length} file${files.length === 1 ? '' : 's'}`, acts) + crumbs + tidy + newDir +
+    `<div class="cbar"><label class="csearch"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg><input type="search" data-fbq placeholder="Search this folder" value="${esc(FB.q)}" aria-label="Search this folder"></label></div>` +
+    `<div class="drop" id="drop">Drop files here to upload to ${esc(atTop ? 'Aftermorphe’s folders' : d.folder.name)}</div>` +
+    (items.length ? `${dirs.length ? `<section class="cgroup"><h2 class="ch">Folders <small>${dirs.length}</small></h2><div class="clist">${dirs.map(row).join('')}</div></section>` : ''}${files.length ? `<section class="cgroup"><h2 class="ch">Files <small>${files.length}</small></h2><div class="clist">${files.map(row).join('')}</div></section>` : ''}` : '<div class="spanel"><p class="sempty">This folder is empty.</p></div>') + help;
 }
 async function uploadFiles(list) {
   if (!list || !list.length || G.uploading) return;
@@ -277,11 +359,11 @@ async function uploadFiles(list) {
   if (big) return toast(big + ' is over 25 MB.');
   G.uploading = true; render();
   try {
-    const r = await fetch('/api/google/files', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Studio': '1' } });
+    const r = await fetch('/api/google/files' + (FB.data && FB.data.path && FB.data.path.length > 1 ? '?folder=' + encodeURIComponent(FB.data.folder.id) : ''), { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Studio': '1' } });
     const d = await r.json().catch(() => ({}));
     if (!r.ok) throw new Error(d.error || 'Upload failed');
-    toast(`Uploaded ${d.length} file${d.length === 1 ? '' : 's'} to Drive.`);
-    G.files = [...d, ...(G.files || [])];
+    toast(`Uploaded ${d.length} file${d.length === 1 ? '' : 's'}${FB.data && FB.data.path && FB.data.path.length > 1 ? ' to ' + FB.data.folder.name : ' to Aftermorphe’s folders'}.`);
+    loadFiles();
   } catch (e) { toast(e.message); }
   G.uploading = false; render();
 }
@@ -331,6 +413,7 @@ function knownEmails() {
   return [...out];
 }
 function openMeet(o) {
+  if (window.AMCal) return window.AMCal.book(o);
   if (!G.connected) { go('conn'); return toast('Connect Google in Connections first: calls go into your Google Calendar with a Meet link.'); }
   o = o || {};
   smod = { mode: 'meet', lead: o.lead || '' };
@@ -445,6 +528,7 @@ async function patch(k, id, change, quiet) {
 
 // ---------- events ----------
 const priceTimers = {};
+document.addEventListener('click', e => { if (PR_UI.menu && !e.target.closest('.pmenu')) { PR_UI.menu = ''; PR_UI.del = ''; render(); } }, true);
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-pa]'); if (!b) return; const a = b.dataset.pa;
   if (a === 'go') return go(b.dataset.p, b.dataset.arg);
@@ -465,8 +549,29 @@ document.addEventListener('click', e => {
   if (a === 'g-connect') { location.href = '/api/google/start'; return; }
   if (a === 'g-disc') { if (!G.disc) { G.disc = true; return render(); } G.disc = false; return api('POST', '/api/google/disconnect').then(() => { Object.assign(G, { connected: false, email: '', files: null, events: null }); toast('Google disconnected.'); render(); }).catch(err => toast(err.message)); }
   if (a === 'export') return exportSheet(b.dataset.k);
-  if (a === 'files-refresh') { G.files = null; return render(); }
-  if (a === 'file-del') { const id = b.dataset.id; if (G.delId !== id) { G.delId = id; return render(); } G.delId = ''; return api('DELETE', '/api/google/files/' + encodeURIComponent(id)).then(() => { G.files = G.files.filter(f => f.id !== id); toast('Moved to Drive’s bin (restorable for 30 days).'); render(); }).catch(err => toast(err.message)); }
+  if (a === 'price-add') { PR_UI.add = b.dataset.kind; PR_UI.menu = ''; PR_UI.n = { category: b.dataset.kind && b.dataset.kind !== 'Package' ? b.dataset.kind : 'Content', unit: 'once' }; render(); const f = $('#prName'); if (f) f.focus(); return; }
+  if (a === 'price-menu') { PR_UI.menu = PR_UI.menu === b.dataset.id ? '' : b.dataset.id; PR_UI.del = ''; return render(); }
+  if (a === 'price-cat') { PR_UI.cat = b.dataset.v; return render(); }
+  if (a === 'price-unit') return patch('prices', b.dataset.id, { unit: b.dataset.v });
+  if (a === 'price-nunit') { PR_UI.n.unit = b.dataset.v; document.querySelectorAll('[data-pa="price-nunit"]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); return; }
+  if (a === 'price-save') {
+    const n = PR_UI.n, name = (n.name || '').trim(); if (!name) return toast('Give it a name.');
+    const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 12) || 'item';
+    let id = slug, k = 2; while (D.prices.some(p => p.id === id)) id = slug.slice(0, 10) + k++;
+    const kind = b.dataset.kind, rec = { name, id, kind, inr: +n.inr || 0, usd: +n.usd || 0, desc: (n.desc || '').trim(), hidden: false };
+    if (kind !== 'Package') Object.assign(rec, { category: n.category || 'Content', unit: n.unit || 'once' });
+    return api('POST', '/api/c/prices', rec).then(r => { upsert('prices', r); PR_UI.add = ''; toast(name + ' added. It shows on the site within a minute.'); if (kind !== 'Package') PR_UI.cat = 'All'; render(); }).catch(err => toast(err.message));
+  }
+  if (a === 'price-del') {
+    const id = b.dataset.id; if (PR_UI.del !== id) { PR_UI.del = id; render(); setTimeout(() => { if (PR_UI.del === id) { PR_UI.del = ''; render(); } }, 4000); return; }
+    PR_UI.del = ''; PR_UI.menu = ''; return api('DELETE', '/api/c/prices/' + encodeURIComponent(id)).then(() => { D.prices = D.prices.filter(p => p._id !== id); toast('Deleted. It leaves the site within a minute.'); render(); }).catch(err => toast(err.message));
+  }
+  if (a === 'files-refresh') { FB.data = null; return render(); }
+  if (a === 'fb-go') { FB.q = ''; FB.newDir = false; FB.data = null; render(); return loadFiles(b.dataset.id || ''); }
+  if (a === 'fb-new') { FB.newDir = !FB.newDir; FB.dirName = ''; render(); const n = $('#fbName'); if (n) n.focus(); return; }
+  if (a === 'fb-make') { const name = (($('#fbName') || {}).value || '').trim(); if (!name) return toast('Give the folder a name.'); return api('POST', '/api/google/folders', { parent: FB.data.folder.id, name }).then(() => { FB.newDir = false; toast('Folder created.'); loadFiles(); }).catch(err => toast(err.message)); }
+  if (a === 'fb-tidy') { FB.tidy = 'busy'; render(); return api('POST', '/api/google/tidy').then(r => { toast(`Moved ${r.moved.length} file${r.moved.length === 1 ? '' : 's'} into their folders.${r.failed.length ? ' Couldn’t move ' + r.failed.length + '.' : ''}`); }).catch(err => toast(err.message)).finally(() => { FB.tidy = null; loadFiles(); }); }
+  if (a === 'file-del') { const id = b.dataset.id; if (G.delId !== id) { G.delId = id; return render(); } G.delId = ''; return api('DELETE', '/api/google/files/' + encodeURIComponent(id)).then(() => { if (FB.data) FB.data.items = FB.data.items.filter(f => f.id !== id); toast('Moved to Drive’s bin (restorable for 30 days).'); render(); }).catch(err => toast(err.message)); }
   if (a === 'email') return openEmail({ to: b.dataset.to, name: b.dataset.name, lead: b.dataset.lead || '', tpl: 'Follow-up' });
   if (a === 'meet') return openMeet({ to: b.dataset.to, name: b.dataset.name, lead: b.dataset.lead });
   if (a === 'email-send') return sendEmail();
@@ -495,7 +600,8 @@ document.addEventListener('input', e => {
   const t = e.target; if (t.dataset.pa !== 'price') return;
   const id = t.dataset.id, f = t.dataset.f, v = t.value === '' ? '' : Math.max(0, Math.round(+t.value));
   clearTimeout(priceTimers[id + f]);
-  priceTimers[id + f] = setTimeout(() => patch('prices', id, { [f]: v }, true), 700); // save after a pause in typing
+  const card = t.closest('.pcard'); if (card) card.dataset.state = 'saving';
+  priceTimers[id + f] = setTimeout(() => patch('prices', id, { [f]: v }, true).then(() => { if (card) { card.dataset.state = 'saved'; setTimeout(() => { if (card.dataset.state === 'saved') delete card.dataset.state; }, 1500); } }), 700); // save after a pause in typing
 });
 document.addEventListener('submit', async e => {
   if (e.target.id !== 'qadd') return; e.preventDefault();
@@ -509,11 +615,12 @@ document.addEventListener('submit', async e => {
   if (ev === 'drop') uploadFiles(e.dataTransfer.files);
 }));
 document.addEventListener('dragleave', e => { const dz = $('#drop'); if (dz && e.target === dz) dz.classList.remove('on'); });
+document.addEventListener('input', e => { const t = e.target; if (t.dataset && t.dataset.prn) { PR_UI.n[t.dataset.prn] = t.value; return; } if (t.dataset && t.dataset.prq !== undefined) { PR_UI.q = t.value; const pos = t.selectionStart; render(); const n = document.querySelector('[data-prq]'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } return; } if (!t.dataset || t.dataset.fbq === undefined) return; FB.q = t.value; const q = t.value.trim().toLowerCase(); document.querySelectorAll('.fbrow').forEach(r => { r.hidden = !!q && !r.dataset.q.includes(q); }); });
 window.addEventListener('hashchange', () => { const p = location.hash.slice(1); if (PAGES.includes(p) && p !== page) go(p); });
 
 window.AMP = {
   icon, ready: () => loaded || !!loadErr || page === 'leads',
-  page: () => page, arg: () => parg, render, refresh: () => { if (page !== 'leads') safeRender(); }, google: () => G.connected,
+  page: () => page, arg: () => parg, render, refresh: () => { if (page !== 'leads') safeRender(); }, google: () => G.connected, loadGoogle,
   // helpers for create.js (Ask Claude, Skills, Decks)
   esc, hd, api, toast, go, safeRender, load, openEmail, openMeet, upsert, newBtn, clientNames, pill, fdt, fsize, COLS, D: () => D, G,
   mny, today, addD, openForm, invStatus, invBal, tile, ICOL,

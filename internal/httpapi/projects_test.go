@@ -74,10 +74,11 @@ func (f *memDrive) serve(w http.ResponseWriter, r *http.Request) {
 			parents[m[1]] = true
 		}
 		wantFolders := strings.Contains(q, "mimeType = '"+google.FolderMime+"'")
+		anyKind := !strings.Contains(q, "mimeType")
 		var out []map[string]any
 		for _, it := range f.items {
 			isFolder := it.Mime == google.FolderMime
-			if wantFolders != isFolder || (name != "" && it.Name != name) {
+			if (!anyKind && wantFolders != isFolder) || (name != "" && it.Name != name) {
 				continue
 			}
 			if len(parents) > 0 {
