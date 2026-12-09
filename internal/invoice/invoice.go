@@ -24,8 +24,9 @@ type Doc struct {
 	LUT      bool      `json:"lut,omitempty"`      // export under LUT: zero-rated
 	RoundOff bool      `json:"roundOff,omitempty"` // round the total to whole rupees
 	Words    bool      `json:"words"`
-	Bank     bool      `json:"bank"` // show bank details
-	UPI      bool      `json:"upi"`  // show UPI ID
+	Bank     bool      `json:"bank"`               // show bank details
+	UPI      bool      `json:"upi"`                // show UPI ID
+	NoOnline bool      `json:"noOnline,omitempty"` // hide "Pay online" (Razorpay) on the client's link
 	Notes    string    `json:"notes,omitempty"`
 	Terms    string    `json:"terms,omitempty"`
 	Sign     bool      `json:"sign,omitempty"`

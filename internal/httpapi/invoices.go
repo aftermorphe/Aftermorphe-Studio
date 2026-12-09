@@ -177,6 +177,7 @@ func (s *server) invPublicData(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"number": str(rec["number"]), "kind": str(rec["kind"]), "status": status, "cur": cur,
 		"issued": str(rec["issued"]), "due": str(rec["due"]), "doc": d, "totals": t, "biz": pub,
+		"pay": s.payInfo(rec),
 	})
 	// First open by the client: note it (not for the agency's own preview).
 	if str(rec["viewed"]) == "" && s.user(r) == "" && status != "Draft" {
