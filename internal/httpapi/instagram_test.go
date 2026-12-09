@@ -204,9 +204,14 @@ func TestPublicMediaLinks(t *testing.T) {
 	if _, err := jpeg.Decode(bytes.NewReader(b)); err != nil {
 		t.Fatalf("not a JPEG: %v", err)
 	}
+	cut := strings.LastIndex(link, "/") - 1 // last character of the signature
+	flip := "0"
+	if link[cut] == '0' {
+		flip = "1" // always change it, or the "wrong" signature would be the right one
+	}
 	for _, bad := range []string{
 		strings.Replace(link, img.ID, "1drv000000000000000000009999", 1), // another file
-		link[:strings.LastIndex(link, "/")-1] + "0/media.jpg",            // wrong signature
+		link[:cut] + flip + "/media.jpg",                                  // wrong signature
 		strings.Replace(link, "/m/", "/m/1", 1),                          // changed expiry
 	} {
 		if res, _ := http.Get(bad); res.StatusCode != 404 {
