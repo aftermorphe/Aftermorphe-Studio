@@ -230,24 +230,48 @@ function pSiteW() {
 }
 
 const CORE_PK = ['launch', 'grow', 'site', 'ad'];
-const PR_UI = { add: '', del: '', n: {} };
+const PR_UI = { add: '', del: '', n: {}, cat: 'All', q: '', menu: '' };
+const PCAT = { Content: 'peach', Ads: 'pink', SEO: 'lav', 'Web & brand': 'sage' };
+const BILL = [['once', 'Once'], ['/mo', 'Monthly'], ['one-time', 'One-time']];
 function pSiteP() {
-  const P = D.prices, pk = P.filter(p => p.kind === 'Package').sort((a, b) => { const ia = CORE_PK.indexOf(a.id), ib = CORE_PK.indexOf(b.id); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || String(a.name).localeCompare(String(b.name)); }), of = P.filter(p => p.kind !== 'Package').sort((a, b) => String(a.category).localeCompare(String(b.category)) || String(a.name).localeCompare(String(b.name)));
-  const num = (p, f) => `<input class="pin" type="number" min="0" step="1" inputmode="numeric" value="${p[f] ?? ''}" data-pa="price" data-id="${esc(p._id)}" data-f="${f}" aria-label="${esc(p.name)} ${f.toUpperCase()}">`;
-  const del = p => CORE_PK.includes(p.id) ? '<span class="note" title="The website needs this one">core</span>' : `<button type="button" class="sm${PR_UI.del === p._id ? ' warn' : ''}" data-pa="price-del" data-id="${esc(p._id)}" aria-label="Delete ${esc(p.name)}">${PR_UI.del === p._id ? 'Confirm' : 'Delete'}</button>`;
-  const show = p => p.id === 'site' || p.id === 'ad' ? '' : `<input type="checkbox" data-pa="price-show" data-id="${esc(p._id)}"${p.hidden ? '' : ' checked'} aria-label="Show ${esc(p.name)} on site">`;
-  const n = PR_UI.n, cats = (typeof M !== 'undefined' && M && M.prices && M.prices.category) || ['Content', 'Ads', 'SEO', 'Web & brand'];
-  const addRow = kind => PR_UI.add !== kind ? '' : `<div class="pradd"><label class="ivf"><span>${kind === 'Package' ? 'Package' : 'Service'} name</span><input id="prName" data-prn="name" value="${esc(n.name || '')}" placeholder="${kind === 'Package' ? 'e.g. Scale lite' : 'e.g. UGC video ad'}" maxlength="60"></label>
-      ${kind === 'Package' ? '' : `<label class="ivf"><span>Category</span><select data-prn="category">${cats.map(c => `<option${n.category === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>`}
-      <label class="ivf"><span>₹ INR</span><input type="number" min="0" data-prn="inr" value="${esc(n.inr || '')}"></label><label class="ivf"><span>$ USD</span><input type="number" min="0" data-prn="usd" value="${esc(n.usd || '')}"></label>
-      ${kind === 'Package' ? '' : `<label class="ivf"><span>Billing</span><select data-prn="unit">${[['once', 'Once'], ['/mo', 'Monthly'], ['one-time', 'One-time']].map(([v, l]) => `<option value="${v}"${n.unit === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`}
-      <label class="ivf pradd-d"><span>${kind === 'Package' ? 'What’s included (separate with ;)' : 'Short description'}</span><input data-prn="desc" value="${esc(n.desc || '')}" maxlength="180"></label>
-      <div class="pradd-a"><button type="button" class="sbtn" data-pa="price-save" data-kind="${kind}">Add</button><button type="button" class="sbtn ghost" data-pa="price-add" data-kind="">Cancel</button></div></div>`;
-  return hd('Site', 'prices', 'Changes save as you type and show on the website within a minute. India sees INR; everywhere else sees USD.', `<a class="sbtn ghost" href="/#pricing" target="_blank" rel="noopener">View site ↗</a>`) +
-    `<div class="spanel"><div class="ivsec-h"><h2>Packages</h2>${PR_UI.add === 'Package' ? '' : '<button type="button" class="sbtn ghost" data-pa="price-add" data-kind="Package">+ Add package</button>'}</div>${addRow('Package')}<table class="stbl stack"><thead><tr><th>Package</th><th class="n">₹ INR</th><th class="n">$ USD</th><th>Show</th><th></th></tr></thead><tbody>${pk.map(p => `<tr><td data-l="Package">${editLink('prices', p, p.name)}</td><td class="n" data-l="₹ INR">${num(p, 'inr')}</td><td class="n" data-l="$ USD">${num(p, 'usd')}</td><td data-l="Show">${show(p)}</td><td class="n">${del(p)}</td></tr>`).join('')}</tbody></table>
-    <p class="note" style="margin-top:10px">New packages appear on the site as cards between Grow and Scale, with their “What’s included” list. Website build and minimum ad spend feed the website banner and the FAQ.</p></div>
- <div class="spanel"><div class="ivsec-h"><h2>À la carte <small class="note">${of.length}</small></h2>${PR_UI.add === 'À la carte' ? '' : '<button type="button" class="sbtn ghost" data-pa="price-add" data-kind="À la carte">+ Add service</button>'}</div>${addRow('À la carte')}<table class="stbl stack"><thead><tr><th>Service</th><th>Category</th><th class="n">₹ INR</th><th class="n">$ USD</th><th>Billing</th><th>Show</th><th></th></tr></thead><tbody>${of.map(p => `<tr><td data-l="Service">${editLink('prices', p, p.name)}</td><td data-l="Category">${esc(p.category || '—')}</td><td class="n" data-l="₹ INR">${num(p, 'inr')}</td><td class="n" data-l="$ USD">${num(p, 'usd')}</td><td data-l="Billing">${esc(p.unit === '/mo' ? 'Monthly' : p.unit === 'one-time' ? 'One-time' : 'Once')}</td><td data-l="Show">${show(p)}</td><td class="n">${del(p)}</td></tr>`).join('')}</tbody></table>
- <p class="note" style="margin-top:12px">Click a name to edit its description, category or billing. Deleted services disappear from the site; untick Show to hide one for now.</p></div>`;
+  const P = D.prices;
+  const pk = P.filter(p => p.kind === 'Package'), cards = pk.filter(p => p.id !== 'site' && p.id !== 'ad').sort((a, b) => { const ia = CORE_PK.indexOf(a.id), ib = CORE_PK.indexOf(b.id); return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || String(a.name).localeCompare(String(b.name)); });
+  const extras = ['site', 'ad'].map(id => pk.find(p => p.id === id)).filter(Boolean);
+  const of = P.filter(p => p.kind !== 'Package');
+  const cats = (typeof M !== 'undefined' && M && M.prices && M.prices.category) || Object.keys(PCAT);
+  const n = PR_UI.n;
+  const price = (p, f, big) => `<label class="pp${big ? ' big' : ''}"><span>${f === 'inr' ? '₹' : '$'}</span><input type="number" min="0" step="1" inputmode="numeric" value="${p[f] ?? ''}" data-pa="price" data-id="${esc(p._id)}" data-f="${f}" aria-label="${esc(p.name)} price in ${f === 'inr' ? 'rupees' : 'dollars'}"><em>${f === 'inr' ? 'India' : 'Rest of world'}</em></label>`;
+  const toggle = p => `<label class="psw" title="${p.hidden ? 'Hidden on the site' : 'Showing on the site'}"><input type="checkbox" data-pa="price-show" data-id="${esc(p._id)}"${p.hidden ? '' : ' checked'}><i aria-hidden="true"></i><span>${p.hidden ? 'Hidden' : 'On site'}</span></label>`;
+  const menu = p => `<div class="pmenu"><button type="button" class="pdots" data-pa="price-menu" data-id="${esc(p._id)}" aria-label="More for ${esc(p.name)}" aria-expanded="${PR_UI.menu === p._id}">···</button>${PR_UI.menu === p._id ? `<div class="pmenu-l" role="menu"><button type="button" role="menuitem" data-pa="edit" data-k="prices" data-id="${esc(p._id)}">Edit name &amp; details</button>${CORE_PK.includes(p.id) ? '<span class="note">The site needs this one</span>' : `<button type="button" role="menuitem" class="warn" data-pa="price-del" data-id="${esc(p._id)}">${PR_UI.del === p._id ? 'Click again to delete' : 'Delete'}</button>`}</div>` : ''}</div>`;
+  const incl = p => String(p.desc || '').split(/[;\n]/).map(x => x.trim()).filter(Boolean);
+  const pkCard = (p, i) => `<article class="pcard${p.hidden ? ' off' : ''}" style="--pc:var(--${['pink', 'lav', 'butter', 'sky', 'peach', 'sage'][i % 6]})"><div class="pcard-h"><div><small>${p.id === 'grow' ? 'Most picked · ' : ''}Monthly package</small><h3>${esc(p.name)}</h3></div>${menu(p)}</div>
+      <div class="pprices">${price(p, 'inr', true)}${price(p, 'usd', true)}</div><span class="pper">per month</span>
+      ${incl(p).length ? `<ul class="pincl">${incl(p).map(x => `<li>${esc(x)}</li>`).join('')}</ul>` : `<p class="note">${p.id === 'launch' || p.id === 'grow' ? 'What’s included is written on the website.' : 'Add what’s included from ··· → Edit (separate items with ;).'}</p>`}
+      <div class="pcard-f">${toggle(p)}</div></article>`;
+  const addCard = kind => PR_UI.add === kind ? `<article class="pcard padd-form">${addForm(kind)}</article>` : `<button type="button" class="pcard padd" data-pa="price-add" data-kind="${kind}"${kind !== 'Package' ? ` data-cat="${esc(kind)}"` : ''}><span>+</span>${kind === 'Package' ? 'Add a package' : 'Add a service'}</button>`;
+  const addForm = kind => { const pkgForm = kind === 'Package';
+    return `<h3 style="margin:0 0 10px">${pkgForm ? 'New package' : 'New service'}</h3><label class="ivf"><span>Name</span><input id="prName" data-prn="name" value="${esc(n.name || '')}" placeholder="${pkgForm ? 'e.g. Scale lite' : 'e.g. UGC video ad'}" maxlength="60"></label>
+      ${pkgForm ? '' : `<label class="ivf"><span>Category</span><select data-prn="category">${cats.map(c => `<option${n.category === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>`}
+      <div class="pprices"><label class="pp"><span>₹</span><input type="number" min="0" data-prn="inr" value="${esc(n.inr || '')}" aria-label="Price in rupees"></label><label class="pp"><span>$</span><input type="number" min="0" data-prn="usd" value="${esc(n.usd || '')}" aria-label="Price in dollars"></label></div>
+      ${pkgForm ? '' : `<div class="pbill" role="group" aria-label="Billing">${BILL.map(([v, l]) => `<button type="button" data-pa="price-nunit" data-v="${v}" aria-pressed="${(n.unit || 'once') === v}">${l}</button>`).join('')}</div>`}
+      <label class="ivf"><span>${pkgForm ? 'What’s included (separate with ;)' : 'Short description'}</span><textarea data-prn="desc" rows="2" maxlength="180">${esc(n.desc || '')}</textarea></label>
+      <div class="pcard-f"><button type="button" class="sbtn" data-pa="price-save" data-kind="${pkgForm ? 'Package' : 'À la carte'}">Add${pkgForm ? ' package' : ' service'}</button><button type="button" class="sbtn ghost" data-pa="price-add" data-kind="">Cancel</button></div>`; };
+  const svc = p => `<article class="pcard svc${p.hidden ? ' off' : ''}" style="--pc:var(--${PCAT[p.category] || 'sky'})"><div class="pcard-h"><div><small><i class="pdot"></i>${esc(p.category || 'Other')}</small><h3>${esc(p.name)}</h3></div>${menu(p)}</div>
+      ${p.desc ? `<p class="pdesc">${esc(p.desc)}</p>` : ''}
+      <div class="pprices">${price(p, 'inr')}${price(p, 'usd')}</div>
+      <div class="pcard-f"><div class="pbill" role="group" aria-label="Billing for ${esc(p.name)}">${BILL.map(([v, l]) => `<button type="button" data-pa="price-unit" data-id="${esc(p._id)}" data-v="${v}" aria-pressed="${(p.unit || 'once') === v}">${l}</button>`).join('')}</div>${toggle(p)}</div></article>`;
+  const q = PR_UI.q.trim().toLowerCase();
+  const shown = of.filter(p => (PR_UI.cat === 'All' || p.category === PR_UI.cat) && (!q || (p.name + ' ' + (p.desc || '')).toLowerCase().includes(q)));
+  const groups = (PR_UI.cat === 'All' ? cats : [PR_UI.cat]).map(c => { const list = shown.filter(p => (p.category || cats[0]) === c).sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    return list.length || (!q && PR_UI.cat !== 'All') || (!q && PR_UI.add === c) ? `<section class="pgroup"><h3 class="ch"><i class="pdot" style="background:var(--${PCAT[c] || 'sky'})"></i>${esc(c)} <small>${list.length}</small></h3><div class="pgrid">${list.map(svc).join('')}${q ? '' : PR_UI.add === c ? `<article class="pcard padd-form">${addForm(c)}</article>` : `<button type="button" class="pcard padd" data-pa="price-add" data-kind="${esc(c)}"><span>+</span>Add to ${esc(c)}</button>`}</div></section>` : ''; }).join('');
+  const onSite = of.filter(p => !p.hidden).length;
+  return hd('Site', 'prices', 'Edit a price and it saves as you type; the website updates within a minute. India sees ₹, everyone else sees $.', `<a class="sbtn ghost" href="/#pricing" target="_blank" rel="noopener">View site ↗</a>`) +
+    `<section class="pgroup"><div class="ivsec-h"><h2 class="psec">Packages</h2><span class="note">Monthly retainers on the pricing section</span></div><div class="pgrid pk">${cards.map(pkCard).join('')}${addCard('Package')}</div></section>
+    <section class="pgroup"><div class="ivsec-h"><h2 class="psec">Site settings</h2><span class="note">Used in the website banner and the FAQ</span></div><div class="pgrid">${extras.map(p => `<article class="pcard svc" style="--pc:var(--butter)"><div class="pcard-h"><div><small>${p.id === 'site' ? 'One-time, “Just need a website?” banner' : 'Shown in the FAQ'}</small><h3>${esc(p.name)}</h3></div></div><div class="pprices">${price(p, 'inr')}${price(p, 'usd')}</div></article>`).join('')}</div></section>
+    <section><div class="ivsec-h"><h2 class="psec">À la carte <small class="note">${onSite} of ${of.length} on the site</small></h2></div>
+      <div class="cbar"><label class="csearch"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg><input type="search" data-prq placeholder="Search services" value="${esc(PR_UI.q)}" aria-label="Search services"></label>
+      <div class="sseg" role="group" aria-label="Category">${['All', ...cats].map(c => `<button type="button" data-pa="price-cat" data-v="${esc(c)}" aria-pressed="${PR_UI.cat === c}">${esc(c)} <small>${c === 'All' ? of.length : of.filter(p => p.category === c).length}</small></button>`).join('')}</div></div>
+      ${groups || '<p class="sempty">No services match.</p>'}</section>`;
 }
 
 // ---------- Google (Gmail, Calendar & Meet, Drive, Sheets) ----------
@@ -502,6 +526,7 @@ async function patch(k, id, change, quiet) {
 
 // ---------- events ----------
 const priceTimers = {};
+document.addEventListener('click', e => { if (PR_UI.menu && !e.target.closest('.pmenu')) { PR_UI.menu = ''; PR_UI.del = ''; render(); } }, true);
 document.addEventListener('click', e => {
   const b = e.target.closest('[data-pa]'); if (!b) return; const a = b.dataset.pa;
   if (a === 'go') return go(b.dataset.p, b.dataset.arg);
@@ -522,18 +547,22 @@ document.addEventListener('click', e => {
   if (a === 'g-connect') { location.href = '/api/google/start'; return; }
   if (a === 'g-disc') { if (!G.disc) { G.disc = true; return render(); } G.disc = false; return api('POST', '/api/google/disconnect').then(() => { Object.assign(G, { connected: false, email: '', files: null, events: null }); toast('Google disconnected.'); render(); }).catch(err => toast(err.message)); }
   if (a === 'export') return exportSheet(b.dataset.k);
-  if (a === 'price-add') { PR_UI.add = b.dataset.kind; PR_UI.n = { category: 'Content', unit: 'once' }; render(); const f = $('#prName'); if (f) f.focus(); return; }
+  if (a === 'price-add') { PR_UI.add = b.dataset.kind; PR_UI.menu = ''; PR_UI.n = { category: b.dataset.kind && b.dataset.kind !== 'Package' ? b.dataset.kind : 'Content', unit: 'once' }; render(); const f = $('#prName'); if (f) f.focus(); return; }
+  if (a === 'price-menu') { PR_UI.menu = PR_UI.menu === b.dataset.id ? '' : b.dataset.id; PR_UI.del = ''; return render(); }
+  if (a === 'price-cat') { PR_UI.cat = b.dataset.v; return render(); }
+  if (a === 'price-unit') return patch('prices', b.dataset.id, { unit: b.dataset.v });
+  if (a === 'price-nunit') { PR_UI.n.unit = b.dataset.v; document.querySelectorAll('[data-pa="price-nunit"]').forEach(x => x.setAttribute('aria-pressed', String(x === b))); return; }
   if (a === 'price-save') {
     const n = PR_UI.n, name = (n.name || '').trim(); if (!name) return toast('Give it a name.');
     const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 12) || 'item';
     let id = slug, k = 2; while (D.prices.some(p => p.id === id)) id = slug.slice(0, 10) + k++;
     const kind = b.dataset.kind, rec = { name, id, kind, inr: +n.inr || 0, usd: +n.usd || 0, desc: (n.desc || '').trim(), hidden: false };
     if (kind !== 'Package') Object.assign(rec, { category: n.category || 'Content', unit: n.unit || 'once' });
-    return api('POST', '/api/c/prices', rec).then(r => { upsert('prices', r); PR_UI.add = ''; toast(name + ' added. It shows on the site within a minute.'); render(); }).catch(err => toast(err.message));
+    return api('POST', '/api/c/prices', rec).then(r => { upsert('prices', r); PR_UI.add = ''; toast(name + ' added. It shows on the site within a minute.'); if (kind !== 'Package') PR_UI.cat = 'All'; render(); }).catch(err => toast(err.message));
   }
   if (a === 'price-del') {
     const id = b.dataset.id; if (PR_UI.del !== id) { PR_UI.del = id; render(); setTimeout(() => { if (PR_UI.del === id) { PR_UI.del = ''; render(); } }, 4000); return; }
-    PR_UI.del = ''; return api('DELETE', '/api/c/prices/' + encodeURIComponent(id)).then(() => { D.prices = D.prices.filter(p => p._id !== id); toast('Deleted. It leaves the site within a minute.'); render(); }).catch(err => toast(err.message));
+    PR_UI.del = ''; PR_UI.menu = ''; return api('DELETE', '/api/c/prices/' + encodeURIComponent(id)).then(() => { D.prices = D.prices.filter(p => p._id !== id); toast('Deleted. It leaves the site within a minute.'); render(); }).catch(err => toast(err.message));
   }
   if (a === 'files-refresh') { FB.data = null; return render(); }
   if (a === 'fb-go') { FB.q = ''; FB.newDir = false; FB.data = null; render(); return loadFiles(b.dataset.id || ''); }
@@ -569,7 +598,8 @@ document.addEventListener('input', e => {
   const t = e.target; if (t.dataset.pa !== 'price') return;
   const id = t.dataset.id, f = t.dataset.f, v = t.value === '' ? '' : Math.max(0, Math.round(+t.value));
   clearTimeout(priceTimers[id + f]);
-  priceTimers[id + f] = setTimeout(() => patch('prices', id, { [f]: v }, true), 700); // save after a pause in typing
+  const card = t.closest('.pcard'); if (card) card.dataset.state = 'saving';
+  priceTimers[id + f] = setTimeout(() => patch('prices', id, { [f]: v }, true).then(() => { if (card) { card.dataset.state = 'saved'; setTimeout(() => { if (card.dataset.state === 'saved') delete card.dataset.state; }, 1500); } }), 700); // save after a pause in typing
 });
 document.addEventListener('submit', async e => {
   if (e.target.id !== 'qadd') return; e.preventDefault();
@@ -583,7 +613,7 @@ document.addEventListener('submit', async e => {
   if (ev === 'drop') uploadFiles(e.dataTransfer.files);
 }));
 document.addEventListener('dragleave', e => { const dz = $('#drop'); if (dz && e.target === dz) dz.classList.remove('on'); });
-document.addEventListener('input', e => { const t = e.target; if (t.dataset && t.dataset.prn) { PR_UI.n[t.dataset.prn] = t.value; return; } if (!t.dataset || t.dataset.fbq === undefined) return; FB.q = t.value; const q = t.value.trim().toLowerCase(); document.querySelectorAll('.fbrow').forEach(r => { r.hidden = !!q && !r.dataset.q.includes(q); }); });
+document.addEventListener('input', e => { const t = e.target; if (t.dataset && t.dataset.prn) { PR_UI.n[t.dataset.prn] = t.value; return; } if (t.dataset && t.dataset.prq !== undefined) { PR_UI.q = t.value; const pos = t.selectionStart; render(); const n = document.querySelector('[data-prq]'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } return; } if (!t.dataset || t.dataset.fbq === undefined) return; FB.q = t.value; const q = t.value.trim().toLowerCase(); document.querySelectorAll('.fbrow').forEach(r => { r.hidden = !!q && !r.dataset.q.includes(q); }); });
 window.addEventListener('hashchange', () => { const p = location.hash.slice(1); if (PAGES.includes(p) && p !== page) go(p); });
 
 window.AMP = {
