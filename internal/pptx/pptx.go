@@ -27,7 +27,9 @@ type Deck struct {
 	Subtitle string // e.g. "Prepared for Sunrise Bakery"
 	Footer   string // brand text on every slide, e.g. "AFTERMORPHE"
 	Date     time.Time
-	Carousel bool // portrait 4:5 Instagram slides instead of a 16:9 deck
+	Carousel bool     // portrait 4:5 Instagram slides instead of a 16:9 deck
+	Tagline  string   // under the cover of a Signature deck
+	Contact  []string // lines on the closing slide of a Signature deck
 	Theme    Theme
 	Slides   []Slide
 }
@@ -38,16 +40,21 @@ type Theme struct {
 	BG, Ink, Mute, Accent, AccentInk, Bar string
 	Head, Body                            string
 	HeadW, BodyW                          float64 // average glyph width as a share of the font size, for fitting
+	// Signature themes use the Aftermorphe layouts (see signature.go).
+	Signature               bool
+	Dark, Light, Card, Line string // cover background, text on dark, cards, rules
 }
 
 // Themes Studio offers.
 var (
 	Aftermorphe = Theme{Name: "aftermorphe", BG: "F6F3EC", Ink: "121212", Mute: "77726A", Accent: "FFD84D", AccentInk: "141312", Bar: "121212",
-		Head: "Barlow Condensed", Body: "Inter", HeadW: 0.43, BodyW: 0.53}
+		Head: "Barlow Condensed", Body: "Inter", HeadW: 0.43, BodyW: 0.53,
+		Signature: true, Dark: "141312", Light: "F6F3EC", Card: "FFFFFF", Line: "E2DCD0"}
 	Clean = Theme{Name: "clean", BG: "FFFFFF", Ink: "1D2433", Mute: "667085", Accent: "2F5BEA", AccentInk: "FFFFFF", Bar: "2F5BEA",
 		Head: "Inter", Body: "Inter", HeadW: 0.55, BodyW: 0.53}
 	Midnight = Theme{Name: "midnight", BG: "141312", Ink: "F3EFE7", Mute: "A19C93", Accent: "FFD84D", AccentInk: "141312", Bar: "FFD84D",
-		Head: "Barlow Condensed", Body: "Inter", HeadW: 0.43, BodyW: 0.53}
+		Head: "Barlow Condensed", Body: "Inter", HeadW: 0.43, BodyW: 0.53,
+		Signature: true, Dark: "0A0909", Light: "F3EFE7", Card: "201E1C", Line: "34312D"}
 )
 
 // ThemeNamed returns a theme by name (Aftermorphe by default).
@@ -269,6 +276,9 @@ func (d Deck) footer(t Theme, W, H int64, n, total int, color string, pt float64
 
 func (d Deck) presentation() []page {
 	t := d.Theme
+	if t.Signature {
+		return d.signature()
+	}
 	W, H := in(13.333), in(7.5)
 	m := in(0.8)
 	total := len(d.Slides) + 1

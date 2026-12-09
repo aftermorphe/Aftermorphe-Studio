@@ -201,6 +201,7 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("POST /api/images/generate", s.imagesGenerate)
 	api.HandleFunc("POST /api/images/edit", s.imagesEdit)
 	api.HandleFunc("GET /api/images/thumb/{id}", s.imagesThumb)
+	api.HandleFunc("POST /api/images/history/{id}/remove", s.imagesRemove)
 	api.HandleFunc("GET /api/clients/{id}/project", s.projectGet)
 	api.HandleFunc("POST /api/clients/{id}/setup", s.projectSetup)
 	api.HandleFunc("POST /api/clients/{id}/files", s.projectUpload)

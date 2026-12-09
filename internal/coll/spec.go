@@ -185,6 +185,8 @@ var Specs = []Spec{
 		{Key: "prompt", Prop: "Prompt", Kind: Text, Max: 32000}, {Key: "at", Prop: "Time", Kind: Text, Max: 40}, {Key: "files", Prop: "Drive files", Kind: Text, Max: 4000},
 		{Key: "parent", Prop: "Made from", Kind: Text, Max: 300}, {Key: "created", Prop: "Created", Kind: Date},
 		{Key: "skill", Prop: "Creative director skill", Kind: Text, Max: 120}, {Key: "director", Prop: "Director tokens", Kind: Text, Max: 200},
+		// Removed from Generate's history; the run (and its cost) still counts.
+		{Key: "hidden", Prop: "Removed from history", Kind: Checkbox},
 	}},
 	{Key: "audits", Title: "Audits", Fields: []Field{
 		{Key: "title", Prop: "Audit", Kind: Title, Max: 160}, {Key: "client", Prop: "Client", Kind: Text, Max: 120},
