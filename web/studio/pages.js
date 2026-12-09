@@ -249,15 +249,34 @@ async function loadGoogle() {
 const gNeed = what => `<div class="spanel"><p style="font-size:18px">${what} uses your Google account.</p>${G.configured ? `<button type="button" class="sbtn" data-pa="g-connect">Connect Google</button>` : '<p class="note">Google sign-in isn’t set up on the server yet.</p>'}</div>`;
 
 function pConn() {
+  const C = window.AMCat, ky = window.AMC && window.AMC.keysData ? window.AMC.keysData() : null;
+  if (!ky && window.AMC && window.AMC.loadKeys) window.AMC.loadKeys();
   const tick = t => `<li><span class="ok">✓</span> ${t}</li>`;
-  const google = !G.configured ? '<p class="note">Google sign-in isn’t set up on the server yet.</p>'
-    : !G.connected ? `<p style="max-width:62ch">Sign in once with the agency’s Google account. Studio can then send email from Gmail, put calls with Meet links in your Calendar, keep files in a Drive folder and export tables to Sheets. It can only see Drive files it created itself.</p><button type="button" class="sbtn" data-pa="g-connect">Connect Google</button><p class="note" style="margin-top:10px">Google may warn that the app isn’t verified: it’s your own app, so choose <b>Advanced → Go to Aftermorphe Studio</b>.</p>`
-    : `<p>Connected as <b>${esc(G.email || 'your Google account')}</b>${G.since ? ' since ' + esc(new Date(G.since).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })) : ''}.</p><ul class="conn">${tick('Gmail: send emails to leads and clients')}${tick('Calendar: schedule calls with Google Meet links')}${tick('Drive: files in the “Aftermorphe Studio” folder')}${tick('Sheets: export any table')}</ul><button type="button" class="sbtn ghost warn" data-pa="g-disc">${G.disc ? 'Confirm disconnect' : 'Disconnect Google'}</button>`;
+  const since = G.since ? ' since ' + new Date(G.since).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
+  const meta = ky && ky.providers.find(p => p.id === 'meta');
   const ex = [['leads', 'Leads'], ['clients', 'Clients'], ['camps', 'Campaigns'], ['inv', 'Invoices'], ['tasks', 'Tasks'], ['posts', 'Content plan']];
-  return hd('Your', 'connections', 'Apps Studio works with.') +
-    `<div class="spanel"><h2>Google</h2>${google}</div>
- <div class="spanel"><h2>Export to Google Sheets</h2>${G.connected ? `<div class="quick">${ex.map(([k, l], i) => `<button type="button" style="background:var(--${COLS[i % COLS.length]})" data-pa="export" data-k="${k}">${l} → Sheets</button>`).join('')}</div><p class="note" style="margin-top:10px">Each export makes a new sheet in the Aftermorphe Studio folder on Drive.</p>` : '<p class="note">Connect Google first.</p>'}</div>
- ${window.AMC ? window.AMC.connCards() : ''}`;
+  const items = [
+    { id: 'google', name: 'Google', on: G.connected, icon: C.glyph('<path d="M20 12.2c0-.6-.1-1.2-.2-1.7H12v3.3h4.5a3.9 3.9 0 0 1-1.7 2.5v2.1h2.7c1.6-1.5 2.5-3.6 2.5-6.2z"/><path d="M12 20.5c2.3 0 4.2-.8 5.5-2.1l-2.7-2.1c-.7.5-1.7.8-2.8.8-2.2 0-4-1.5-4.7-3.4H4.5v2.2A8.5 8.5 0 0 0 12 20.5z"/><path d="M7.3 13.7a5 5 0 0 1 0-3.4V8.1H4.5a8.5 8.5 0 0 0 0 7.8z"/><path d="M12 6.9c1.2 0 2.4.4 3.3 1.3l2.4-2.4A8.5 8.5 0 0 0 4.5 8.1l2.8 2.2C8 8.4 9.8 6.9 12 6.9z"/>', 'sky'),
+      sub: G.connected ? `Connected · ${esc(G.email || '')}` : G.configured ? 'Not connected · Gmail, Calendar, Drive and Sheets' : 'Not set up on the server', meta: 'Gmail · Calendar with Meet · Drive · Sheets',
+      pill: G.connected ? ['Connected', 'sage'] : ['Connect', ''], q: 'gmail calendar drive meet email',
+      detail: () => !G.configured ? '<p class="note">Google sign-in isn’t set up on the server yet.</p>'
+        : !G.connected ? `<p>Sign in once with the agency’s Google account. Studio can then send email from Gmail, put calls with Meet links in your Calendar, keep files in a Drive folder and export tables to Sheets. It can only see Drive files it created itself.</p><button type="button" class="sbtn" data-pa="g-connect">Connect Google</button><p class="note" style="margin-top:10px">Google may warn that the app isn’t verified: it’s your own app, so choose <b>Advanced → Go to Aftermorphe Studio</b>.</p>`
+        : `<p>Connected as <b>${esc(G.email || 'your Google account')}</b>${esc(since)}.</p><ul class="conn">${tick('Gmail: send emails to leads and clients')}${tick('Calendar: schedule calls with Google Meet links')}${tick('Drive: files in the “Aftermorphe Studio” folder')}${tick('Sheets: export any table')}</ul><button type="button" class="sbtn ghost warn" data-pa="g-disc">${G.disc ? 'Confirm disconnect' : 'Disconnect Google'}</button>` },
+    { id: 'sheets', name: 'Google Sheets export', on: G.connected, icon: C.glyph('<rect x="4.5" y="3.5" width="15" height="17" rx="2"/><path d="M4.5 9h15M4.5 14h15M10 9v11.5"/>', 'sage'),
+      sub: G.connected ? 'Ready · a new sheet in the Studio Drive folder each time' : 'Needs Google', meta: ex.map(x => x[1]).join(' · '), pill: G.connected ? ['Ready', 'sage'] : ['Needs Google', ''], q: 'export spreadsheet',
+      detail: () => G.connected ? `<p>Export a table to a new Google Sheet in the Aftermorphe Studio folder on Drive.</p><div class="cexp">${ex.map(([k, l], i) => `<button type="button" style="background:var(--${COLS[i % COLS.length]})" data-pa="export" data-k="${k}">${l} → Sheets</button>`).join('')}</div>` : '<p>Connect Google first, then export any table to Sheets.</p><button type="button" class="sbtn" data-cat="open" data-k="conn" data-id="google">Open Google</button>' },
+    { id: 'claude', name: 'Claude', on: true, icon: C.glyph('<path d="M12 3.5l1.9 5.6L19.5 11l-5.6 1.9L12 18.5l-1.9-5.6L4.5 11l5.6-1.9z"/>', 'peach'),
+      sub: 'Custom connector · use Studio from your own Claude app', meta: 'Leads, money, content, Instagram drafts, audits, images', pill: ['Available', 'lav'], q: 'mcp connector ai assistant',
+      detail: () => `<p>Use Studio from your own Claude app, on your Claude plan. Add Studio as a connector once, then ask Claude about leads, money and content, or have it update Studio for you. Claude can draft Instagram posts but only Studio schedules and publishes them.</p><button type="button" class="sbtn" data-pa="go" data-p="ai">Set up the Claude connector</button>` },
+    { id: 'meta', name: 'Instagram & Meta Ads', on: !!(meta && meta.ready), icon: C.glyph('<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="3.8"/><circle cx="17" cy="7" r=".8"/>', 'pink'),
+      sub: !meta ? 'Checking…' : meta.ready ? 'Connected · system user token' : 'Not connected · needs a Meta system user token', meta: 'Publishing · insights · audits · ad results',
+      pill: meta && meta.ready ? ['Connected', 'sage'] : ['Connect', ''], q: 'facebook ads publishing insights audits',
+      detail: () => `<p>Studio reads Instagram insights, publishes posts you schedule, runs client audits and reads ad results with Aftermorphe’s Meta system user token. The token and account IDs are kept with the other API keys.</p>${meta ? `<ul class="conn">${meta.caps.map(c => `<li><span class="ok">${c.live ? '✓' : '·'}</span> ${esc(c.label)}${c.live ? '' : ' (coming)'}</li>`).join('')}</ul>` : ''}<button type="button" class="sbtn" data-cat-go="keys:meta">Manage token and accounts</button> <button type="button" class="sbtn ghost" data-pa="go" data-p="insta">Open Instagram</button>` },
+  ];
+  return C.page({ key: 'conn', kicker: 'Your', title: 'connections', sub: 'Apps and accounts Studio works with.', items,
+    actions: `<button type="button" class="sbtn ghost" data-pa="go" data-p="keys">API keys</button>`,
+    tabs: [['all', 'All'], ['on', 'Connected', i => i.on], ['off', 'Not connected', i => !i.on]],
+    groups: [['Connected', i => i.on], ['Not connected', i => !i.on]] });
 }
 
 const fsize = b => { b = +b || 0; return b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b > 1024 ? Math.round(b / 1024) + ' KB' : b ? b + ' B' : ''; };

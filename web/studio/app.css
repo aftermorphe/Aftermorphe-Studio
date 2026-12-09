@@ -593,3 +593,35 @@ a.sbtn{display:inline-flex;align-items:center;justify-content:center;text-decora
 .ivmore{display:flex;flex-wrap:wrap;gap:8px}
 @media(max-width:1350px){.ivlayout{grid-template-columns:minmax(0,1fr)}.ivprev{position:static;max-height:none}}
 @media(max-width:900px){.ivrow{grid-template-columns:repeat(3,minmax(0,1fr)) 32px}.ivrow .ivname{grid-column:1/-1}.ivrow.ivhead{display:none}.ivamt{grid-column:span 2;text-align:left;padding-top:0}.ivparties,.ivtotals,.ivgrid{grid-template-columns:minmax(0,1fr)}.ivpayf{grid-template-columns:repeat(2,minmax(0,1fr))}.ivage{grid-template-columns:repeat(2,minmax(0,1fr))}.ivcharge{grid-template-columns:minmax(0,1fr) 100px 32px}.ivcharge select{display:none}}
+/* Catalogue pages (Connections, Integrations): like Claude's Plugins list */
+.cbar{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:-4px 0 22px}
+.csearch{flex:1 1 320px;display:flex;align-items:center;gap:10px;min-height:46px;padding:0 16px;border-radius:14px;background:var(--paper);border:1px solid var(--line);color:var(--mute)}
+.csearch svg{width:19px;height:19px;flex:none}.csearch input{flex:1;min-width:0;border:0;background:none;color:var(--ink);font:15px var(--tx);outline:none;min-height:44px}
+.csearch:focus-within{outline:2px solid var(--yel);outline-offset:1px}
+.cbar .sseg small{opacity:.55;margin-left:3px}
+.cgroup{margin-bottom:26px}
+.ch{font:600 17px var(--tx);margin:0 0 6px;display:flex;align-items:baseline;gap:8px}.ch small{font-weight:500;color:var(--mute);font-size:13px}
+.clist{display:grid}
+.crow{display:grid;grid-template-columns:48px minmax(0,1fr) auto 28px;gap:16px;align-items:center;width:100%;text-align:left;background:none;border:0;border-bottom:1px solid var(--line);padding:14px 10px 14px 4px;color:var(--ink);font:inherit;cursor:pointer;border-radius:0;transition:background .12s}
+.crow:hover,.crow:focus-visible{background:color-mix(in srgb,var(--ink) 5%,transparent);border-radius:14px;border-bottom-color:transparent}
+.crow:focus-visible{outline:2px solid var(--yel)}
+.ctile{width:48px;height:48px;border-radius:13px;display:grid;place-items:center;color:var(--on);font:700 16px var(--tx);letter-spacing:.02em;flex:none}
+.ctile svg{width:24px;height:24px}
+.cmain{display:grid;gap:2px;min-width:0}.cmain b{font-size:16.5px;font-weight:600}
+.csub{color:var(--mute);font-size:14.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmeta{color:var(--mute);font-size:13px;opacity:.8;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cpill{font-size:12.5px;font-weight:600;padding:4px 11px;border-radius:999px;border:1px solid var(--line);color:var(--mute);white-space:nowrap}
+.cpill.on{background:var(--pc);border-color:transparent;color:var(--on)}
+.cmore{color:var(--mute);font-size:18px;letter-spacing:1px;text-align:center}
+.cscrim{position:fixed;inset:0;z-index:64;background:rgba(0,0,0,.45);animation:cfade .15s ease}
+.cpanel{position:fixed;top:0;right:0;bottom:0;width:min(560px,100%);z-index:65;background:var(--bg);border-left:1px solid var(--line);box-shadow:-24px 0 60px rgba(0,0,0,.3);display:flex;flex-direction:column;animation:cslide .2s ease}
+.cph{display:grid;grid-template-columns:48px minmax(0,1fr) 40px;gap:14px;align-items:center;padding:18px 20px;border-bottom:1px solid var(--line)}
+.cph h2{margin:0;font-size:26px;max-width:none}.cph p{margin:2px 0 0;color:var(--mute);font-size:14px}
+.cpb{flex:1;overflow:auto;padding:18px 20px 28px;font-size:15px}
+.cph3{font:600 13px var(--tx);text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:18px 0 6px}
+.ccaps{list-style:none;margin:0;padding:0;display:grid;gap:2px}.ccaps li{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);color:var(--mute)}
+.ccaps li span{width:20px;text-align:center}.ccaps li.live{color:var(--ink)}.ccaps li.live span{color:var(--sage)}.ccaps em{margin-left:auto;font-style:normal;font-size:12.5px}
+.cexp{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.cexp button{border:0;border-radius:12px;min-height:52px;font:600 14px var(--tx);color:var(--on);cursor:pointer;text-align:left;padding:0 14px}
+@keyframes cslide{from{transform:translateX(30px);opacity:0}}@keyframes cfade{from{opacity:0}}
+@media (prefers-reduced-motion:reduce){.cpanel,.cscrim{animation:none}}
+@media(max-width:700px){.crow{grid-template-columns:40px minmax(0,1fr) auto;gap:12px}.cmore{display:none}.ctile{width:40px;height:40px;border-radius:11px}.cexp{grid-template-columns:1fr}}
