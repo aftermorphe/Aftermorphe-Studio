@@ -644,6 +644,28 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) load
   const sync = () => { const w = root.classList.contains('rail-wide'); t.setAttribute('aria-expanded', String(w)); t.setAttribute('aria-label', w ? 'Hide menu labels' : 'Show menu labels'); t.dataset.tip = w ? 'Collapse' : 'Expand'; };
   t.addEventListener('click', () => { root.classList.toggle('rail-wide'); try { localStorage.setItem('am-rail', root.classList.contains('rail-wide') ? 'wide' : 'rail'); } catch (_) { } sync(); });
   sync();
+  // Labels on hover while the rail is collapsed. Placed from the icon's
+  // position on screen, so they stay beside it when the rail is scrolled.
+  const rail = document.querySelector('.sside');
+  const tip = document.createElement('div'); tip.className = 'railtip'; tip.setAttribute('aria-hidden', 'true'); document.body.appendChild(tip);
+  const hideTip = () => tip.classList.remove('on');
+  const showTip = el => {
+    if (root.classList.contains('rail-wide') || window.innerWidth <= 800) return hideTip();
+    const text = el.id === 'sync' ? el.textContent.trim() : el.dataset.tip;
+    if (!text) return hideTip();
+    const r = el.getBoundingClientRect();
+    tip.textContent = text; tip.style.top = Math.round(r.top + r.height / 2) + 'px'; tip.style.left = Math.round(rail.getBoundingClientRect().right + 10) + 'px';
+    tip.classList.add('on');
+  };
+  if (rail) {
+    rail.addEventListener('mouseover', e => { const el = e.target.closest('[data-tip]'); if (el && rail.contains(el)) showTip(el); });
+    rail.addEventListener('mouseleave', hideTip);
+    rail.addEventListener('mouseout', e => { const el = e.target.closest('[data-tip]'); if (el && !el.contains(e.relatedTarget)) hideTip(); });
+    rail.addEventListener('focusin', e => { const el = e.target.closest('[data-tip]'); if (el) showTip(el); });
+    rail.addEventListener('focusout', hideTip);
+    rail.addEventListener('scroll', hideTip, { passive: true });
+    rail.addEventListener('click', hideTip);
+  }
   // Loading screen: shown until Studio has painted its first page.
   const hide = () => { const l = document.getElementById('sload'); if (l && !l.classList.contains('gone')) { l.classList.add('gone'); setTimeout(() => l.remove(), 400); } };
   const wait = setInterval(() => { if (window.AMP && window.AMP.ready()) { clearInterval(wait); hide(); } }, 120);

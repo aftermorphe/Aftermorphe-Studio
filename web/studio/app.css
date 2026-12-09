@@ -47,7 +47,9 @@ h3{font-size:26px;line-height:1.05}
 :root:not(.rail-wide) .sync::before{content:"";width:8px;height:8px;border-radius:50%;background:var(--sage)}
 .rail-wide .sgrp{height:auto;margin:0;background:none}.rail-wide .sgrp span{display:block;font-size:12px;opacity:.55;padding:14px 10px 4px}
 /* labels on hover while collapsed */
-@media(min-width:801px) and (hover:hover){:root:not(.rail-wide) .nv[data-tip]:hover::after,:root:not(.rail-wide) .nv[data-tip]:focus-visible::after{content:attr(data-tip);position:fixed;left:calc(var(--railw,72px) + 4px);margin-top:0;transform:translateY(0);background:var(--paper);color:var(--ink);border:1px solid var(--line);font:500 13px var(--tx);padding:7px 11px;border-radius:9px;box-shadow:0 8px 24px rgba(0,0,0,.35);pointer-events:none;z-index:200}}
+.railtip{position:fixed;z-index:300;transform:translateY(-50%);background:var(--paper);color:var(--ink);border:1px solid var(--line);font:500 13px var(--tx);padding:7px 11px;border-radius:9px;box-shadow:0 8px 24px rgba(0,0,0,.35);pointer-events:none;white-space:nowrap;opacity:0;transition:opacity .08s}
+.railtip.on{opacity:1}
+.railtip::before{content:"";position:absolute;left:-5px;top:50%;width:8px;height:8px;background:var(--paper);border-left:1px solid var(--line);border-bottom:1px solid var(--line);transform:translateY(-50%) rotate(45deg)}
 .nv:hover{background:color-mix(in srgb,var(--onInv) 10%,transparent)}
 .nv[aria-current=page]{background:var(--yel);color:var(--on);font-weight:600}
 .sclose{margin-top:auto;padding-top:16px}
