@@ -8,6 +8,7 @@ package integrations
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -33,6 +34,9 @@ type Field struct {
 	Env    string `json:"env,omitempty"`    // server setting used when Studio has no value
 	Hint   string `json:"hint,omitempty"`   // placeholder text
 	Digits bool   `json:"digits,omitempty"` // only digits allowed (an ID)
+	// Optional secrets don't hold back Ready; Required plain fields do.
+	Optional bool `json:"optional,omitempty"`
+	Required bool `json:"required,omitempty"`
 }
 
 // Cap is something a provider is used for; Live means Studio uses it today.
@@ -49,7 +53,9 @@ type Provider struct {
 	Docs   string  `json:"docs"` // where to create a key
 	Caps   []Cap   `json:"caps"`
 	Fields []Field `json:"fields"`
-	test   func(ctx context.Context, c *http.Client, v func(string) string) error
+	// Setup are short steps shown with the keys; "{origin}" is Studio's address.
+	Setup []string `json:"setup,omitempty"`
+	test  func(ctx context.Context, c *http.Client, v func(string) string) error
 }
 
 // Testable reports whether Studio can check the key with a free API call.
@@ -102,6 +108,25 @@ var Providers = []Provider{
 				base = "https://api.elevenlabs.io/v1"
 			}
 			return probe(ctx, c, base+"/user", map[string]string{"xi-api-key": v("key")})
+		}},
+	{ID: "razorpay", Name: "Razorpay", Blurb: "Payment gateway: clients pay invoices online by UPI, card or netbanking from their invoice link, and Studio records the payment.",
+		Docs: "https://dashboard.razorpay.com/app/website-app-settings/api-keys",
+		Caps: []Cap{{"Invoice payments", true}, {"Payments recorded automatically", true}},
+		Fields: []Field{{Key: "keyId", Label: "Key ID", Required: true, Env: "RAZORPAY_KEY_ID", Hint: "rzp_live_... (or rzp_test_... to try it)"},
+			{Key: "keySecret", Label: "Key secret", Secret: true, Env: "RAZORPAY_KEY_SECRET"},
+			{Key: "webhookSecret", Label: "Webhook secret (optional, recommended)", Secret: true, Optional: true, Env: "RAZORPAY_WEBHOOK_SECRET", Hint: "The secret you type when adding the webhook"}},
+		Setup: []string{
+			"In the Razorpay Dashboard, go to Account & Settings → API keys and generate a key. Paste the Key ID and Key secret here.",
+			"Optional but recommended: in Account & Settings → Webhooks, add {origin}/api/public/razorpay/webhook with the events payment.captured and order.paid, choose a secret, and paste the same secret here. Then payments are recorded even if the client closes the page straight after paying.",
+			"Use rzp_test_ keys first to try a payment with Razorpay's test cards, then switch to live keys.",
+		},
+		test: func(ctx context.Context, c *http.Client, v func(string) string) error {
+			base := strings.TrimRight(v("base"), "/")
+			if base == "" {
+				base = "https://api.razorpay.com/v1"
+			}
+			auth := base64.StdEncoding.EncodeToString([]byte(strings.TrimSpace(v("keyId")) + ":" + strings.TrimSpace(v("keySecret"))))
+			return probe(ctx, c, base+"/payments?count=1", map[string]string{"Authorization": "Basic " + auth})
 		}},
 	{ID: "suno", Name: "Suno", Blurb: "Songs and background music. Suno has no official public API, so this takes the key and address of the API service you use.",
 		Docs: "https://suno.com",
@@ -252,7 +277,7 @@ func (s *Store) List(ctx context.Context) []View {
 					fv.Set, fv.Source, fv.Shown = true, "server", shown(f, x)
 				}
 			}
-			if f.Secret && !fv.Set {
+			if (f.Secret && !f.Optional || f.Required) && !fv.Set {
 				v.Ready = false
 			}
 			v.Fields = append(v.Fields, fv)

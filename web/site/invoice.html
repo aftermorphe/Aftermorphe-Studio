@@ -19,11 +19,16 @@ body{margin:0;background:#141312;color:#F3EFE7;font:15px/1.5 Inter,system-ui,san
 .btn.main{background:#FFD84D;border-color:#FFD84D;color:#141312}
 .wrap{padding:0 16px 48px}
 .msg{max-width:794px;margin:60px auto;text-align:center;color:#A19C93}
+.paynote{max-width:794px;margin:-6px auto 14px;padding:0 16px;font-size:13px;color:#A19C93;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.paynote .tm{background:#3a3220;color:#FFD84D;border-radius:999px;padding:2px 9px;font-weight:600;font-size:12px}
+.paynote.ok{color:#C6DEA8}.paynote.bad{color:#ffb1b1}
+.btn:disabled{opacity:.6;cursor:wait}
 @media print{.bar{display:none}.wrap{padding:0}body{background:#fff}}
 </style>
 </head>
 <body>
 <div class="bar" id="bar" hidden><p id="who"></p><div class="acts" id="acts"></div></div>
+<p class="paynote" id="paynote" hidden role="status"></p>
 <main class="wrap" id="doc"><p class="msg">Loading…</p></main>
 <script src="/assets/invoice-doc.js"></script>
 <script>
@@ -44,13 +49,41 @@ body{margin:0;background:#141312;color:#F3EFE7;font:15px/1.5 Inter,system-ui,san
     if (p.querySelector('b') && x.kind === 'Quotation') p.querySelector('b').textContent = x.biz.name || 'Aftermorphe';
     $('#who').append(p);
     const acts = [`<button type="button" class="btn" id="print">Download PDF</button>`];
+    if (x.pay) acts.push(`<button type="button" class="btn main" id="paynow">Pay ${M(x.pay.amount, x.cur)} online</button>`);
+    const note = $('#paynote');
+    if (x.pay && !note.dataset.msg) { note.className = 'paynote'; note.innerHTML = `UPI, cards, netbanking and wallets · secured by Razorpay${x.pay.test ? ' <span class="tm">Test mode</span>' : ''}`; note.hidden = false; }
+    else if (!x.pay && !note.dataset.msg) note.hidden = true;
     if (x.kind === 'Quotation' && /Sent|Accepted|Declined/.test(x.status)) acts.unshift(x.status === 'Sent' ? `<button type="button" class="btn" data-r="0">Decline</button><button type="button" class="btn main" data-r="1">Accept quotation</button>` : `<span class="btn" aria-live="polite">${x.status}</span>`);
     $('#acts').innerHTML = acts.join('');
     $('#bar').hidden = false;
   };
   draw();
+  const say = (text, kind) => { const n = $('#paynote'); n.dataset.msg = '1'; n.className = 'paynote ' + (kind || ''); n.textContent = text; n.hidden = false; };
+  const loadCheckout = () => new Promise((ok, bad) => { if (window.Razorpay) return ok(); const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.onload = ok; sc.onerror = () => bad(new Error('Couldn’t load the payment window. Check your connection and try again.')); document.head.appendChild(sc); });
+  const refresh = async () => { const r = await fetch(api, { cache: 'no-store' }); if (r.ok) { x = await r.json(); draw(); } };
+  async function payNow(btn) {
+    btn.disabled = true; btn.textContent = 'Opening…';
+    try {
+      const r = await fetch(api + '/pay', { method: 'POST' }); const o = await r.json(); if (!r.ok) throw new Error(o.error || 'Online payment isn’t available right now.');
+      await loadCheckout();
+      const rzp = new window.Razorpay({
+        key: o.key, order_id: o.order, amount: o.amount, currency: o.currency, name: o.name, description: o.description,
+        image: location.origin + '/assets/aftermorphe-mark.svg', prefill: o.prefill, theme: { color: '#141312' },
+        handler: async resp => {
+          say('Confirming your payment…');
+          try { const v = await fetch(api + '/paid', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(resp) }); const m = await v.json(); if (!v.ok) throw new Error(m.error); say('Payment received. Thank you! A receipt is on its way from Razorpay.', 'ok'); }
+          catch (err) { say(err.message || 'Payment received. We’ll confirm it on the invoice shortly.', 'ok'); }
+          setTimeout(refresh, 400);
+        },
+        modal: { ondismiss: () => { btn.disabled = false; draw(); } },
+      });
+      rzp.on('payment.failed', ev => say('The payment didn’t go through' + (ev && ev.error && ev.error.description ? ': ' + ev.error.description : '') + '. You can try again.', 'bad'));
+      rzp.open();
+    } catch (err) { say(err.message, 'bad'); btn.disabled = false; draw(); }
+  }
   document.addEventListener('click', async e => {
     if (e.target.id === 'print') return window.print();
+    if (e.target.id === 'paynow') return payNow(e.target);
     const b = e.target.closest('[data-r]'); if (!b) return;
     b.disabled = true;
     try { const r = await fetch(api + '/respond', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ accept: b.dataset.r === '1' }) }); const o = await r.json(); if (!r.ok) throw new Error(o.error); x.status = o.status; draw(); }

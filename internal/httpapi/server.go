@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/aftermorphe/aftermorphe-studio/internal/razorpay"
 	"io/fs"
 	"log/slog"
 	"mime"
@@ -42,6 +43,7 @@ type Deps struct {
 	PublicURL     string // base for emailed links
 	AI            *ai.Client
 	Keys          *integrations.Store // API keys from the Integrations page; nil: server settings only
+	Razorpay      *razorpay.Client    // payment gateway for invoices; nil: built from Keys
 	Images        *imagegen.Client    // OpenAI Image API; nil or no key: image generation off
 	Meta          *meta.Client        // Graph API for audits; nil or no token: audits use uploaded exports only
 	ImageCapUSD   float64             // monthly image spend cap in USD (0 = no cap)
@@ -62,6 +64,7 @@ type server struct {
 	Deps
 	loginLimit  *ratelimit.Limiter
 	formLimit   *ratelimit.Limiter
+	payLimit    *ratelimit.Limiter
 	aiLimit     *ratelimit.Limiter
 	forgotLimit *ratelimit.Limiter
 	resetLimit  *ratelimit.Limiter
@@ -82,6 +85,7 @@ type server struct {
 	assets     assetSet   // Drive files listed in client projects (thumbnails allowed)
 	publishing sync.Map   // post ids being published by this instance
 	dueMu      sync.Mutex // one scheduled-posts run at a time
+	payMu      sync.Mutex // one invoice payment recorded at a time
 	bookMu     sync.Mutex // one calendar booking at a time, so slots can't be double-booked
 	igCache    igCacheT   // Instagram page data
 	hitLimit   *ratelimit.Limiter
@@ -104,6 +108,9 @@ func New(d Deps) (http.Handler, error) {
 	if d.Keys == nil {
 		d.Keys = &integrations.Store{}
 	}
+	if d.Razorpay == nil {
+		d.Razorpay = &razorpay.Client{KeyID: d.Keys.Getter("razorpay", "keyId"), KeySecret: d.Keys.Getter("razorpay", "keySecret"), WebhookSecret: d.Keys.Getter("razorpay", "webhookSecret")}
+	}
 	if d.SyncEvery <= 0 {
 		d.SyncEvery = 30 * time.Second
 	}
@@ -111,6 +118,7 @@ func New(d Deps) (http.Handler, error) {
 		Deps:        d,
 		loginLimit:  ratelimit.New(8, time.Minute),     // 8 attempts, then 1 a minute
 		formLimit:   ratelimit.New(5, 2*time.Minute),   // 5 submissions, then 1 every 2 minutes
+		payLimit:    ratelimit.New(12, time.Minute),    // invoice payment attempts per visitor
 		aiLimit:     ratelimit.New(20, 10*time.Second), // generous for one admin
 		forgotLimit: ratelimit.New(3, 10*time.Minute),  // reset emails: 3, then 1 every 10 minutes
 		resetLimit:  ratelimit.New(5, time.Minute),     // reset-link attempts
@@ -137,6 +145,9 @@ func New(d Deps) (http.Handler, error) {
 	mux.HandleFunc("POST /api/public/hit", s.publicHit)
 	mux.HandleFunc("GET /api/public/inv/{id}/{sig}", s.invPublicData)
 	mux.HandleFunc("POST /api/public/inv/{id}/{sig}/respond", s.invRespond)
+	mux.HandleFunc("POST /api/public/inv/{id}/{sig}/pay", s.invPayStart)
+	mux.HandleFunc("POST /api/public/inv/{id}/{sig}/paid", s.invPayDone)
+	mux.HandleFunc("POST /api/public/razorpay/webhook", s.razorpayWebhook)
 	mux.HandleFunc("GET /i/{id}/{sig}", s.invPage)
 	mux.HandleFunc("GET /a/{token}", s.auditPublic)
 	mux.HandleFunc("GET /a/{token}/thumb/{id}", s.auditThumb)
@@ -216,6 +227,7 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("POST /api/integrations/{id}/test", s.keysTest)
 	api.HandleFunc("GET /api/analytics", s.analyticsGet)
 	api.HandleFunc("GET /api/inv/summary", s.invSummary)
+	api.HandleFunc("GET /api/payments/status", s.paymentsStatus)
 	api.HandleFunc("GET /api/google/browse", s.filesBrowse)
 	api.HandleFunc("POST /api/google/folders", s.filesNewFolder)
 	api.HandleFunc("POST /api/google/tidy", s.filesTidy)
@@ -409,7 +421,8 @@ func (s *server) logger(next http.Handler) http.Handler {
 func securityHeaders(next http.Handler) http.Handler {
 	csp := strings.Join([]string{
 		"default-src 'self'",
-		"script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com",
+		"script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com https://checkout.razorpay.com",
+		"frame-src https://api.razorpay.com https://checkout.razorpay.com",
 		"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
 		"font-src 'self' https://fonts.gstatic.com",
 		"img-src 'self' data: blob: https:",

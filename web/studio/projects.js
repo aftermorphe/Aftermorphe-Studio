@@ -118,6 +118,7 @@ const KICON = {
   google: ['<path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9z"/>', 'lav'],
   elevenlabs: ['<path d="M9 5v14M15 5v14"/>', 'butter'],
   suno: ['<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>', 'peach'],
+  razorpay: ['<rect x="3" y="6" width="18" height="12.5" rx="2.5"/><path d="M3 10h18"/><path d="M7 15h4"/>', 'sky'],
   seedance: ['<rect x="3.5" y="6" width="12" height="12" rx="2.5"/><path d="M15.5 10l5-3v10l-5-3z"/>', 'sage'],
 };
 function keyIcon(p, i) { const g = KICON[p.id]; return g ? window.AMCat.glyph(g[0], g[1]) : window.AMCat.mono(p.name, i); }
@@ -132,6 +133,7 @@ function keyDetail(p) {
   const studio = p.fields.some(f => f.source === 'studio');
   return `<p style="margin-top:0">${esc(p.blurb)}</p>
     <h3 class="cph3">What it powers</h3><ul class="ccaps">${p.caps.map(c => `<li class="${c.live ? 'live' : ''}"><span>${c.live ? '✓' : '·'}</span>${esc(c.label)}<em>${c.live ? 'in use' : 'coming'}</em></li>`).join('')}</ul>
+    ${p.setup && p.setup.length ? `<h3 class="cph3">Set up</h3><ol class="csetup">${p.setup.map(x => `<li>${esc(x).replace(/\{origin\}(\S*)/g, (m, rest) => `<code>${esc(location.origin)}${rest}</code> <button type="button" class="lnk" data-pa="copy" data-v="${esc(location.origin)}${rest.replace(/[.,;]$/, '')}">Copy</button>`)}</li>`).join('')}</ol>` : ''}
     <h3 class="cph3">Keys</h3>${fields}
     <div class="row" style="display:flex;flex-wrap:wrap;gap:8px;margin-top:14px"><button type="button" class="sbtn${KY.busy === p.id + ':save' ? ' busy' : ''}" data-kya="save" data-id="${esc(p.id)}"${KY.busy ? ' disabled' : ''}>Save</button>${p.testable ? `<button type="button" class="sbtn ghost${KY.busy === p.id + ':test' ? ' busy' : ''}" data-kya="test" data-id="${esc(p.id)}"${KY.busy || !p.ready ? ' disabled' : ''}>Test key</button>` : ''}${studio ? `<button type="button" class="sbtn ghost warn" data-kya="clear" data-id="${esc(p.id)}"${KY.busy ? ' disabled' : ''}>${KY.busy === p.id + ':confirm' ? 'Confirm remove' : 'Remove'}</button>` : ''}<a class="sbtn ghost" href="${esc(p.docs)}" target="_blank" rel="noopener">Get a key ↗</a></div>
     ${m ? `<p class="kymsg ${m.ok ? 'ok' : 'bad'}" role="status">${esc(m.text)}</p>` : ''}
