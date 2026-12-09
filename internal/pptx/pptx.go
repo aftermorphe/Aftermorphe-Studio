@@ -437,10 +437,9 @@ func (d Deck) theme() string {
 		`</a:themeElements><a:objectDefaults/><a:extraClrSchemeLst/></a:theme>`
 }
 
-// Build returns the .pptx file.
-func Build(d Deck) ([]byte, error) {
+func (d Deck) prep() (Deck, error) {
 	if len(d.Slides) == 0 {
-		return nil, errors.New("the outline has no slides")
+		return d, errors.New("the outline has no slides")
 	}
 	if len(d.Slides) > MaxSlides {
 		d.Slides = d.Slides[:MaxSlides]
@@ -450,6 +449,15 @@ func Build(d Deck) ([]byte, error) {
 	}
 	if d.Title = clean(d.Title, 140); d.Title == "" {
 		d.Title = "Untitled"
+	}
+	return d, nil
+}
+
+// Build returns the .pptx file.
+func Build(d Deck) ([]byte, error) {
+	d, err := d.prep()
+	if err != nil {
+		return nil, err
 	}
 	pages := d.pages()
 	W, H := in(13.333), in(7.5)

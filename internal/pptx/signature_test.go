@@ -56,3 +56,27 @@ func TestSignatureSample(t *testing.T) {
 		t.Fatalf("slides: %d", n)
 	}
 }
+
+func TestPreviewMatchesBuild(t *testing.T) {
+	d := sample(false)
+	pv, err := Preview(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(pv.Slides) != len(d.Slides)+2 || pv.W < 959 || pv.W > 961 {
+		t.Fatalf("slides %d, width %v", len(pv.Slides), pv.W)
+	}
+	found := false
+	for _, b := range pv.Slides[0].Boxes {
+		for _, p := range b.Paras {
+			for _, r := range p.Runs {
+				if r.Text == "Growth plan for Sunrise Bakery & Café <Kolkata>" {
+					found = true
+				}
+			}
+		}
+	}
+	if !found {
+		t.Fatal("cover title missing from the preview")
+	}
+}

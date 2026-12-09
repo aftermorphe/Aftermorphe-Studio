@@ -171,24 +171,72 @@ function parseOutline(text) {
 }
 function pDecks() {
   loadTemplate(false);
+  queuePreview();
   const dt = dtype(), opts = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`).join('');
   const designs = [...P.D().designs].sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')));
   const S = DK.sections;
   return hd('Decks &', 'carousels', 'Ask Claude to write the outline (or to build the deck itself through the Studio connector), or write and paste it here. Studio turns it into a branded PowerPoint.') +
-    `<div class="spanel"><div class="dform">
+    `<div class="dwrap"><div class="spanel"><div class="dform">
     <label class="full">Title<input data-dk="title" value="${esc(DK.title)}" maxlength="140" placeholder="e.g. 3-month growth plan for Sunrise Bakery"></label>
     <label>What to make<select data-dk="type">${opts(DTYPES, DK.type)}</select></label>
     <label>Client<select data-dk="client"><option value="">Aftermorphe (our own brand)</option>${clientNames().map(c => `<option${DK.client === c ? ' selected' : ''}>${esc(c)}</option>`).join('')}</select></label>
     <label>Style<select data-dk="theme">${opts(THEMES, DK.theme)}</select></label>
     <label><span>&nbsp;</span><button type="button" class="sbtn ghost" data-ca="d-paste-toggle">${DK.paste ? 'Close paste box' : 'Paste an outline from Claude'}</button></label></div>
     ${DK.paste ? `<div class="dform" style="margin-top:10px"><label class="full">Outline<textarea id="dPaste" placeholder="# Growth plan for Sunrise Bakery&#10;Where you are today&#10;- 2,400 followers&#10;- No reviews plan&#10;Our approach&#10;- Meta ads&#10;- 8 carousels a month"></textarea></label></div><div class="row3"><button type="button" class="sbtn" data-ca="d-paste">Use this outline</button><span class="note">Slide titles on their own lines, points starting with “-”.</span></div>` : ''}
-    <div class="dtpl"><img src="/studio/deck-preview.jpg" alt="Aftermorphe Signature deck: dark cover, contents, big-number cards, section divider, price cards and closing slide" loading="lazy"><div><b>${DK.tpl && !DK.edited ? 'Aftermorphe template loaded' : 'Aftermorphe Signature design'}</b><p class="note">${dt[2] ? 'Edit the slides below: slide 1 is the hook, the last is the call to action.' : 'Edit the words below and the design follows: a slide with no points becomes a yellow section divider; “2,400 — followers” points become big numbers; “Month 1 — …” a timeline; “Heading — text” (3 or 4) cards; “Name — ₹price — what’s in it” under an Investment title, price cards; one point, a statement. Studio adds the cover, contents and a thank-you slide with your contact details.'}</p><div class="row3" style="margin:6px 0 0"><button type="button" class="sbtn ghost sm2" data-ca="d-tpl">${DK.sections.length ? 'Reset to the template' : 'Load the template'}</button>${DK.sections.length ? '<button type="button" class="sbtn ghost sm2" data-ca="d-clear">Start blank</button>' : ''}</div></div></div>
-    <h2 style="margin-top:18px">Slides</h2>${S.length ? `<div class="olist">${S.map((s, i) => `<div class="osec"><div class="ohd"><b>${dt[2] ? i + 1 : i + 2}</b><input data-oi="${i}" data-of="title" value="${esc(s.title || '')}" aria-label="Slide ${i + 1} title" maxlength="160"><button type="button" data-ca="o-up" data-i="${i}" aria-label="Move up">↑</button><button type="button" data-ca="o-dn" data-i="${i}" aria-label="Move down">↓</button><button type="button" data-ca="o-rm" data-i="${i}" aria-label="Remove slide">✕</button></div><textarea data-oi="${i}" data-of="points" aria-label="Slide ${i + 1} points, one per line" placeholder="One point per line">${esc((s.points || []).join('\n'))}</textarea></div>`).join('')}</div>` : '<p class="sempty">No slides yet. Add some, or paste an outline.</p>'}
+    <div class="dtpl"><div><b>${DK.tpl && !DK.edited ? 'Aftermorphe template loaded' : 'Aftermorphe Signature design'}</b><p class="note">${dt[2] ? 'Edit the slides below: slide 1 is the hook, the last is the call to action.' : 'Edit the words below and the design follows: a slide with no points becomes a yellow section divider; “2,400 — followers” points become big numbers; “Month 1 — …” a timeline; “Heading — text” (3 or 4) cards; “Name — ₹price — what’s in it” under an Investment title, price cards; one point, a statement. Studio adds the cover, contents and a thank-you slide with your contact details.'}</p><div class="row3" style="margin:6px 0 0"><button type="button" class="sbtn ghost sm2" data-ca="d-tpl">${DK.sections.length ? 'Reset to the template' : 'Load the template'}</button>${DK.sections.length ? '<button type="button" class="sbtn ghost sm2" data-ca="d-clear">Start blank</button>' : ''}</div></div></div>
+    <h2 style="margin-top:18px">Slides</h2>${S.length ? `<div class="olist">${S.map((s, i) => `<div class="osec"><div class="ohd"><b title="Slide ${slideFor(i) + 1} in the deck">${slideFor(i) + 1}</b><input data-oi="${i}" data-of="title" value="${esc(s.title || '')}" aria-label="Slide ${i + 1} title" maxlength="160"><button type="button" data-ca="o-up" data-i="${i}" aria-label="Move up">↑</button><button type="button" data-ca="o-dn" data-i="${i}" aria-label="Move down">↓</button><button type="button" data-ca="o-rm" data-i="${i}" aria-label="Remove slide">✕</button></div><textarea data-oi="${i}" data-of="points" aria-label="Slide ${i + 1} points, one per line" placeholder="One point per line">${esc((s.points || []).join('\n'))}</textarea></div>`).join('')}</div>` : '<p class="sempty">No slides yet. Add some, or paste an outline.</p>'}
     <p class="note" style="margin:8px 0 0">${dt[2] ? '1080×1350 portrait slides.' : '16:9 slides. Opens in PowerPoint, Keynote and Google Slides.'}</p>
     <div class="row3"><button type="button" class="sbtn ghost" data-ca="o-add">+ Add slide</button><button type="button" class="sbtn" data-ca="d-pptx"${DK.busy || !S.length ? ' disabled' : ''}>Download PowerPoint</button>${G.connected ? `<button type="button" class="sbtn ghost" data-ca="d-drive"${DK.busy || !S.length ? ' disabled' : ''}>Save to Drive</button>` : ''}</div>
-    <p class="smsg" id="dmsg">${esc(DK.msg)}</p>${DK.links.map(l => `<a class="sbtn ghost sm2" style="margin:4px 6px 0 0" href="${esc(l[1])}" target="_blank" rel="noopener">${esc(l[0])}</a>`).join('')}</div>
+    <p class="smsg" id="dmsg">${esc(DK.msg)}</p>${DK.links.map(l => `<a class="sbtn ghost sm2" style="margin:4px 6px 0 0" href="${esc(l[1])}" target="_blank" rel="noopener">${esc(l[0])}</a>`).join('')}</div><aside class="spanel dprev" id="dprev" aria-label="Deck preview">${previewHTML()}</aside></div>
     <div class="spanel"><h2>Your designs</h2>${designs.length ? `<div class="slist">${designs.map(x => `<div class="sitem">${pill(x.type || 'Design', 'peach')}<span style="flex:1;min-width:0"><b>${esc(x.title || 'Untitled')}</b> <small style="margin:0">${esc(x.client || 'Aftermorphe')} · ${fdt(x.created)}${x.slides ? ' · ' + esc(x.slides) + ' slides' : ''}</small></span>${x.file ? `<a class="sbtn ghost sm2" href="${esc(x.file)}" target="_blank" rel="noopener">Open in Drive</a>` : ''}</div>`).join('')}</div>` : '<p class="sempty">Decks saved to Drive, from here or by Claude, are listed here.</p>'}</div>`;
 }
+// ---- live preview: the server lays the slides out exactly as in the file ----
+const PV = { data: null, key: '', sel: 0, timer: 0, busy: false, err: '' };
+function queuePreview(now) {
+  const body = deckBody(), key = JSON.stringify(body);
+  if (key === PV.key) return;
+  clearTimeout(PV.timer);
+  PV.timer = setTimeout(async () => {
+    if (!body.sections.length) { PV.key = key; PV.data = null; PV.err = ''; return drawPreview(); }
+    PV.key = key; PV.busy = true; drawPreview();
+    try { const d = await api('POST', '/api/decks/preview', body); if (PV.key === key) { PV.data = d; PV.err = ''; if (PV.sel >= d.slides.length) PV.sel = d.slides.length - 1; } }
+    catch (e) { if (PV.key === key) PV.err = e.message; }
+    PV.busy = false; drawPreview();
+  }, now ? 0 : 450);
+}
+const hex = c => /^[0-9A-Fa-f]{6}$/.test(c || '') ? '#' + c : 'transparent';
+function slideHTML(pg, d) {
+  const u = v => (v / d.w * 100).toFixed(3) + 'cqw';
+  const boxes = pg.boxes.map(b => {
+    const r = b.geom === 'ellipse' ? '50%' : b.geom === 'roundRect' ? u(Math.min(b.w * d.w, b.h * d.h) * 0.16667) : '0';
+    const just = b.anchor === 'ctr' ? 'center' : b.anchor === 'b' ? 'flex-end' : 'flex-start';
+    const paras = (b.paras || []).map(p => {
+      const pt = p.runs && p.runs[0] ? p.runs[0].pt : 18;
+      const runs = (p.runs || []).map(x => `<span style="font-family:'${esc(x.font)}',Inter,sans-serif;font-size:${u(x.pt)};font-weight:${x.bold ? 700 : 400};color:${hex(x.color)}${x.spacing ? ';letter-spacing:' + u(x.spacing) : ''}">${esc(x.text)}</span>`).join('');
+      return `<p class="pvp${p.bullet ? ' bul' : ''}" style="text-align:${p.align === 'ctr' ? 'center' : p.align === 'r' ? 'right' : 'left'};margin-bottom:${u(p.after || 0)};line-height:${p.bullet ? 1.26 : 1.14}${p.bullet ? `;padding-left:${u(pt * 1.15)};--bc:${hex(p.bullet)};--bs:${u(pt)}` : ''}">${runs || '&nbsp;'}</p>`;
+    }).join('');
+    return `<div class="pvb" style="left:${(b.x * 100).toFixed(3)}%;top:${(b.y * 100).toFixed(3)}%;width:${(b.w * 100).toFixed(3)}%;height:${(b.h * 100).toFixed(3)}%;background:${hex(b.fill)};border-radius:${r};justify-content:${just};padding:${u(b.inset || 0)}">${paras}</div>`;
+  }).join('');
+  return `<div class="pvs" style="aspect-ratio:${d.w}/${d.h};background:${hex(pg.bg)}">${boxes}</div>`;
+}
+function previewHTML() {
+  const d = PV.data;
+  if (!DK.sections.length) return `<h2>Preview</h2><p class="sempty">Add slides, or load the template, to see the deck here.</p>`;
+  if (!d) return `<h2>Preview</h2><p class="sempty">${PV.err ? esc(PV.err) : 'Laying out the slides…'}</p>`;
+  const n = d.slides.length, i = Math.min(PV.sel, n - 1);
+  return `<div class="dprev-h"><h2>Preview</h2><span class="note">${PV.busy ? 'Updating…' : `Slide ${i + 1} of ${n}`}</span><span class="gsp" style="flex:1"></span><button type="button" class="sbtn ghost sm2" data-ca="pv-nav" data-v="-1" aria-label="Previous slide"${i ? '' : ' disabled'}>‹</button><button type="button" class="sbtn ghost sm2" data-ca="pv-nav" data-v="1" aria-label="Next slide"${i < n - 1 ? '' : ' disabled'}>›</button></div>
+    <div class="dprev-main">${slideHTML(d.slides[i], d)}</div>${PV.err ? `<p class="smsg">${esc(PV.err)}</p>` : ''}
+    <div class="dthumbs${dtype()[2] ? ' tall' : ''}">${d.slides.map((pg, j) => `<button type="button" class="dthumb" data-ca="pv-go" data-v="${j}" aria-label="Slide ${j + 1}" aria-current="${j === i}"><b>${j + 1}</b>${slideHTML(pg, d)}</button>`).join('')}</div>
+    <p class="note" style="margin:8px 0 0">The downloaded PowerPoint matches this. Fonts can differ slightly in PowerPoint or Keynote if Barlow Condensed and Inter aren’t installed.</p>`;
+}
+function drawPreview() { const el = document.getElementById('dprev'); if (el) { const st = (el.querySelector('.dthumbs') || {}).scrollTop; el.innerHTML = previewHTML(); const t = el.querySelector('.dthumbs'); if (t && st) t.scrollTop = st; } }
+// which preview slide shows outline row i (cover and contents come first)
+function slideFor(i) {
+  if (dtype()[2]) return i;
+  const sig = DK.theme !== 'clean', n = deckBody().sections.length;
+  return i + 1 + (sig && n >= 5 ? 1 : 0);
+}
+
 function deckBody() {
   return { title: DK.title, type: DK.type, client: DK.client, theme: DK.theme, sections: DK.sections.map(s => ({ title: String(s.title || ''), points: (Array.isArray(s.points) ? s.points : String(s.points || '').split('\n')).map(p => p.trim()).filter(Boolean) })).filter(s => s.title || s.points.length) };
 }
@@ -242,6 +290,8 @@ document.addEventListener('click', e => {
   if (a === 'o-up' || a === 'o-dn') { const i = +b.dataset.i, j = a === 'o-up' ? i - 1 : i + 1, s = DK.sections; if (j < 0 || j >= s.length) return; [s[i], s[j]] = [s[j], s[i]]; return render(); }
   if (a === 'd-clear') { DK.sections = []; DK.title = ''; DK.msg = ''; DK.links = []; DK.blank = true; DK.tpl = ''; return render(); }
   if (a === 'd-tpl') { if (DK.edited && DK.sections.length && !confirm('Replace your slides with the template?')) return; DK.blank = false; loadTemplate(true); DK.msg = ''; return render(); }
+  if (a === 'pv-nav') { PV.sel = Math.max(0, PV.sel + +b.dataset.v); return drawPreview(); }
+  if (a === 'pv-go') { PV.sel = +b.dataset.v; return drawPreview(); }
   if (a === 'd-pptx') return deckPPTX();
   if (a === 'd-drive') return deckDrive();
 });
@@ -252,9 +302,11 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => {
   const t = e.target; if (!t.dataset) return;
-  if (t.dataset.dk) { DK[t.dataset.dk] = t.value; if (t.dataset.dk === 'title') DK.edited = true; return; }
-  if (t.dataset.oi !== undefined) { DK.edited = true; const s = DK.sections[+t.dataset.oi]; if (s) s[t.dataset.of] = t.dataset.of === 'points' ? t.value.split('\n') : t.value; }
+  if (t.dataset.dk) { DK[t.dataset.dk] = t.value; if (t.dataset.dk === 'title') DK.edited = true; queuePreview(); return; }
+  if (t.dataset.oi !== undefined) { DK.edited = true; setTimeout(queuePreview); const s = DK.sections[+t.dataset.oi]; if (s) s[t.dataset.of] = t.dataset.of === 'points' ? t.value.split('\n') : t.value; }
 });
 
+document.addEventListener('focusin', e => { const t = e.target; if (t.dataset && t.dataset.oi !== undefined && document.getElementById('dprev')) { const j = slideFor(+t.dataset.oi); if (PV.data && j < PV.data.slides.length && PV.sel !== j) { PV.sel = j; drawPreview(); } else PV.sel = j; } });
 window.AMC = { pages: { ai: pClaude, skills: pSkills, decks: pDecks }, connCards, parseOutline };
 }
+

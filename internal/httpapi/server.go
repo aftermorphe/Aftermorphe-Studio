@@ -196,6 +196,7 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("GET /api/skills", s.skillsList)
 	api.HandleFunc("POST /api/skills/import", s.skillsImport)
 	api.HandleFunc("POST /api/decks/pptx", s.deckPPTX)
+	api.HandleFunc("POST /api/decks/preview", s.deckPreview)
 	api.HandleFunc("POST /api/decks/drive", s.deckDrive)
 	api.HandleFunc("GET /api/images/usage", s.imagesUsage)
 	api.HandleFunc("POST /api/images/generate", s.imagesGenerate)

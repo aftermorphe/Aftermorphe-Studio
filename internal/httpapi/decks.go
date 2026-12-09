@@ -134,6 +134,27 @@ func (s *server) brandDeck(d *pptx.Deck) {
 	d.Contact = c
 }
 
+// POST /api/decks/preview: the slide layout for drawing in Studio.
+func (s *server) deckPreview(w http.ResponseWriter, r *http.Request) {
+	var in deckIn
+	if err := readJSON(w, r, &in, 512<<10); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	d, _, err := in.deck()
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.brandDeck(&d)
+	pv, err := pptx.Preview(d)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, pv)
+}
+
 // ---- build ----
 
 func (s *server) deckPPTX(w http.ResponseWriter, r *http.Request) {
