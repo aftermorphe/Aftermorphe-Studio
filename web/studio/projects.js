@@ -120,7 +120,8 @@ const KICON = {
   suno: ['<path d="M9 18V6l10-2v12"/><circle cx="6.5" cy="18" r="2.5"/><circle cx="16.5" cy="16" r="2.5"/>', 'peach'],
   seedance: ['<rect x="3.5" y="6" width="12" height="12" rx="2.5"/><path d="M15.5 10l5-3v10l-5-3z"/>', 'sage'],
 };
-function keyIcon(p, i) { const g = KICON[p.id]; return g ? window.AMCat.glyph(g[0], g[1]) : window.AMCat.mono(p.name, i); }
+const KBRAND = { meta: 'meta', google: 'googlegemini', elevenlabs: 'elevenlabs', razorpay: 'razorpay', suno: 'suno', seedance: 'bytedance' };
+function keyIcon(p, i) { const B = window.AMBrand, b = KBRAND[p.id]; if (B && b && B.has(b)) return B.tile(b); const g = KICON[p.id]; return g ? window.AMCat.glyph(g[0], g[1]) : window.AMCat.mono(p.name, i); }
 function keySub(p) {
   const f = p.fields.find(x => x.secret) || p.fields[0];
   if (!p.ready) return 'API key · Not set';

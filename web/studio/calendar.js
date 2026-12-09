@@ -159,11 +159,11 @@ function drawer(ev) {
     <h3>${esc(ev.title || '(no title)')}</h3>
     <p class="caldt">${ico('clock')}<span>${when}</span></p>
     ${!ev.allDay && ev.private && ev.private.amGuestTZ && ev.private.amGuestTZ !== TZ ? `<p class="caldt">${ico('user')}<span>${esc(inZone(ev.start, ev.private.amGuestTZ).day)}, ${esc(clock(inZone(ev.start, ev.private.amGuestTZ).h, inZone(ev.start, ev.private.amGuestTZ).m))} for ${esc(ev.private.amGuest ? ev.private.amGuest.split(' ')[0] : 'the guest')} <small class="note">(${esc(zoneOf(ev.private.amGuestTZ).city)})</small></span></p>` : ''}
-    ${ev.meetLink ? `<p class="caldt">${ico('video')}<span><a href="${esc(ev.meetLink)}" target="_blank" rel="noopener">${esc(ev.meetLink.replace('https://', ''))}</a></span></p>` : ''}
+    ${ev.meetLink ? `<p class="caldt">${(window.AMBrand && AMBrand.icon('googlemeet')) || ico('video')}<span><a href="${esc(ev.meetLink)}" target="_blank" rel="noopener">${esc(ev.meetLink.replace('https://', ''))}</a></span></p>` : ''}
     ${ev.guests && ev.guests.length ? `<div class="calguests">${ev.guests.map(g => `<div>${ico('user')}<span>${esc(g.name || g.email)}${g.name ? `<small>${esc(g.email)}</small>` : ''}</span>${pill(...(RSVP[g.response] || RSVP.needsAction))}</div>`).join('')}</div>` : ''}
     ${ev.description ? `<p class="caldesc">${esc(ev.description).replace(/\n/g, '<br>')}</p>` : ''}
     <p class="note">${studio ? `Booked from Studio${branded ? ' with Aftermorphe’s invitation' : ''}.` : 'Added in Google Calendar.'}${!ev.busy ? ' Marked as free time, so it doesn’t block bookings.' : ''}</p>
-    <div class="row calacts">${ev.meetLink && !past ? `<a class="sbtn" href="${esc(ev.meetLink)}" target="_blank" rel="noopener">Join Meet</a><button type="button" class="sbtn ghost" data-pa="copy" data-v="${esc(ev.meetLink)}">${ico('copy')} Copy link</button>` : ''}<a class="sbtn ghost" href="${esc(ev.link)}" target="_blank" rel="noopener">Open in Google ${ico('ext')}</a></div>
+    <div class="row calacts">${ev.meetLink && !past ? `<a class="sbtn" href="${esc(ev.meetLink)}" target="_blank" rel="noopener">${(window.AMBrand && AMBrand.icon('googlemeet')) || ''} Join Meet</a><button type="button" class="sbtn ghost" data-pa="copy" data-v="${esc(ev.meetLink)}">${ico('copy')} Copy link</button>` : ''}<a class="sbtn ghost" href="${esc(ev.link)}" target="_blank" rel="noopener">${(window.AMBrand && AMBrand.icon('googlecalendar')) || ''} Open in Google Calendar ${ico('ext')}</a></div>
     ${ev.organizer && !ev.allDay && !past && !S.act ? `<div class="row calacts"><button type="button" class="sbtn ghost" data-cal="act" data-v="move">Reschedule</button><button type="button" class="sbtn ghost warn" data-cal="act" data-v="cancel">Cancel call</button></div>` : ''}
     ${!ev.organizer ? '<p class="note">Someone else organised this, so it can only be changed by them.</p>' : ''}${act}</aside>`;
 }
@@ -252,7 +252,7 @@ function drawModal() {
     <div id="calbslots"></div>
     <label class="ivf"><span>Guest’s time zone <small class="note" id="calgtzsrc">${esc(f.gtzSrc || 'The invite leads with their local time')}</small></span><select data-calb="gtz">${Z.zones.map(z => `<option value="${esc(z.id)}"${z.id === f.gtz ? ' selected' : ''}>${esc(z.label)}${z.city !== z.label ? ' · ' + esc(z.city) : ''} · ${esc(guestTime(todayIST(), ist(new Date()).h.toString().padStart(2, '0') + ':' + String(ist(new Date()).m).padStart(2, '0'), z.id).text)} now</option>`).join('')}</select></label>
     <label class="ivf"><span>What you’ll cover <small class="note">one point per line</small></span><textarea data-calb="agenda" rows="3" maxlength="1200">${esc(f.agenda)}</textarea></label>
-    <div class="calopts"><label class="psw"><input type="checkbox" data-calb="meet"${f.meet ? ' checked' : ''}><i aria-hidden="true"></i><span>Google Meet link</span></label>
+    <div class="calopts"><label class="psw"><input type="checkbox" data-calb="meet"${f.meet ? ' checked' : ''}><i aria-hidden="true"></i><span>${(window.AMBrand && AMBrand.icon('googlemeet')) || ''} Google Meet link</span></label>
       <div class="pbill" role="group" aria-label="Invitation"><button type="button" data-cal="style" data-v="branded" aria-pressed="${f.style === 'branded'}">Aftermorphe invite</button><button type="button" data-cal="style" data-v="google" aria-pressed="${f.style === 'google'}">Google invite</button></div></div>
   </div><div class="calm-pv" id="calbpv"></div></div>
   <div class="calm-f" id="calbfoot"></div></div>`;
