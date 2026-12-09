@@ -110,7 +110,12 @@ func TestCalendarBookingNoDoubleBookCancelMove(t *testing.T) {
 	})
 	e.login(t)
 	day := time.Now().In(agencyLoc()).AddDate(0, 0, 2).Format("2006-01-02")
-	book := map[string]any{"title": "Minted × Aftermorphe", "date": day, "time": "11:00", "minutes": 30, "attendees": []string{"riya@minted.in"}, "guestName": "Riya Sen", "guestTZ": "Europe/London", "description": "Goals\nBudget"}
+	book := map[string]any{"title": "Minted × Aftermorphe", "date": day, "time": "11:00", "minutes": 30, "attendees": []string{"riya@minted.in"}, "guestName": "Riya Sen", "description": "Goals\nBudget"}
+
+	// The client's country gives their time zone.
+	if resp, _ := e.do(t, "POST", "/api/c/clients", map[string]any{"name": "Minted", "email": "riya@minted.in", "country": "United Kingdom"}, true); resp.StatusCode >= 300 {
+		t.Fatalf("client: %d", resp.StatusCode)
+	}
 
 	// Preview renders the same template that is sent.
 	resp, out := e.do(t, "POST", "/api/calendar/preview", book, true)
@@ -121,6 +126,9 @@ func TestCalendarBookingNoDoubleBookCancelMove(t *testing.T) {
 	resp, out = e.do(t, "POST", "/api/google/meet", book, true)
 	if resp.StatusCode != 200 || out["meetLink"] != "https://meet.google.com/ev1" {
 		t.Fatalf("book: %d %v", resp.StatusCode, out)
+	}
+	if sub := subjectOf(f.mails[0]); !strings.HasSuffix(sub, "London time") {
+		t.Fatalf("invite should lead with the client's time: %q", sub)
 	}
 	if f.updates[0] != "none" || len(f.mails) != 1 {
 		t.Fatalf("branded invite must replace Google's: %v %d", f.updates, len(f.mails))

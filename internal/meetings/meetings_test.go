@@ -63,7 +63,7 @@ func TestEmailAndInvite(t *testing.T) {
 		Website: "https://aftermorphe.com", Start: time.Date(2026, 12, 10, 11, 0, 0, 0, ist), Minutes: 30, TZ: "Asia/Kolkata", GuestTZ: "Europe/London",
 		MeetLink: "https://meet.google.com/abc-defg-hij", UID: "e1@google.com"}
 	h := d.HTML()
-	for _, want := range []string{"Meeting confirmed", "Hi Riya,", "Aftermorphe × &lt;Minted&gt;", "Thursday, 10 December 2026", "11:00 am – 11:30 am", "India Standard Time (GMT+5:30)", "5:30 am – 6:00 am London time (GMT+0)", "Join with Google Meet", "Budget", "Warm regards"} {
+	for _, want := range []string{"Meeting confirmed", "Hi Riya,", "Aftermorphe × &lt;Minted&gt;", "Thursday, 10 December 2026", "5:30 am – 6:00 am", "London time (GMT+0)", "That’s 11:00 am – 11:30 am in India (IST)", "Join with Google Meet", "Budget", "Warm regards"} {
 		if !strings.Contains(h, want) {
 			t.Errorf("html lacks %q", want)
 		}
@@ -71,8 +71,20 @@ func TestEmailAndInvite(t *testing.T) {
 	if strings.Contains(h, "<Minted>") {
 		t.Fatal("title must be escaped")
 	}
-	if !strings.HasPrefix(d.Subject(), "Invitation: Aftermorphe × <Minted>, Thu 10 Dec at 11:00 am") {
+	if d.Subject() != "Invitation: Aftermorphe × <Minted>, Thu 10 Dec at 5:30 am London time" {
 		t.Fatalf("subject %q", d.Subject())
+	}
+	// A guest in India sees India time only.
+	in := d
+	in.GuestTZ = "Asia/Kolkata"
+	if h := in.HTML(); !strings.Contains(h, "11:00 am – 11:30 am") || strings.Contains(h, "in India (IST)") || in.Subject() != "Invitation: Aftermorphe × <Minted>, Thu 10 Dec at 11:00 am IST" {
+		t.Fatalf("india guest: %s", in.Subject())
+	}
+	// A New York guest's date can be the day before.
+	ny := d
+	ny.GuestTZ, ny.Start = "America/New_York", time.Date(2026, 12, 10, 9, 0, 0, 0, ist)
+	if h := ny.HTML(); !strings.Contains(h, "Wednesday, 9 December 2026") || !strings.Contains(h, "10:30 pm – 11:00 pm") || !strings.Contains(h, "That’s Thursday, 10 December 2026, 9:00 am – 9:30 am") {
+		t.Fatal("new york guest")
 	}
 	ics, method := d.ICS(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC))
 	for _, want := range []string{"METHOD:REQUEST", "UID:e1@google.com", "DTSTART:20261210T053000Z", "DTEND:20261210T060000Z", "ATTENDEE;CN=Riya Sen", "mailto:riya@minted.in", "ORGANIZER;CN=Sagnik · Aftermorphe:mailto:hi@aftermorphe.com", "SUMMARY:Aftermorphe × <Minted>"} {
