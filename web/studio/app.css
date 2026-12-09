@@ -781,3 +781,8 @@ h2.psec{font:700 30px/1.1 var(--hd);margin:0}
 .calslot small{font:500 11px var(--tx);color:var(--mute)}
 .calslot.on small{color:var(--on);opacity:.75}
 .calslot.odd{border-style:dashed}
+/* Decks: template banner */
+.dtpl{display:grid;grid-template-columns:minmax(0,360px) 1fr;gap:18px;align-items:center;margin-top:16px;padding:14px;border:1px solid var(--line);border-radius:18px;background:var(--bg)}
+.dtpl img{width:100%;height:auto;border-radius:12px;display:block}
+.dtpl b{font-size:16px}.dtpl .note{margin:6px 0 0;line-height:1.5}
+@media (max-width:860px){.dtpl{grid-template-columns:1fr}}

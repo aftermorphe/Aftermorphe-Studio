@@ -111,12 +111,27 @@ func (s *server) buildDeck(w http.ResponseWriter, r *http.Request) (deckIn, pptx
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return in, d, dt, nil, false
 	}
+	s.brandDeck(&d)
 	b, err := pptx.Build(d)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return in, d, dt, nil, false
 	}
 	return in, d, dt, b, true
+}
+
+// brandDeck adds the agency's tagline and contact lines (from Business
+// details) for the cover and the closing slide.
+func (s *server) brandDeck(d *pptx.Deck) {
+	b := s.bizRec()
+	d.Tagline = "Your brand, after the morph."
+	var c []string
+	for _, v := range []string{str(b["email"]), str(b["phone"]), strings.TrimPrefix(strings.TrimPrefix(strings.TrimSuffix(s.PublicURL, "/"), "https://"), "http://")} {
+		if v = strings.TrimSpace(v); v != "" && !strings.Contains(v, "localhost") {
+			c = append(c, v)
+		}
+	}
+	d.Contact = c
 }
 
 // ---- build ----

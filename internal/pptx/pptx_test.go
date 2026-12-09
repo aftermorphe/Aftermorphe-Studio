@@ -53,7 +53,7 @@ func TestBuildIsValidPackage(t *testing.T) {
 				}
 			}
 		}
-		want := 5 // cover + 4
+		want := 6 // cover + 4 + closing (Signature)
 		if car {
 			want = 4
 		}

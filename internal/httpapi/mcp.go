@@ -1000,6 +1000,7 @@ func (s *server) toolDeck(ctx context.Context, a map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	s.brandDeck(&d)
 	b, err := pptx.Build(d)
 	if err != nil {
 		return nil, err

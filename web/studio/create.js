@@ -9,10 +9,80 @@ const $ = q => document.querySelector(q);
 const render = () => P.render();
 
 const CN = { info: null, show: false };
-const DK = { title: '', type: 'proposal', client: '', theme: 'aftermorphe', sections: [], busy: '', msg: '', links: [], paste: false };
+const DK = { title: '', type: 'proposal', client: '', theme: 'aftermorphe', sections: [], busy: '', msg: '', links: [], paste: false, tpl: '', edited: false, blank: false };
 let SK = null;
 const DTYPES = [['proposal', 'Proposal & deliverables', 0], ['plan', 'Business plan deck', 0], ['services', 'Services overview deck', 0], ['report', 'Monthly report deck', 0], ['carousel', 'Instagram carousel', 1]];
-const THEMES = [['aftermorphe', 'Aftermorphe (warm, yellow accent)'], ['clean', 'Clean (white, blue accent)'], ['midnight', 'Midnight (dark, yellow accent)']];
+const THEMES = [['aftermorphe', 'Aftermorphe Signature (cream and yellow)'], ['midnight', 'Aftermorphe Midnight (dark)'], ['clean', 'Clean (plain white, blue accent)']];
+
+// Default Aftermorphe templates, one per kind of deck. The Signature design
+// reads the outline as written: a slide with no points is a section divider;
+// "2,400 — followers" points become big numbers; "Month 1 — …" a timeline;
+// "Heading — text" points (3 or 4) become cards; "Name — ₹price — what's in it"
+// under an Investment title become price cards; one point is a statement.
+function inr(v) { return '₹' + Number(v || 0).toLocaleString('en-IN'); }
+function pkgLines() {
+  const pk = (P.D().prices || []).filter(p => p.kind === 'Package' && !p.hidden && +p.inr > 0 && !['site', 'ad'].includes(p.id));
+  const order = ['launch', 'grow', 'scale'];
+  pk.sort((a, b) => ((order.indexOf(a.id) + 1) || 9) - ((order.indexOf(b.id) + 1) || 9));
+  const desc = p => String(p.desc || '').split(/[;\n]/).map(x => x.trim()).filter(Boolean).slice(0, 3).join(', ');
+  const list = pk.slice(0, 3).map(p => `${p.name} — ${inr(p.inr)}/mo — ${desc(p) || ({ launch: 'Content and a monthly calendar', grow: 'Content, Meta ads and a monthly report', scale: 'Everything in Grow plus UGC ads and SEO' })[p.id] || 'What’s included, on request'}${p.id === 'grow' ? ' (recommended)' : ''}`);
+  return list.length >= 2 ? list : ['Launch — ₹25,000/mo — Content and a monthly calendar', 'Grow — ₹45,000/mo — Content, Meta ads and a monthly report (recommended)', 'Scale — ₹80,000/mo — Everything in Grow plus UGC ads and SEO'];
+}
+function template(type, client) {
+  const c = client || 'your business';
+  const T = {
+    proposal: { title: `Growth proposal for ${c}`, s: [
+      ['Where you are today', ['2,400 — Instagram followers, posting twice a month', '1.2% — average engagement rate', '₹0 — spent on ads in the last 90 days']],
+      ['What we heard from you', ['Weekdays are quiet even though weekends sell out', 'Most new customers come through friends, not online', 'You want more enquiries without more admin', 'There’s no time in the team to post regularly']],
+      ['Our approach', []],
+      ['The big idea', [`Make ${c} the first name people think of, not just the one they stumble on.`]],
+      ['What we’ll do', ['Content — 8 carousels and 4 reels a month, made around your best sellers', 'Ads — Meta campaigns aimed at people near you who are ready to buy', 'Reviews and SEO — more Google reviews and pages that show up in search']],
+      ['Timeline', ['Month 1 — Audit, brand kit and the first month of content', 'Month 2 — Ads go live; we test three offers', 'Month 3 — Scale what works and cut what doesn’t']],
+      ['Investment', pkgLines()],
+      ['Next steps', ['Kick-off call this week', 'Share access to Instagram and Meta Ads', 'Approve the first content calendar', 'First posts go live within 10 days']],
+    ] },
+    plan: { title: `Growth plan for ${c}`, s: [
+      ['Where you are today', ['2,400 — followers on Instagram', '18 — enquiries a month', '₹0 — monthly ad spend']],
+      ['Goals for the next six months', ['Awareness — be known in your area and your niche', 'Enquiries — a steady flow of qualified leads every week', 'Sales — turn enquiries into repeat customers']],
+      ['The plan', []],
+      ['Channels', ['Instagram — content that shows the product and the people', 'Meta ads — local campaigns with clear offers', 'Google — reviews, Business Profile and SEO pages', 'WhatsApp — fast replies and follow-ups']],
+      ['90-day roadmap', ['Month 1 — Foundations: brand kit, tracking and content system', 'Month 2 — Launch: ads live and weekly content', 'Month 3 — Scale: double down on what converts']],
+      ['What success looks like', ['3x — enquiries a month', '₹4 — back for every ₹1 spent on ads', '10k — engaged followers']],
+      ['Next steps', ['Agree goals and budget', 'Share account access', 'Kick-off within a week']],
+    ] },
+    services: { title: 'What Aftermorphe does', s: [
+      ['Who we are', ['A growth studio in Kolkata making AI ads, content, SEO and websites that bring in customers.']],
+      ['What we do', ['AI ads — Campaign images and videos made fast, tested weekly', 'Content — Carousels and reels in your brand’s voice', 'SEO — Pages and articles that rank and convert', 'Websites — Fast sites built to turn visits into enquiries']],
+      ['How we work', ['Step 1 — Audit: where you are and what’s holding you back', 'Step 2 — Plan: goals, channels and a 90-day roadmap', 'Step 3 — Create: content and ads, every week', 'Step 4 — Grow: monthly reports and sharper tests']],
+      ['Results for clients', ['3.4x — more enquiries in 90 days', '42% — lower cost per lead', '120+ — campaigns shipped']],
+      ['Packages', pkgLines()],
+      ['Let’s talk', ['Book a free 20-minute call', 'Get a ₹999 Instagram and ads audit', 'Or just reply with your goals']],
+    ] },
+    report: { title: `${c}: monthly report`, s: [
+      ['This month at a glance', ['48k — accounts reached', '3.1% — engagement rate', '64 — new enquiries']],
+      ['What worked', ['Reels with a face in the first second', 'The weekday breakfast offer ad', 'Posting at 7 pm on weekdays']],
+      ['What didn’t', ['Text-heavy carousels', 'Weekend ads with a broad audience']],
+      ['Ads', ['₹18,000 — spent', '₹281 — cost per lead', '3.6x — return on ad spend']],
+      ['Top posts', ['Behind the counter — 9.2k reach, 410 saves', 'Customer story — 7.8k reach, 96 shares', 'New menu — 6.1k reach, 38 enquiries']],
+      ['Next month’s plan', ['Week 1 — Shoot four new reels', 'Week 2 — Launch the office catering ad', 'Week 3 — Test two new hooks', 'Week 4 — Review and report']],
+    ] },
+    carousel: { title: 'Why your ads stopped working', s: [
+      ['Why your ads stopped working', ['Swipe →']],
+      ['Your hook is too slow', ['People decide in under two seconds', 'Lead with the result, not your logo']],
+      ['You’re talking to everyone', ['Pick one customer and one problem', 'Write the ad to them']],
+      ['Your offer is vague', ['“Quality service” isn’t an offer', 'Make it specific, timed and easy to say yes to']],
+      ['You stop testing too soon', ['Run three versions for a week', 'Keep the winner, kill the rest']],
+      ['Want us to check yours?', ['Comment MORPHE', 'or DM us for a ₹999 ads audit']],
+    ] },
+  };
+  const t = T[type] || T.proposal;
+  return { title: t.title, sections: t.s.map(([title, points]) => ({ title, points: points.slice() })) };
+}
+function loadTemplate(force) {
+  if (!force && (DK.sections.length || DK.blank)) return;
+  const t = template(DK.type, DK.client);
+  DK.title = t.title; DK.sections = t.sections; DK.tpl = DK.type; DK.edited = false; DK.links = [];
+}
 const copy = (v, what) => navigator.clipboard ? navigator.clipboard.writeText(v).then(() => toast((what || 'Copied') + '.'), () => toast('Couldn’t copy. Select it and copy by hand.')) : toast('Select it and copy by hand.');
 
 async function loadInfo() { try { CN.info = await api('GET', '/api/connector'); } catch (e) { toast(e.message); } if (P.page() === 'ai') safeRender(); }
@@ -100,6 +170,7 @@ function parseOutline(text) {
   return { title, sections: out.slice(0, 30) };
 }
 function pDecks() {
+  loadTemplate(false);
   const dt = dtype(), opts = (list, cur) => list.map(([v, l]) => `<option value="${esc(v)}"${cur === v ? ' selected' : ''}>${esc(l)}</option>`).join('');
   const designs = [...P.D().designs].sort((a, b) => String(b.created || '').localeCompare(String(a.created || '')));
   const S = DK.sections;
@@ -111,9 +182,10 @@ function pDecks() {
     <label>Style<select data-dk="theme">${opts(THEMES, DK.theme)}</select></label>
     <label><span>&nbsp;</span><button type="button" class="sbtn ghost" data-ca="d-paste-toggle">${DK.paste ? 'Close paste box' : 'Paste an outline from Claude'}</button></label></div>
     ${DK.paste ? `<div class="dform" style="margin-top:10px"><label class="full">Outline<textarea id="dPaste" placeholder="# Growth plan for Sunrise Bakery&#10;Where you are today&#10;- 2,400 followers&#10;- No reviews plan&#10;Our approach&#10;- Meta ads&#10;- 8 carousels a month"></textarea></label></div><div class="row3"><button type="button" class="sbtn" data-ca="d-paste">Use this outline</button><span class="note">Slide titles on their own lines, points starting with “-”.</span></div>` : ''}
+    <div class="dtpl"><img src="/studio/deck-preview.jpg" alt="Aftermorphe Signature deck: dark cover, contents, big-number cards, section divider, price cards and closing slide" loading="lazy"><div><b>${DK.tpl && !DK.edited ? 'Aftermorphe template loaded' : 'Aftermorphe Signature design'}</b><p class="note">${dt[2] ? 'Edit the slides below: slide 1 is the hook, the last is the call to action.' : 'Edit the words below and the design follows: a slide with no points becomes a yellow section divider; “2,400 — followers” points become big numbers; “Month 1 — …” a timeline; “Heading — text” (3 or 4) cards; “Name — ₹price — what’s in it” under an Investment title, price cards; one point, a statement. Studio adds the cover, contents and a thank-you slide with your contact details.'}</p><div class="row3" style="margin:6px 0 0"><button type="button" class="sbtn ghost sm2" data-ca="d-tpl">${DK.sections.length ? 'Reset to the template' : 'Load the template'}</button>${DK.sections.length ? '<button type="button" class="sbtn ghost sm2" data-ca="d-clear">Start blank</button>' : ''}</div></div></div>
     <h2 style="margin-top:18px">Slides</h2>${S.length ? `<div class="olist">${S.map((s, i) => `<div class="osec"><div class="ohd"><b>${dt[2] ? i + 1 : i + 2}</b><input data-oi="${i}" data-of="title" value="${esc(s.title || '')}" aria-label="Slide ${i + 1} title" maxlength="160"><button type="button" data-ca="o-up" data-i="${i}" aria-label="Move up">↑</button><button type="button" data-ca="o-dn" data-i="${i}" aria-label="Move down">↓</button><button type="button" data-ca="o-rm" data-i="${i}" aria-label="Remove slide">✕</button></div><textarea data-oi="${i}" data-of="points" aria-label="Slide ${i + 1} points, one per line" placeholder="One point per line">${esc((s.points || []).join('\n'))}</textarea></div>`).join('')}</div>` : '<p class="sempty">No slides yet. Add some, or paste an outline.</p>'}
-    <p class="note" style="margin:8px 0 0">${dt[2] ? 'Slide 1 is the hook; the last slide is the call to action. 1080×1350 portrait.' : 'Studio adds a cover slide from the title. 16:9.'}</p>
-    <div class="row3"><button type="button" class="sbtn ghost" data-ca="o-add">+ Add slide</button><button type="button" class="sbtn" data-ca="d-pptx"${DK.busy || !S.length ? ' disabled' : ''}>Download PowerPoint</button>${G.connected ? `<button type="button" class="sbtn ghost" data-ca="d-drive"${DK.busy || !S.length ? ' disabled' : ''}>Save to Drive</button>` : ''}${S.length ? '<button type="button" class="sbtn ghost" data-ca="d-clear">Clear</button>' : ''}</div>
+    <p class="note" style="margin:8px 0 0">${dt[2] ? '1080×1350 portrait slides.' : '16:9 slides. Opens in PowerPoint, Keynote and Google Slides.'}</p>
+    <div class="row3"><button type="button" class="sbtn ghost" data-ca="o-add">+ Add slide</button><button type="button" class="sbtn" data-ca="d-pptx"${DK.busy || !S.length ? ' disabled' : ''}>Download PowerPoint</button>${G.connected ? `<button type="button" class="sbtn ghost" data-ca="d-drive"${DK.busy || !S.length ? ' disabled' : ''}>Save to Drive</button>` : ''}</div>
     <p class="smsg" id="dmsg">${esc(DK.msg)}</p>${DK.links.map(l => `<a class="sbtn ghost sm2" style="margin:4px 6px 0 0" href="${esc(l[1])}" target="_blank" rel="noopener">${esc(l[0])}</a>`).join('')}</div>
     <div class="spanel"><h2>Your designs</h2>${designs.length ? `<div class="slist">${designs.map(x => `<div class="sitem">${pill(x.type || 'Design', 'peach')}<span style="flex:1;min-width:0"><b>${esc(x.title || 'Untitled')}</b> <small style="margin:0">${esc(x.client || 'Aftermorphe')} · ${fdt(x.created)}${x.slides ? ' · ' + esc(x.slides) + ' slides' : ''}</small></span>${x.file ? `<a class="sbtn ghost sm2" href="${esc(x.file)}" target="_blank" rel="noopener">Open in Drive</a>` : ''}</div>`).join('')}</div>` : '<p class="sempty">Decks saved to Drive, from here or by Claude, are listed here.</p>'}</div>`;
 }
@@ -163,24 +235,25 @@ document.addEventListener('click', e => {
     const o = parseOutline(($('#dPaste') || {}).value || '');
     if (!o.sections.length) return toast('No slides found. Put each slide title on its own line.');
     if (o.title) DK.title = o.title;
-    DK.sections = o.sections; DK.paste = false; DK.msg = `${o.sections.length} slides ready. Check them, then build.`; DK.links = []; return render();
+    DK.sections = o.sections; DK.paste = false; DK.edited = true; DK.tpl = ''; DK.msg = `${o.sections.length} slides ready. Check them, then build.`; DK.links = []; return render();
   }
-  if (a === 'o-add') { DK.sections.push({ title: '', points: [] }); return render(); }
+  if (a === 'o-add') { DK.edited = true; DK.sections.push({ title: '', points: [] }); return render(); }
   if (a === 'o-rm') { DK.sections.splice(+b.dataset.i, 1); return render(); }
   if (a === 'o-up' || a === 'o-dn') { const i = +b.dataset.i, j = a === 'o-up' ? i - 1 : i + 1, s = DK.sections; if (j < 0 || j >= s.length) return; [s[i], s[j]] = [s[j], s[i]]; return render(); }
-  if (a === 'd-clear') { DK.sections = []; DK.title = ''; DK.msg = ''; DK.links = []; return render(); }
+  if (a === 'd-clear') { DK.sections = []; DK.title = ''; DK.msg = ''; DK.links = []; DK.blank = true; DK.tpl = ''; return render(); }
+  if (a === 'd-tpl') { if (DK.edited && DK.sections.length && !confirm('Replace your slides with the template?')) return; DK.blank = false; loadTemplate(true); DK.msg = ''; return render(); }
   if (a === 'd-pptx') return deckPPTX();
   if (a === 'd-drive') return deckDrive();
 });
 document.addEventListener('change', e => {
   const t = e.target, a = t.dataset && t.dataset.ca;
   if (a === 'skill-import') { const fl = [...t.files]; t.value = ''; return importSkills(fl); }
-  if (t.dataset && t.dataset.dk) { DK[t.dataset.dk] = t.value; if (t.dataset.dk === 'type') render(); }
+  if (t.dataset && t.dataset.dk) { DK[t.dataset.dk] = t.value; if ((t.dataset.dk === 'type' || t.dataset.dk === 'client') && DK.tpl && !DK.edited) loadTemplate(true); if (t.dataset.dk === 'type' || t.dataset.dk === 'client') render(); }
 });
 document.addEventListener('input', e => {
   const t = e.target; if (!t.dataset) return;
-  if (t.dataset.dk) { DK[t.dataset.dk] = t.value; return; }
-  if (t.dataset.oi !== undefined) { const s = DK.sections[+t.dataset.oi]; if (s) s[t.dataset.of] = t.dataset.of === 'points' ? t.value.split('\n') : t.value; }
+  if (t.dataset.dk) { DK[t.dataset.dk] = t.value; if (t.dataset.dk === 'title') DK.edited = true; return; }
+  if (t.dataset.oi !== undefined) { DK.edited = true; const s = DK.sections[+t.dataset.oi]; if (s) s[t.dataset.of] = t.dataset.of === 'points' ? t.value.split('\n') : t.value; }
 });
 
 window.AMC = { pages: { ai: pClaude, skills: pSkills, decks: pDecks }, connCards, parseOutline };

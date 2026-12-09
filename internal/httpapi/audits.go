@@ -700,6 +700,7 @@ func (s *server) makeAuditDeck(ctx context.Context, rec coll.Rec) (string, coll.
 		who = "@" + h
 	}
 	d := pptx.Deck{Title: strings.TrimSuffix("Instagram & ads audit: "+who, ": "), Label: "Audit", Subtitle: sub, Footer: "AFTERMORPHE", Date: time.Now().In(ist), Theme: pptx.ThemeNamed("aftermorphe"), Slides: sl}
+	s.brandDeck(&d)
 	b, err := pptx.Build(d)
 	if err != nil {
 		return "", nil, err
