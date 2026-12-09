@@ -137,16 +137,10 @@ function keyDetail(p) {
     ${m ? `<p class="kymsg ${m.ok ? 'ok' : 'bad'}" role="status">${esc(m.text)}</p>` : ''}
     <p class="note" style="margin-top:16px">${KY.data.persistent ? 'Kept in Google Secret Manager. Studio only shows the last 4 characters, and a new key works straight away.' : 'Keys pasted here last until the server restarts: set INTEGRATIONS_SECRET on Cloud Run to keep them in Secret Manager.'} A key saved here replaces the same key set as a server setting; remove it to go back to the server setting.</p>`;
 }
-function pKeys() {
-  if (!KY.data && !KY.err) { loadKeys(); return hd('API', 'integrations', 'Loading…'); }
-  if (KY.err) return hd('API', 'integrations', '') + `<div class="spanel"><p>${esc(KY.err)}</p></div>`;
-  const items = KY.data.providers.map((p, i) => ({ id: p.id, name: p.name, on: p.ready, icon: keyIcon(p, i), sub: keySub(p),
-    meta: p.caps.map(c => esc(c.label) + (c.live ? '' : ' (coming)')).join(' · '), pill: p.ready ? ['Ready', 'sage'] : ['No key', ''], q: p.blurb, detail: () => keyDetail(p) }));
-  return (KY.data.persistent ? '' : `<p class="adminnote">Keys pasted here last until the server restarts: set INTEGRATIONS_SECRET on Cloud Run to keep them in Secret Manager.</p>`) + window.AMCat.page({
-    key: 'keys', kicker: 'API', title: 'integrations', sub: 'Keys for Studio’s image, video, voice, music and Meta tools. Studio only ever shows their last 4 characters.', items,
-    actions: `<button type="button" class="sbtn ghost" data-pa="go" data-p="conn">Connections</button>`,
-    tabs: [['all', 'All'], ['ready', 'Ready', i => i.on], ['none', 'No key', i => !i.on]],
-    groups: [['In use', i => i.on], ['Available', i => !i.on]] });
+function keyItems() {
+  if (!KY.data) return null;
+  return KY.data.providers.map((p, i) => ({ id: p.id, name: p.name, on: p.ready, icon: keyIcon(p, i), sub: keySub(p),
+    meta: p.caps.map(c => esc(c.label) + (c.live ? '' : ' (coming)')).join(' · '), pill: p.ready ? ['Ready', 'sage'] : ['No key', ''], q: p.blurb + ' api key', detail: () => keyDetail(p) }));
 }
 async function keyAct(a, id) {
   if (a === 'clear' && KY.busy !== id + ':confirm') { KY.busy = id + ':confirm'; render(); setTimeout(() => { if (KY.busy === id + ':confirm') { KY.busy = ''; render(); } }, 4000); return; }
@@ -189,7 +183,7 @@ document.addEventListener('change', e => {
 }));
 
 window.AMC.pages.project = pProject;
-window.AMC.pages.keys = pKeys;
+window.AMC.keyItems = keyItems;
 window.AMC.keysData = () => KY.data;
 window.AMC.loadKeys = () => { if (!KY.data && !KY.err && !KY.busy) { KY.busy = 'load'; loadKeys().finally(() => { if (KY.busy === 'load') KY.busy = ''; }); } };
 })();

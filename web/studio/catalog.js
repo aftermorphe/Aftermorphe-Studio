@@ -43,7 +43,7 @@ function openItem(k, id) { CAT.open = { k, id }; P.render(); setTimeout(() => { 
 function close() { if (!CAT.open) return false; CAT.open = null; P.render(); return true; }
 
 document.addEventListener('click', e => {
-  const g = e.target.closest('[data-cat-go]'); if (g) { const [pg, id] = g.dataset.catGo.split(':'); return goOpen(pg, pg, id); }
+  const g = e.target.closest('[data-cat-go]'); if (g) { const [pg, id] = g.dataset.catGo.split(':'); return goOpen('conn', 'conn', id); }
   const b = e.target.closest('[data-cat]'); if (!b) return;
   const a = b.dataset.cat;
   if (a === 'open') return openItem(b.dataset.k, b.dataset.id);
@@ -62,6 +62,6 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && CAT.open) 
 // Leaving the page closes the panel; goOpen opens one on another catalogue page.
 document.addEventListener('click', e => { if (e.target.closest('[data-pa="go"]')) CAT.open = null; }, true);
 window.addEventListener('hashchange', () => { CAT.open = null; });
-function goOpen(page, k, id) { CAT.open = null; P.go(page); CAT.open = { k, id }; P.render(); }
+function goOpen(page, k, id) { CAT.open = null; CAT.tab[k] = 'all'; P.go(page); CAT.open = { k, id }; P.render(); }
 window.AMCat = { page, mono, glyph, openItem, close, goOpen, state: CAT };
 })();

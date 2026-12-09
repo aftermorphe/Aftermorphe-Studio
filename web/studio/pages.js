@@ -32,7 +32,7 @@ const NAV = [
   ['Money', [['Numbers', 'numbers', 'trend'], ['Invoices', 'inv', 'receipt']]],
   ['Website', [['Testimonials', 'site-t', 'quote'], ['Work', 'site-w', 'grid'], ['Prices', 'site-p', 'tag']]],
   ['Create', [['Generate', 'gen', 'sparkle'], ['Decks & carousels', 'decks', 'layers'], ['Files', 'files', 'folder'], ['Skills', 'skills', 'book']]],
-  ['Connect', [['Connections', 'conn', 'plug'], ['Integrations', 'keys', 'key'], ['Claude', 'ai', 'chat']]],
+  ['Connect', [['Connections', 'conn', 'plug'], ['Claude', 'ai', 'chat']]],
 ];
 // Line icons for the side rail (24px grid, drawn with currentColor).
 const ICONS = {
@@ -63,7 +63,7 @@ const ICONS = {
   panel: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>',
 };
 const icon = n => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ''}</svg>`;
-const HIDDEN = { project: 'clients', 'inv-edit': 'inv' }; // pages reached from another page -> the nav item they belong to
+const HIDDEN = { project: 'clients', 'inv-edit': 'inv', keys: 'conn' }; // pages reached from another page -> the nav item they belong to
 const PAGES = [...NAV.flatMap(g => g[1].map(x => x[1])), ...Object.keys(HIDDEN)];
 
 let SPECS = {};          // key -> spec from /api/specs
@@ -118,7 +118,7 @@ function render() {
   renderNav();
   if (page === 'leads') { if (A()) A().render(); return; }
   if (!loaded) { $('#smain').innerHTML = `<p class="sempty">${loadErr ? esc(loadErr) : 'Loading from Notion…'}</p>`; return; }
-  const fn = { home: pHome, plan: pPlan, tasks: pTasks, clients: pClients, camps: pCamps, numbers: pNumbers, 'site-t': pSiteT, 'site-w': pSiteW, 'site-p': pSiteP, files: pFiles, conn: pConn }[page] || (window.AMC && window.AMC.pages[page]) || pHome;
+  const fn = { home: pHome, plan: pPlan, tasks: pTasks, clients: pClients, camps: pCamps, numbers: pNumbers, 'site-t': pSiteT, 'site-w': pSiteW, 'site-p': pSiteP, files: pFiles, conn: pConn, keys: pConn }[page] || (window.AMC && window.AMC.pages[page]) || pHome;
   $('#smain').innerHTML = (loadErr ? `<p class="adminnote">${esc(loadErr)}</p>` : '') + fn();
 }
 
@@ -250,10 +250,10 @@ const gNeed = what => `<div class="spanel"><p style="font-size:18px">${what} use
 
 function pConn() {
   const C = window.AMCat, ky = window.AMC && window.AMC.keysData ? window.AMC.keysData() : null;
+  void ky;
   if (!ky && window.AMC && window.AMC.loadKeys) window.AMC.loadKeys();
   const tick = t => `<li><span class="ok">✓</span> ${t}</li>`;
   const since = G.since ? ' since ' + new Date(G.since).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }) : '';
-  const meta = ky && ky.providers.find(p => p.id === 'meta');
   const ex = [['leads', 'Leads'], ['clients', 'Clients'], ['camps', 'Campaigns'], ['inv', 'Invoices'], ['tasks', 'Tasks'], ['posts', 'Content plan']];
   const items = [
     { id: 'google', name: 'Google', on: G.connected, icon: C.glyph('<path d="M20 12.2c0-.6-.1-1.2-.2-1.7H12v3.3h4.5a3.9 3.9 0 0 1-1.7 2.5v2.1h2.7c1.6-1.5 2.5-3.6 2.5-6.2z"/><path d="M12 20.5c2.3 0 4.2-.8 5.5-2.1l-2.7-2.1c-.7.5-1.7.8-2.8.8-2.2 0-4-1.5-4.7-3.4H4.5v2.2A8.5 8.5 0 0 0 12 20.5z"/><path d="M7.3 13.7a5 5 0 0 1 0-3.4V8.1H4.5a8.5 8.5 0 0 0 0 7.8z"/><path d="M12 6.9c1.2 0 2.4.4 3.3 1.3l2.4-2.4A8.5 8.5 0 0 0 4.5 8.1l2.8 2.2C8 8.4 9.8 6.9 12 6.9z"/>', 'sky'),
@@ -268,15 +268,15 @@ function pConn() {
     { id: 'claude', name: 'Claude', on: true, icon: C.glyph('<path d="M12 3.5l1.9 5.6L19.5 11l-5.6 1.9L12 18.5l-1.9-5.6L4.5 11l5.6-1.9z"/>', 'peach'),
       sub: 'Custom connector · use Studio from your own Claude app', meta: 'Leads, money, content, Instagram drafts, audits, images', pill: ['Available', 'lav'], q: 'mcp connector ai assistant',
       detail: () => `<p>Use Studio from your own Claude app, on your Claude plan. Add Studio as a connector once, then ask Claude about leads, money and content, or have it update Studio for you. Claude can draft Instagram posts but only Studio schedules and publishes them.</p><button type="button" class="sbtn" data-pa="go" data-p="ai">Set up the Claude connector</button>` },
-    { id: 'meta', name: 'Instagram & Meta Ads', on: !!(meta && meta.ready), icon: C.glyph('<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="3.8"/><circle cx="17" cy="7" r=".8"/>', 'pink'),
-      sub: !meta ? 'Checking…' : meta.ready ? 'Connected · system user token' : 'Not connected · needs a Meta system user token', meta: 'Publishing · insights · audits · ad results',
-      pill: meta && meta.ready ? ['Connected', 'sage'] : ['Connect', ''], q: 'facebook ads publishing insights audits',
-      detail: () => `<p>Studio reads Instagram insights, publishes posts you schedule, runs client audits and reads ad results with Aftermorphe’s Meta system user token. The token and account IDs are kept with the other API keys.</p>${meta ? `<ul class="conn">${meta.caps.map(c => `<li><span class="ok">${c.live ? '✓' : '·'}</span> ${esc(c.label)}${c.live ? '' : ' (coming)'}</li>`).join('')}</ul>` : ''}<button type="button" class="sbtn" data-cat-go="keys:meta">Manage token and accounts</button> <button type="button" class="sbtn ghost" data-pa="go" data-p="insta">Open Instagram</button>` },
   ];
-  return C.page({ key: 'conn', kicker: 'Your', title: 'connections', sub: 'Apps and accounts Studio works with.', items,
-    actions: `<button type="button" class="sbtn ghost" data-pa="go" data-p="keys">API keys</button>`,
-    tabs: [['all', 'All'], ['on', 'Connected', i => i.on], ['off', 'Not connected', i => !i.on]],
-    groups: [['Connected', i => i.on], ['Not connected', i => !i.on]] });
+  items.forEach(i => { i.cat = 'app'; });
+  const keys = window.AMC && window.AMC.keyItems ? window.AMC.keyItems() : null;
+  if (keys) keys.forEach(i => { i.cat = 'key'; items.push(i); });
+  else items.push({ id: 'keys-loading', cat: 'key', name: 'API keys', on: false, icon: C.glyph('<circle cx="8" cy="15" r="4"/><path d="M11 12l8-8"/><path d="M16.5 6.5l2.5 2.5"/>', 'butter'), sub: 'Loading…', detail: () => '<p>Loading…</p>' });
+  if (page === 'keys' && !C.state.tab.conn) C.state.tab.conn = 'keys';
+  return C.page({ key: 'conn', kicker: 'Your', title: 'connections', sub: 'Apps, accounts and API keys Studio works with.', items,
+    tabs: [['all', 'All'], ['apps', 'Apps', i => i.cat === 'app'], ['keys', 'API keys', i => i.cat === 'key'], ['setup', 'Needs setup', i => !i.on]],
+    groups: [['Apps', i => i.cat === 'app'], ['API keys', i => i.cat === 'key']] });
 }
 
 const fsize = b => { b = +b || 0; return b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b > 1024 ? Math.round(b / 1024) + ' KB' : b ? b + ' B' : ''; };
