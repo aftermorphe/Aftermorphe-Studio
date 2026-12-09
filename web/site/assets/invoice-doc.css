@@ -1,0 +1,39 @@
+/* The invoice page itself: light paper in every theme, sized for A4 when printed. */
+.ivdoc{--iv-ink:#141312;--iv-mute:#6F6A62;--iv-line:rgba(20,19,18,.12);--iv-paper:#FFFDF8;--iv-soft:#F6F3EC;
+  color-scheme:light;background:var(--iv-paper);color:var(--iv-ink);font:13px/1.5 Inter,system-ui,sans-serif;
+  width:100%;max-width:794px;margin:0 auto;padding:44px 48px 28px;border-radius:14px;box-shadow:0 1px 0 var(--iv-line),0 18px 50px rgba(0,0,0,.18);position:relative;overflow:hidden}
+.ivdoc::before{content:"";position:absolute;inset:0 0 auto;height:6px;background:var(--iv-accent)}
+.ivdoc h1,.ivdoc h4{margin:0}
+.iv-top{display:flex;justify-content:space-between;align-items:flex-start;gap:24px;margin-bottom:26px}
+.iv-brand{display:flex;gap:12px;align-items:center}.iv-brand svg{width:44px;height:44px;flex:none}
+.iv-brand b{display:block;font:700 22px/1 'Barlow Condensed',Inter,sans-serif;letter-spacing:.01em}
+.iv-brand span{font-size:11.5px;color:var(--iv-mute)}
+.iv-title{text-align:right}.iv-title h1{font:700 34px/1 'Barlow Condensed',Inter,sans-serif;text-transform:uppercase;letter-spacing:.02em}
+.iv-stamp{display:inline-block;margin-top:8px;font:700 12px/1 Inter,sans-serif;font-style:normal;text-transform:uppercase;letter-spacing:.08em;padding:6px 10px;border-radius:6px;border:2px solid currentColor}
+.iv-paid,.iv-accepted{color:#2E7D32}.iv-overdue,.iv-declined{color:#B3261E}.iv-partially-paid{color:#8A6100}.iv-cancelled{color:var(--iv-mute)}
+.iv-meta{display:flex;flex-wrap:wrap;gap:10px 28px;padding:14px 16px;background:var(--iv-soft);border-radius:10px;margin-bottom:20px}
+.iv-meta span,.iv-party h4,.iv-bank h4,.iv-notes h4,.iv-words span{display:block;font-size:10.5px;font-weight:600;text-transform:uppercase;letter-spacing:.08em;color:var(--iv-mute)}
+.iv-meta b{font-weight:600}
+.iv-parties{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-bottom:22px}
+.iv-party{border:1px solid var(--iv-line);border-radius:10px;padding:14px 16px}
+.iv-party h4{margin-bottom:6px}.iv-party>b{font-size:15px}.iv-party p{margin:3px 0 0;color:#2c2a27}.iv-party p span{color:var(--iv-mute);font-size:11.5px;margin-right:4px}
+.iv-items{width:100%;border-collapse:collapse;margin-bottom:18px}
+.iv-items th{text-align:left;font-size:10.5px;text-transform:uppercase;letter-spacing:.06em;color:var(--iv-ink);background:var(--iv-accent);padding:9px 10px}
+.iv-items th:first-child{border-radius:8px 0 0 8px}.iv-items th:last-child{border-radius:0 8px 8px 0}
+.iv-items td{padding:10px;border-bottom:1px solid var(--iv-line);vertical-align:top}
+.iv-items td small{display:block;color:var(--iv-mute);font-size:11.5px;margin-top:2px;white-space:pre-line}
+.iv-items .r{text-align:right;white-space:nowrap}.iv-items .iv-n{width:28px;color:var(--iv-mute)}
+.iv-empty{text-align:center;color:var(--iv-mute);padding:26px!important}
+.iv-foot{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:24px;align-items:start}
+.iv-words{margin:0 0 14px;font-weight:500}
+.iv-bank{margin-bottom:12px}.iv-bank p{margin:4px 0 0;line-height:1.6}.iv-bank p span{display:inline-block;min-width:92px;color:var(--iv-mute);font-size:11.5px}
+.iv-upi{display:inline-block;margin-top:6px;background:var(--iv-ink);color:#fff;text-decoration:none;border-radius:999px;padding:7px 14px;font-weight:600;font-size:12px}
+.iv-note{font-size:11.5px;color:var(--iv-mute);margin:6px 0 0}
+.iv-sum>div{display:flex;justify-content:space-between;gap:12px;padding:5px 0}.iv-sum span{color:var(--iv-mute)}.iv-sum b{font-weight:600;white-space:nowrap}
+.iv-sum .iv-total{border-top:1.5px solid var(--iv-ink);margin-top:6px;padding-top:10px}.iv-total span{color:var(--iv-ink);font-weight:600}.iv-total b{font:700 24px/1 'Barlow Condensed',Inter,sans-serif}
+.iv-due{background:var(--iv-accent);border-radius:8px;padding:8px 10px!important;margin-top:4px}.iv-due span{color:var(--iv-ink);font-weight:600}
+.iv-notes{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:22px;padding-top:16px;border-top:1px solid var(--iv-line)}.iv-notes p{margin:5px 0 0;color:#2c2a27}
+.iv-sign{margin:28px 0 0 auto;width:220px;text-align:center;display:grid;gap:2px}.iv-sigline{height:34px;border-bottom:1px solid var(--iv-ink);margin-bottom:6px}.iv-sign small{color:var(--iv-mute)}
+.iv-bottom{margin-top:26px;padding-top:12px;border-top:1px solid var(--iv-line);text-align:center;font-size:11px;color:var(--iv-mute);letter-spacing:.02em}
+@media(max-width:640px){.ivdoc{padding:30px 18px 20px;font-size:12px}.iv-parties,.iv-notes,.iv-foot{grid-template-columns:1fr}.iv-top{flex-direction:column}.iv-title{text-align:left}.iv-items{display:block;overflow-x:auto}}
+@media print{@page{size:A4;margin:12mm}html,body{background:#fff!important}.ivdoc{box-shadow:none;border-radius:0;max-width:none;padding:0}.ivdoc::before{position:static;display:block;margin-bottom:18px}.iv-upi{display:none}.iv-items tr{break-inside:avoid}}

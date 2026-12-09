@@ -150,6 +150,17 @@ Results are cached for 10 minutes (**Refresh** fetches again).
 
 **Insights → Expenses** adds up what Aftermorphe spends. Image generation costs are counted automatically from the Generations log (in USD); add everything else with **+ Add expense** (amount in ₹ or $, category, vendor, client, and **Repeats** once, monthly or yearly). Every cost is converted at **that day's** USD→INR reference rate (Frankfurter, from the European Central Bank and other central banks; weekends use the previous working day; rates are cached), so switch **₹ INR / $ USD** to see all totals in either currency. The page shows the total, this month so far, AI & API costs, today's rate, spend by month, by category, by client, by vendor and by image model, the last 30 days, and every entry. Creative director tokens are listed but not priced. Claude can add expenses through the connector (`create_record` type `expenses`).
 
+## Invoices
+
+**Money → Invoices** makes invoices, quotations and proformas (the feature set is modelled on Refrens, in Studio's own look).
+
+- **List**: tabs for invoices, quotations and proformas; invoiced and received this month, outstanding and overdue; what clients owe by days overdue (ageing); filters by status and search. Each row shows the balance, the status (Draft, Sent, Partially paid, Paid, Overdue, Cancelled; quotations: Accepted, Declined) and **Seen** once the client opened the link.
+- **Builder** with a live preview of the client's copy: number (INV-, QUO-, PRO- per year), dates with 7/15/30-day due shortcuts, PO number, INR or USD; billed by (from **Business details**: address, GSTIN, PAN, bank account, UPI ID, signatory, default terms) and billed to (pick a client to fill GSTIN, address and state, or save a new one to Clients); place of supply sets **CGST + SGST** (same state) or **IGST** (another state), **zero-rated under LUT** for clients outside India, or no GST (bill of supply); items with SAC/HSN, quantity, unit, rate and GST rate, or picked from the price list; percentage or flat discount, additional charges with their own GST, round-off and the total in words (lakh/crore for INR); bank and UPI details, notes, terms, signature line and accent colour.
+- **Payments**: record part payments with date, method, reference and TDS deducted; the invoice turns Partially paid, then Paid, by itself.
+- **Client link** (`/i/{id}/{signature}`): a read-only copy the client can download as PDF, pay by UPI (a `upi://` link for the balance) or, for quotations, accept or decline. Copy the link, a ready WhatsApp message, or email it from Studio. Quotations and proformas turn into invoices in one click; any document can be duplicated.
+
+The server works out the totals from the line items on every save (`internal/invoice`), so the amount and status always match what the client sees, including invoices Claude creates through the connector.
+
 ## Calls with clients
 
 **+ Schedule a call** on Home, **Call** on each client (Clients table and the client's project page) and **Schedule call** in a lead's drawer open the same form: title, date, time, length, guests (pick from clients and leads, or type emails) and agenda, with a Google Meet link. **Create and invite** creates the event in the agency Google Calendar and Google emails the invite to every guest; afterwards **Copy invite for WhatsApp** copies the time and Meet link to paste in a chat. Needs Google connected (Connect → Connections).
@@ -294,6 +305,9 @@ All `/api/*` routes except the ones marked public need the Studio session cookie
 |---|---|
 | `POST /api/login`, `POST /api/logout` | public |
 | `POST /api/public/lead` | public website form (rate-limited, honeypot, origin check) |
+| `GET /i/{id}/{sig}`, `GET /api/public/inv/{id}/{sig}` | the client's copy of an invoice or quotation (signed link) |
+| `POST /api/public/inv/{id}/{sig}/respond` | the client accepts or declines a quotation |
+| `GET /api/inv/summary`, `GET /api/inv/{id}/link` | next numbers and ageing; the client link for an invoice |
 | `POST /api/public/hit` | public website visit counter (rate-limited, bots ignored) |
 | `GET /api/analytics?days=7\|14\|30\|90` | Instagram, ads, website and leads with a summary and the previous period (`&fresh=1` skips the 10-minute cache) |
 | `GET /api/expenses?from=&to=` | costs in USD and INR at each day's rate, grouped by month, category, client, vendor and model |

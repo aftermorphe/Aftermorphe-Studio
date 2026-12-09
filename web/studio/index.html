@@ -7,16 +7,22 @@
 <title>Aftermorphe Studio</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=Inter:wght@400;500;600&family=Jost:wght@400&display=swap" rel="stylesheet">
+<link rel="icon" href="/assets/aftermorphe-mark.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/studio/app.css">
+<link rel="stylesheet" href="/assets/invoice-doc.css">
+<script>try{if(localStorage.getItem("am-rail")==="wide")document.documentElement.classList.add("rail-wide")}catch(_){}</script>
 </head>
 <body>
+<div class="sload" id="sload" aria-hidden="true"><img src="/assets/aftermorphe-mark.svg" alt="" width="72" height="72"><span class="wm"><svg viewBox="0 0 10 10" aria-hidden="true"><polyline points="0.4,10 5,0.4 9.6,10" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>FTERMORPHE</span><i></i></div>
 <div class="studio" id="studio">
 <nav class="sside" aria-label="Studio">
-<span class="wm"><svg viewBox="0 0 10 10" aria-hidden="true"><polyline points="0.4,10 5,0.4 9.6,10" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>FTERMORPHE</span>
-<span class="sub">Studio</span>
+<div class="srail-top">
+<a class="smark" href="#home" aria-label="Aftermorphe Studio home"><img src="/assets/aftermorphe-mark.svg" alt="" width="34" height="34"><span class="sbrand"><span class="wm"><svg viewBox="0 0 10 10" aria-hidden="true"><polyline points="0.4,10 5,0.4 9.6,10" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>FTERMORPHE</span><span class="sub">Studio</span></span></a>
+<button type="button" class="nv stoggle" id="stoggle" aria-label="Show menu labels" aria-expanded="false" data-tip="Expand"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></svg><span class="nvl">Collapse menu</span></button>
+</div>
 <div id="snav" class="snav"></div>
-<div class="sync" id="sync">Connecting to Notion…</div>
-<div class="sclose"><button type="button" class="nv" id="chpw">Change password</button><button type="button" class="nv" id="logout">Sign out</button></div>
+<div class="sync" id="sync" role="status">Connecting to Notion…</div>
+<div class="sclose"><button type="button" class="nv" id="chpw" aria-label="Change password" data-tip="Change password"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></svg><span class="nvl">Change password</span></button><button type="button" class="nv" id="logout" aria-label="Sign out" data-tip="Sign out"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4.5H6.5v15H14"/><path d="M10.5 12H20"/><path d="M16.5 8.5L20 12l-3.5 3.5"/></svg><span class="nvl">Sign out</span></button></div>
 </nav>
 <main class="smain" id="smain"><p class="sempty">Loading your pipeline…</p></main>
 <aside class="ldrawer" id="ldr" hidden aria-label="Lead details"></aside>
@@ -30,5 +36,7 @@
 <script src="/studio/projects.js" defer></script>
 <script src="/studio/instagram.js" defer></script>
 <script src="/studio/analytics.js" defer></script>
+<script src="/assets/invoice-doc.js" defer></script>
+<script src="/studio/invoices.js" defer></script>
 </body>
 </html>

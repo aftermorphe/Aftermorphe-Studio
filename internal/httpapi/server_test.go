@@ -44,7 +44,7 @@ func setupWith(t *testing.T, opt func(*Deps)) env {
 	d := Deps{
 		Store: store, Coll: coll.NewStore(coll.NewMemBackend(), nil), Google: &google.Client{Store: &google.MemStore{}}, Sessions: auth.Sessions{Secret: []byte(strings.Repeat("s", 32))},
 		AdminEmail: "me@aftermorphe.com", Passwords: pw, Mailer: fm, PublicURL: "https://aftermorphe.test",
-		Site:   fstest.MapFS{"index.html": {Data: []byte("<!DOCTYPE html>" + page)}, "privacy.html": {Data: []byte("privacy")}},
+		Site:   fstest.MapFS{"index.html": {Data: []byte("<!DOCTYPE html>" + page)}, "privacy.html": {Data: []byte("privacy")}, "invoice.html": {Data: []byte("<!DOCTYPE html>invoice")}},
 		Studio: fstest.MapFS{"index.html": {Data: []byte("studio")}, "login.html": {Data: []byte("login")}, "forgot.html": {Data: []byte("forgot")}, "reset.html": {Data: []byte("reset")}, "app.js": {Data: []byte("js")}},
 	}
 	if opt != nil {
