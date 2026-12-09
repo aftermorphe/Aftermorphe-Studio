@@ -10,6 +10,7 @@ import (
 
 	"github.com/aftermorphe/aftermorphe-studio/internal/google"
 	"github.com/aftermorphe/aftermorphe-studio/internal/meetings"
+	"github.com/aftermorphe/aftermorphe-studio/internal/tz"
 )
 
 // Calls with clients: one calendar (the agency's Google Calendar) is the
@@ -139,6 +140,9 @@ func (s *server) book(ctx context.Context, in bookIn) (google.Event, error) {
 	}
 	mins := clampMinutes(in.Minutes)
 	end := start.Add(time.Duration(mins) * time.Minute)
+	if in.GuestTZ == "" {
+		in.GuestTZ = s.guestZone(in.Lead, in.Client, in.Attendees)
+	}
 	guests := guestsOf(in.Attendees, in.GuestName)
 	branded := in.Style != "google" && len(guests) > 0
 	style := "google"
@@ -187,6 +191,38 @@ func (s *server) book(ctx context.Context, in bookIn) (google.Event, error) {
 	}
 	s.logOnLead(ctx, in.Lead, "Meeting", fmt.Sprintf("Booked %s on %s at %s%s", in.Title, start.Format("2 Jan 2006"), in.Time, ifs(ev.MeetLink != "", " · "+ev.MeetLink)))
 	return ev, nil
+}
+
+// guestZone works out the guest's time zone from their client record (its
+// time zone, else its country) or lead (country), matched by id, name or email.
+func (s *server) guestZone(leadID, client string, emails []string) string {
+	if s.Coll != nil {
+		list, _ := s.Coll.List("clients")
+		for _, c := range list {
+			match := client != "" && strings.EqualFold(str(c["name"]), client)
+			for _, e := range emails {
+				if e != "" && strings.EqualFold(str(c["email"]), strings.TrimSpace(e)) {
+					match = true
+				}
+			}
+			if match {
+				if z := tz.For(str(c["tz"]), str(c["country"])); z != "" {
+					return z
+				}
+			}
+		}
+	}
+	if leadID != "" && s.Store != nil {
+		if l, err := s.Store.Get(leadID); err == nil {
+			return tz.ForCountry(l.Country)
+		}
+	}
+	return ""
+}
+
+// GET /api/calendar/zones: zones Studio offers and the country lookup.
+func (s *server) calendarZones(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"zones": tz.Zones, "countries": tz.Countries, "agency": agencyTZ})
 }
 
 func ifs(ok bool, s string) string {

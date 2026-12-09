@@ -354,7 +354,7 @@ func mcpTools() []mcpTool {
 			schema(map[string]any{"to": jStrs, "cc": jStrs, "subject": jStr, "body": map[string]any{"type": "string", "description": "Plain text"}, "lead_id": jStr}, "to", "subject", "body"), sendOK},
 		{"schedule_meeting", "Schedule a meeting", "Create a Google Calendar event (with a Meet link by default) and email the guests a designed invitation with the calendar invite attached. Refuses a time that clashes with another booked event; call free_slots first. Only after the user approves the details.",
 			schema(map[string]any{"title": jStr, "date": jDate, "time": map[string]any{"type": "string", "description": "HH:MM, 24-hour"}, "minutes": map[string]any{"type": "integer", "enum": []int{15, 30, 45, 60, 90}},
-				"time_zone": map[string]any{"type": "string", "description": "IANA zone, default Asia/Kolkata"}, "guests": jStrs, "guest_name": jStr, "guest_time_zone": map[string]any{"type": "string", "description": "Guest's IANA zone, shown alongside India time in the invite"},
+				"time_zone": map[string]any{"type": "string", "description": "IANA zone, default Asia/Kolkata"}, "guests": jStrs, "guest_name": jStr, "guest_time_zone": map[string]any{"type": "string", "description": "Guest's IANA zone; the invite leads with their local time. Leave empty to use the client's saved time zone or country"}, "client": map[string]any{"type": "string", "description": "Client name, to use their time zone"},
 				"agenda": jStr, "meet": map[string]any{"type": "boolean"}, "invite_style": enum("branded (default): Aftermorphe's designed email with the invite attached; google: Google's standard invite", "branded", "google"), "lead_id": jStr}, "title", "date", "time"), sendOK},
 		{"free_slots", "Find free slots", "Free start times (India time, 10:00 to 19:00) on one day for a call of the given length, from the agency Google Calendar. Use before proposing or booking a time.",
 			schema(map[string]any{"date": jDate, "minutes": map[string]any{"type": "integer", "enum": []int{15, 30, 45, 60, 90}}}, "date"), readOK},
@@ -919,7 +919,7 @@ func (s *server) toolMeet(ctx context.Context, a map[string]any) (any, error) {
 		return nil, errors.New("Google isn't connected in Studio")
 	}
 	in := bookIn{Title: arg(a, "title"), Description: str(a["agenda"]), Date: arg(a, "date"), Time: arg(a, "time"), TimeZone: arg(a, "time_zone"),
-		Attendees: argList(a, "guests"), GuestName: arg(a, "guest_name"), GuestTZ: arg(a, "guest_time_zone"), Lead: arg(a, "lead_id"), Style: arg(a, "invite_style")}
+		Attendees: argList(a, "guests"), GuestName: arg(a, "guest_name"), GuestTZ: arg(a, "guest_time_zone"), Lead: arg(a, "lead_id"), Client: arg(a, "client"), Style: arg(a, "invite_style")}
 	if n, ok := a["minutes"].(float64); ok {
 		in.Minutes = int(n)
 	}

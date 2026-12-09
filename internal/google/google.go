@@ -349,12 +349,13 @@ func (m Email) body(b *strings.Builder) {
 	if m.HTML != "" {
 		b.WriteString("--" + alt + "\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" + b64lines(m.HTML) + "\r\n")
 	}
-	if m.Calendar != "" {
-		b.WriteString("--" + alt + "\r\nContent-Type: text/calendar; charset=UTF-8; method=" + method + "\r\nContent-Transfer-Encoding: base64\r\n\r\n" + b64lines(m.Calendar) + "\r\n")
-	}
 	b.WriteString("--" + alt + "--\r\n")
+	// The invite goes beside the message, not inside the alternatives: mail
+	// apps show the last alternative they understand, so an invite in there
+	// replaced the designed HTML with plain event text. As its own part it
+	// still gives Gmail's Yes / No / Maybe card and Outlook's Accept button.
 	if m.Calendar != "" {
-		b.WriteString("--" + mix + "\r\nContent-Type: application/ics; name=\"invite.ics\"\r\nContent-Disposition: attachment; filename=\"invite.ics\"\r\nContent-Transfer-Encoding: base64\r\n\r\n" + b64lines(m.Calendar) + "\r\n")
+		b.WriteString("--" + mix + "\r\nContent-Type: text/calendar; charset=UTF-8; method=" + method + "; name=\"invite.ics\"\r\nContent-Disposition: attachment; filename=\"invite.ics\"\r\nContent-Transfer-Encoding: base64\r\n\r\n" + b64lines(m.Calendar) + "\r\n")
 	}
 	b.WriteString("--" + mix + "--\r\n")
 }

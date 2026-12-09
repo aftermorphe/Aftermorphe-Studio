@@ -169,6 +169,7 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("GET /api/google/events", s.googleEvents)
 	api.HandleFunc("GET /api/calendar", s.calendarEvents)
 	api.HandleFunc("GET /api/calendar/slots", s.calendarSlots)
+	api.HandleFunc("GET /api/calendar/zones", s.calendarZones)
 	api.HandleFunc("POST /api/calendar/preview", s.calendarPreview)
 	api.HandleFunc("POST /api/calendar/{id}/cancel", s.calendarCancel)
 	api.HandleFunc("POST /api/calendar/{id}/move", s.calendarMove)
