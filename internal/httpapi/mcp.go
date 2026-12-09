@@ -954,7 +954,7 @@ func (s *server) toolDeck(ctx context.Context, a map[string]any) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := s.Google.Upload(ctx, pptx.FileName(d.Title), pptxMime, bytes.NewReader(b))
+	f, err := s.saveMedia(ctx, in.Client, "docs", pptx.FileName(d.Title), pptxMime, bytes.NewReader(b))
 	if err != nil {
 		return nil, err
 	}

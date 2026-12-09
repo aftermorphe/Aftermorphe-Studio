@@ -173,7 +173,7 @@ func (s *server) deckDrive(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	f, err := s.Google.Upload(r.Context(), pptx.FileName(d.Title), pptxMime, bytes.NewReader(b))
+	f, err := s.saveMedia(r.Context(), in.Client, "docs", pptx.FileName(d.Title), pptxMime, bytes.NewReader(b))
 	if err != nil {
 		s.googleErr(w, err)
 		return

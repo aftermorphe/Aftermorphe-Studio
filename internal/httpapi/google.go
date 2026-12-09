@@ -192,6 +192,19 @@ func (s *server) googleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer r.MultipartForm.RemoveAll()
+	// Into the folder being browsed; from the top level, into Aftermorphe's
+	// folder for the file's type (02 Images, 03 Videos, …).
+	folder := r.URL.Query().Get("folder")
+	if folder != "" {
+		path, err := s.studioPath(r.Context(), folder)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		if len(path) == 1 {
+			folder = ""
+		}
+	}
 	var out []google.File
 	for _, fh := range r.MultipartForm.File["file"] {
 		if fh.Size > maxUpload {
@@ -207,7 +220,12 @@ func (s *server) googleUpload(w http.ResponseWriter, r *http.Request) {
 		if name == "" {
 			name = "Untitled"
 		}
-		up, err := s.Google.Upload(r.Context(), name, fh.Header.Get("Content-Type"), f)
+		var up google.File
+		if folder != "" {
+			up, err = s.Google.UploadTo(r.Context(), folder, name, fh.Header.Get("Content-Type"), f)
+		} else {
+			up, err = s.saveMedia(r.Context(), "", "", name, fh.Header.Get("Content-Type"), f)
+		}
 		f.Close()
 		if err != nil {
 			s.googleErr(w, err)
@@ -260,7 +278,12 @@ func (s *server) googleSheet(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	f, err := s.Google.ExportSheet(r.Context(), in.Title, in.Rows)
+	folder, err := s.mediaFolder(r.Context(), "", "exports")
+	if err != nil {
+		s.googleErr(w, err)
+		return
+	}
+	f, err := s.Google.ExportSheetTo(r.Context(), folder, in.Title, in.Rows)
 	if err != nil {
 		s.googleErr(w, err)
 		return

@@ -150,6 +150,20 @@ Results are cached for 10 minutes (**Refresh** fetches again).
 
 **Insights → Expenses** adds up what Aftermorphe spends. Image generation costs are counted automatically from the Generations log (in USD); add everything else with **+ Add expense** (amount in ₹ or $, category, vendor, client, and **Repeats** once, monthly or yearly). Every cost is converted at **that day's** USD→INR reference rate (Frankfurter, from the European Central Bank and other central banks; weekends use the previous working day; rates are cached), so switch **₹ INR / $ USD** to see all totals in either currency. The page shows the total, this month so far, AI & API costs, today's rate, spend by month, by category, by client, by vendor and by image model, the last 30 days, and every entry. Creative director tokens are listed but not priced. Claude can add expenses through the connector (`create_record` type `expenses`).
 
+## Studio files (Drive folders)
+
+Everything Studio saves lives in the **Aftermorphe Studio** folder on Drive, one folder per brand:
+
+```
+Aftermorphe Studio/
+  Aftermorphe/          our own work
+  Clients/<client>/     (or the client's own Drive folder, once set up)
+  Prospects/<name>/     audits and work before someone becomes a client
+    01 Brand assets · 02 Images · 03 Videos · 04 Audio · 05 Decks & docs · 06 Audits · 07 Exports
+```
+
+Folders are made the first time something needs them: generated images go to the brand's **02 Images**, audit data, reports and audit decks to **06 Audits**, decks to **05 Decks & docs**, Sheets exports to Aftermorphe's **07 Exports**. **Create → Files** browses this tree (breadcrumbs, folders first, search), makes new folders, uploads into the folder you're in (from the top level, into Aftermorphe's folder for the file's type), and **Tidy up** moves loose files left at the top by older versions into their brand's folders.
+
 ## Invoices
 
 **Money → Invoices** makes invoices, quotations and proformas (the feature set is modelled on Refrens, in Studio's own look).

@@ -625,3 +625,17 @@ a.sbtn{display:inline-flex;align-items:center;justify-content:center;text-decora
 @keyframes cslide{from{transform:translateX(30px);opacity:0}}@keyframes cfade{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){.cpanel,.cscrim{animation:none}}
 @media(max-width:700px){.crow{grid-template-columns:40px minmax(0,1fr) auto;gap:12px}.cmore{display:none}.ctile{width:40px;height:40px;border-radius:11px}.cexp{grid-template-columns:1fr}}
+.audetails summary{cursor:pointer;font:600 16px var(--tx);list-style:none}.audetails summary::before{content:"▸ ";color:var(--mute)}.audetails[open] summary::before{content:"▾ "}
+.audetails[open] summary{margin-bottom:10px}
+/* Files: folder browser */
+.fbpath{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:-6px 0 16px;font-size:15px}.fbpath span{color:var(--mute)}.fbpath b{font-weight:600}
+.fbrow{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:center;border-bottom:1px solid var(--line);padding:0 10px 0 0}
+.fbrow:hover{background:color-mix(in srgb,var(--ink) 5%,transparent);border-radius:14px;border-bottom-color:transparent}
+.fbopen{display:grid;grid-template-columns:48px minmax(0,1fr);gap:16px;align-items:center;padding:12px 4px;color:var(--ink);text-decoration:none;background:none;border:0;font:inherit;text-align:left;cursor:pointer;min-width:0}
+.fbopen:focus-visible{outline:2px solid var(--yel);border-radius:12px}
+.fbdir{background:var(--butter)}.fbthumb{overflow:hidden;background:var(--paper)}.fbthumb img{width:100%;height:100%;object-fit:cover}
+.fbdel{opacity:.65}.fbrow:hover .fbdel,.fbdel:focus-visible{opacity:1}
+.fbnew{display:flex;gap:10px;align-items:flex-end;flex-wrap:wrap}.fbnew .ivf{flex:1 1 280px}
+.pradd{display:grid;grid-template-columns:minmax(0,2fr) repeat(4,minmax(0,1fr));gap:10px;align-items:end;margin:4px 0 16px;padding:14px;border-radius:14px;background:var(--bg)}
+.pradd .pradd-d{grid-column:1/-2}.pradd-a{display:flex;gap:8px}
+@media(max-width:800px){.pradd{grid-template-columns:repeat(2,minmax(0,1fr))}.pradd .pradd-d,.pradd .ivf:first-child{grid-column:1/-1}}

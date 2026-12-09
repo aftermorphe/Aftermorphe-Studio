@@ -20,6 +20,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -789,5 +790,64 @@ func (c *Client) ExportSheet(ctx context.Context, title string, rows [][]any) (F
 		return File{}, err
 	}
 	err = c.callJSON(ctx, http.MethodPut, c.SheetsURL+"/spreadsheets/"+url.PathEscape(f.ID)+"/values/A1?valueInputOption=USER_ENTERED", map[string]any{"values": rows}, nil)
+	return f, err
+}
+
+// Children lists what's directly inside a folder: folders first (by name),
+// then files, newest first.
+func (c *Client) Children(ctx context.Context, folder string) ([]File, error) {
+	c.init()
+	var out []File
+	page := ""
+	for {
+		q := url.Values{"q": {qstr(folder) + " in parents and trashed = false"}, "fields": {"nextPageToken,files(" + fileFields + ")"},
+			"orderBy": {"folder,name_natural"}, "pageSize": {"500"}}
+		if page != "" {
+			q.Set("pageToken", page)
+		}
+		var r struct {
+			Files []File
+			Next  string `json:"nextPageToken"`
+		}
+		if err := c.callJSON(ctx, http.MethodGet, c.DriveURL+"/files?"+q.Encode(), nil, &r); err != nil {
+			return nil, err
+		}
+		out = append(out, r.Files...)
+		if r.Next == "" || len(out) >= 2000 {
+			break
+		}
+		page = r.Next
+	}
+	var dirs, files []File
+	for _, f := range out {
+		if f.MimeType == FolderMime {
+			dirs = append(dirs, f)
+		} else {
+			files = append(files, f)
+		}
+	}
+	sort.SliceStable(files, func(i, j int) bool { return files[i].Modified > files[j].Modified })
+	return append(append([]File{}, dirs...), files...), nil
+}
+
+// Move puts a file or folder in another folder.
+func (c *Client) Move(ctx context.Context, id, from, to string) error {
+	c.init()
+	q := url.Values{"addParents": {to}, "removeParents": {from}, "fields": {"id"}}
+	return c.callJSON(ctx, http.MethodPatch, c.DriveURL+"/files/"+url.PathEscape(id)+"?"+q.Encode(), map[string]any{}, nil)
+}
+
+// ExportSheetTo makes a Google Sheet with rows in a folder Studio created.
+func (c *Client) ExportSheetTo(ctx context.Context, folder, title string, rows [][]any) (File, error) {
+	c.init()
+	if len(rows) == 0 {
+		return File{}, errors.New("nothing to export")
+	}
+	var f File
+	meta := map[string]any{"name": title, "mimeType": "application/vnd.google-apps.spreadsheet", "parents": []string{folder}}
+	if err := c.callJSON(ctx, http.MethodPost, c.DriveURL+"/files?fields="+fileFields, meta, &f); err != nil {
+		return File{}, err
+	}
+	err := c.callJSON(ctx, http.MethodPut, c.SheetsURL+"/spreadsheets/"+url.PathEscape(f.ID)+"/values/A1?valueInputOption=USER_ENTERED", map[string]any{"values": rows}, nil)
 	return f, err
 }
