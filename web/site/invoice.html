@@ -20,6 +20,8 @@ body{margin:0;background:#141312;color:#F3EFE7;font:15px/1.5 Inter,system-ui,san
 .wrap{padding:0 16px 48px}
 .msg{max-width:794px;margin:60px auto;text-align:center;color:#A19C93}
 .paynote{max-width:794px;margin:-6px auto 14px;padding:0 16px;font-size:13px;color:#A19C93;display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.paynote .apps{display:inline-flex;gap:5px}.paynote .apps img,.paynote .rzp img{width:22px;height:22px;background:#fff;border-radius:6px;padding:3px;box-sizing:border-box}
+.paynote .rzp{display:inline-flex;align-items:center;gap:6px;color:#F3EFE7;font-weight:600}
 .paynote .tm{background:#3a3220;color:#FFD84D;border-radius:999px;padding:2px 9px;font-weight:600;font-size:12px}
 .paynote.ok{color:#C6DEA8}.paynote.bad{color:#ffb1b1}
 .btn:disabled{opacity:.6;cursor:wait}
@@ -51,7 +53,7 @@ body{margin:0;background:#141312;color:#F3EFE7;font:15px/1.5 Inter,system-ui,san
     const acts = [`<button type="button" class="btn" id="print">Download PDF</button>`];
     if (x.pay) acts.push(`<button type="button" class="btn main" id="paynow">Pay ${M(x.pay.amount, x.cur)} online</button>`);
     const note = $('#paynote');
-    if (x.pay && !note.dataset.msg) { note.className = 'paynote'; note.innerHTML = `UPI, cards, netbanking and wallets · secured by Razorpay${x.pay.test ? ' <span class="tm">Test mode</span>' : ''}`; note.hidden = false; }
+    if (x.pay && !note.dataset.msg) { note.className = 'paynote'; note.innerHTML = `<span class="apps"><img src="/assets/logos/googlepay.svg" alt="Google Pay" title="Google Pay"><img src="/assets/logos/phonepe.svg" alt="PhonePe" title="PhonePe"><img src="/assets/logos/paytm.svg" alt="Paytm" title="Paytm"></span> UPI, cards, netbanking and wallets · secured by <span class="rzp"><img src="/assets/logos/razorpay.svg" alt="">Razorpay</span>${x.pay.test ? ' <span class="tm">Test mode</span>' : ''}`; note.hidden = false; }
     else if (!x.pay && !note.dataset.msg) note.hidden = true;
     if (x.kind === 'Quotation' && /Sent|Accepted|Declined/.test(x.status)) acts.unshift(x.status === 'Sent' ? `<button type="button" class="btn" data-r="0">Decline</button><button type="button" class="btn main" data-r="1">Accept quotation</button>` : `<span class="btn" aria-live="polite">${x.status}</span>`);
     $('#acts').innerHTML = acts.join('');
