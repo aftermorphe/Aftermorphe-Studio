@@ -16,6 +16,9 @@ const SAC = [['998361', 'Advertising services'], ['998365', 'Sale of ad space or
 const L = { kind: 'Invoice', status: 'all', q: '', sum: null, sumAt: 0 };
 // builder state
 const B = { id: '', rec: null, doc: null, dirty: false, busy: '', link: '', pay: null, showPay: false };
+// Online payment (Razorpay) set up in Connections?
+const PAY = { ready: false, live: false, loaded: false };
+function loadPay() { if (PAY.loaded) return; PAY.loaded = true; api('GET', '/api/payments/status').then(r => { Object.assign(PAY, r.razorpay || {}); render(); }).catch(() => { }); }
 
 const kindOf = x => x.kind || 'Invoice';
 const biz = () => D().biz[0] || null;
@@ -98,6 +101,11 @@ function openRec(id) {
   B.id = id; B.rec = Object.assign({}, x); B.dirty = false; B.link = ''; B.busy = '';
   B.doc = parseDoc(x.doc) || Object.assign(blankDoc(kindOf(x)), { items: [{ name: x.items || 'Services', qty: 1, rate: +x.amount || 0, gst: 0, hsn: '' }], noTax: true, to: { name: x.client || '' } });
   B.doc.to = B.doc.to || { name: x.client || '' };
+  // Invoices made outside the builder (by Claude or the API) may leave parts out.
+  B.doc.discount = B.doc.discount || { pct: true, value: 0 };
+  B.doc.items = Array.isArray(B.doc.items) && B.doc.items.length ? B.doc.items : [{ name: '', qty: 1, rate: 0, gst: 18, hsn: '998361' }];
+  B.doc.charges = Array.isArray(B.doc.charges) ? B.doc.charges : [];
+  B.doc.payments = Array.isArray(B.doc.payments) ? B.doc.payments : [];
 }
 
 function preview() {
@@ -111,6 +119,7 @@ const sel = (path, val, opts, attrs) => `<select data-ivb="${path}" ${attrs || '
 const chk = (path, on, lab) => `<label class="ivchk"><input type="checkbox" data-ivb="${path}"${on ? ' checked' : ''}> ${lab}</label>`;
 
 function pInvEdit() {
+  loadPay();
   const arg = P.arg();
   if (arg && arg !== 'new' && B.id !== arg) openRec(arg);
   if (!B.rec) return hd('Invoice', 'not found', '') + `<div class="spanel"><p>This invoice isn’t here any more.</p><button type="button" class="sbtn" data-pa="go" data-p="inv">Back to invoices</button></div>`;
@@ -179,7 +188,7 @@ function pInvEdit() {
       ${t.received ? `<div><span>Received</span><b>${IV.money(t.received, r.cur)}</b></div><div class="ivbal"><span>Balance</span><b>${IV.money(t.balance, r.cur)}</b></div>` : ''}</div></section>
   ${isInv ? payments(t) : ''}
   <section class="spanel ivsec"><h2>Payment details, notes &amp; terms</h2><div class="ivgrid">
-    <div class="ivf span2 ivtax">${chk('bank', d.bank, `Show bank account${b && b.accNo ? ' (' + esc(b.bank || 'account') + ' ••' + esc(String(b.accNo).slice(-4)) + ')' : ' — add it in Business details'}`)}${chk('upi', d.upi, `Show UPI ID${b && b.upi ? ' (' + esc(b.upi) + ')' : ' — add it in Business details'}`)}${chk('sign', d.sign, 'Signature line')}</div>
+    <div class="ivf span2 ivtax">${chk('bank', d.bank, `Show bank account${b && b.accNo ? ' (' + esc(b.bank || 'account') + ' ••' + esc(String(b.accNo).slice(-4)) + ')' : ' — add it in Business details'}`)}${chk('upi', d.upi, `Show UPI ID${b && b.upi ? ' (' + esc(b.upi) + ')' : ' — add it in Business details'}`)}${chk('sign', d.sign, 'Signature line')}${(B.rec.kind || 'Invoice') === 'Invoice' ? `<label class="ivchk"><input type="checkbox" data-ivonline${d.noOnline ? '' : ' checked'}${PAY.ready ? '' : ' disabled'}> Pay online button${PAY.ready ? ` (Razorpay${PAY.live ? '' : ', test mode'})` : ' — <a href="#conn" data-pa="go" data-p="conn">connect Razorpay</a>'}</label>` : ''}</div>
     ${fld('Terms & conditions', `<textarea data-ivb="terms" rows="4">${esc(d.terms || '')}</textarea>`)}
     ${fld('Notes', `<textarea data-ivb="notes" rows="4">${esc(d.notes || '')}</textarea>`)}
     ${fld('Accent colour', `<span class="ivinline">${['#FFD84D', '#C9CDF3', '#C6DEA8', '#F7C0CE', '#C2E2EF'].map(c => `<button type="button" class="ivsw" data-iv="accent" data-v="${c}" style="background:${c}" aria-label="Accent ${c}" aria-pressed="${(d.accent || '#FFD84D') === c}"></button>`).join('')}</span>`, 'span2')}
@@ -301,7 +310,7 @@ document.addEventListener('click', async e => {
     try {
       const u = await link(), t = IV.compute(d, bizState(), B.rec.cur), first = (d.to.name || '').split(' ')[0];
       const what = B.rec.kind === 'Quotation' ? `our quotation ${B.rec.number} for ${IV.money(t.total, B.rec.cur)}` : `invoice ${B.rec.number} for ${IV.money(t.balance || t.total, B.rec.cur)}${B.rec.due ? ', due ' + fdt(B.rec.due) : ''}`;
-      if (a === 'whatsapp') return copy(`Hi ${first}, here's ${what}: ${u}\n\nYou can view and download it from the link${B.doc.upi && biz() && biz().upi ? ', and pay by UPI from there' : ''}. Thanks! – Aftermorphe`, 'Message copied. Paste it in WhatsApp.');
+      if (a === 'whatsapp') return copy(`Hi ${first}, here's ${what}: ${u}\n\nYou can view and download it from the link${PAY.ready && !B.doc.noOnline && (B.rec.kind || 'Invoice') === 'Invoice' ? ', and pay online by UPI, card or netbanking' : B.doc.upi && biz() && biz().upi ? ', and pay by UPI from there' : ''}. Thanks! – Aftermorphe`, 'Message copied. Paste it in WhatsApp.');
       return P.openEmail({ to: d.to.email, name: d.to.name, tpl: B.rec.status === 'Draft' || !B.rec.viewed ? 'New invoice' : 'Invoice reminder', ctx: { inv: B.rec.number, amt: IV.money(t.balance || t.total, B.rec.cur), due: fdt(B.rec.due) }, extra: '\n\nView and download it here: ' + u });
     } catch (err) { toast(err.message); }
     return;
@@ -336,6 +345,7 @@ document.addEventListener('change', e => {
   if (!B.rec || !t.dataset) return;
   if (t.dataset.ivp) { B.pay[t.dataset.ivp] = t.value; return; }
   if (t.dataset.ivr) { B.rec[t.dataset.ivr] = t.value; B.dirty = true; return render(); }
+  if (t.dataset.ivonline !== undefined && B.doc) { B.doc.noOnline = !t.checked; if (!B.doc.noOnline) delete B.doc.noOnline; B.dirty = true; return render(); }
   if (!t.dataset.ivb) return;
   const path = t.dataset.ivb;
   if (t.type === 'checkbox') setPath(B.doc, path, t.checked);
