@@ -91,7 +91,7 @@ func TestMCPAuthAndTransport(t *testing.T) {
 		t.Fatalf("wrong token: %d", code)
 	}
 	c.token = ""
-	if code, out := c.raw("tools/list", nil, nil, "/mcp/"+good); code != 200 || len(out["result"].(map[string]any)["tools"].([]any)) != 23 {
+	if code, out := c.raw("tools/list", nil, nil, "/mcp/"+good); code != 200 || len(out["result"].(map[string]any)["tools"].([]any)) != 26 {
 		t.Fatalf("token in path: %d %v", code, out)
 	}
 	c.token = good

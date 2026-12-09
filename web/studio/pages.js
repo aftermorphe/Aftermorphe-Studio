@@ -27,7 +27,7 @@ const invBal = x => Math.max(0, (+x.amount || 0) - (+x.paid || 0));
 const NAV = [
   [null, [['Home', 'home', 'home']]],
   ['Insights', [['Analytics', 'analytics', 'chart'], ['Expenses', 'expenses', 'wallet']]],
-  ['Plan', [['Content planner', 'plan', 'calendar'], ['Instagram', 'insta', 'camera'], ['Tasks', 'tasks', 'check']]],
+  ['Plan', [['Calendar', 'cal', 'clock'], ['Content planner', 'plan', 'calendar'], ['Instagram', 'insta', 'camera'], ['Tasks', 'tasks', 'check']]],
   ['Clients', [['Leads', 'leads', 'funnel'], ['Clients', 'clients', 'users'], ['Campaigns', 'camps', 'megaphone'], ['Audits', 'audits', 'search']]],
   ['Money', [['Numbers', 'numbers', 'trend'], ['Invoices', 'inv', 'receipt']]],
   ['Website', [['Testimonials', 'site-t', 'quote'], ['Work', 'site-w', 'grid'], ['Prices', 'site-p', 'tag']]],
@@ -41,6 +41,7 @@ const ICONS = {
   wallet: '<rect x="3" y="6" width="18" height="13" rx="2.5"/><path d="M3 10h18"/><circle cx="16.5" cy="14.5" r="1"/>',
   calendar: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M3.5 10h17"/><path d="M8 3v4"/><path d="M16 3v4"/>',
   camera: '<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="3.8"/><circle cx="17" cy="7" r=".8"/>',
+  clock: '<rect x="3.5" y="5" width="17" height="15" rx="2.5"/><path d="M8 3v4"/><path d="M16 3v4"/><circle cx="12" cy="13.5" r="3.6"/><path d="M12 12v1.6l1.1.8"/>',
   check: '<rect x="3.5" y="3.5" width="17" height="17" rx="3"/><path d="M8 12.5l2.8 2.8L16.5 9"/>',
   funnel: '<path d="M4 5h16l-6 7.5V19l-4-2v-4.5z"/>',
   users: '<circle cx="9" cy="8.5" r="3.2"/><path d="M3.5 19c.6-3.2 2.8-5 5.5-5s4.9 1.8 5.5 5"/><path d="M15.5 5.6a3.2 3.2 0 0 1 0 6"/><path d="M17.5 14.3c1.6.6 2.7 2.2 3 4.7"/>',
@@ -144,7 +145,7 @@ function pHome() {
  <div class="sgrid2"><div class="spanel"><h2>To do this week</h2>${taskRows(tasks)}</div>
  <div class="spanel"><h2>Quick links</h2><div class="quick"><button type="button" style="background:var(--sky)" data-pa="new-lead">+ New lead</button><button type="button" style="background:var(--butter)" data-pa="new" data-k="inv">+ New invoice</button><button type="button" style="background:var(--peach)" data-pa="new" data-k="posts">+ Plan a post</button><button type="button" style="background:var(--sage)" data-pa="new" data-k="clients">+ Add client</button><button type="button" style="background:var(--lav)" data-pa="meet">+ Schedule a call</button></div></div></div>
  <div class="sgrid2"><div class="spanel"><h2>Coming up on the calendar</h2>${posts.length ? `<div class="slist">${posts.map(p => `<div class="sitem">${pill(p.format || 'Post', FCOL[p.format])}${editLink('posts', p, p.title)}<small>${fdt(p.date)} · ${esc(p.platform || '')}</small></div>`).join('')}</div>` : '<p class="sempty">No posts scheduled in the next 7 days.</p>'}</div>
- ${G.connected && G.events ? `<div class="spanel"><h2>Meetings, next 14 days</h2>${G.events.length ? `<div class="slist">${G.events.slice(0, 8).map(ev => `<div class="sitem">${pill(ev.allDay ? 'All day' : new Date(ev.start).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }), 'sky')}<a href="${esc(ev.link)}" target="_blank" rel="noopener">${esc(ev.title || '(no title)')}</a><small>${esc(fdt(ev.start))}${ev.meetLink ? ` · <a href="${esc(ev.meetLink)}" target="_blank" rel="noopener">Meet</a>` : ''}</small></div>`).join('')}</div>` : '<p class="sempty">Nothing on the calendar.</p>'}</div>` : ''}<div class="spanel"><h2>Follow-ups due</h2>${fu.length ? `<div class="slist">${fu.map(l => `<div class="sitem">${pill(l.status || 'New', 'sky')}<button type="button" class="lnk" data-pa="open-lead" data-id="${esc(l.id)}">${esc(l.name + (l.company ? ' · ' + l.company : ''))}</button><small>${fdt(l.next)}</small></div>`).join('')}</div>` : '<p class="sempty">No follow-ups due.</p>'}</div></div>`;
+ ${G.connected && G.events ? `<div class="spanel"><h2 style="display:flex;justify-content:space-between;align-items:baseline">Meetings, next 14 days <button type="button" class="lnk" style="flex:none;font-size:14px" data-pa="go" data-p="cal">Open calendar →</button></h2>${G.events.length ? `<div class="slist">${G.events.slice(0, 8).map(ev => `<div class="sitem">${pill(ev.allDay ? 'All day' : new Date(ev.start).toLocaleTimeString('en-IN', { hour: 'numeric', minute: '2-digit' }), 'sky')}<a href="${esc(ev.link)}" target="_blank" rel="noopener">${esc(ev.title || '(no title)')}</a><small>${esc(fdt(ev.start))}${ev.meetLink ? ` · <a href="${esc(ev.meetLink)}" target="_blank" rel="noopener">Meet</a>` : ''}</small></div>`).join('')}</div>` : '<p class="sempty">Nothing on the calendar.</p>'}</div>` : ''}<div class="spanel"><h2>Follow-ups due</h2>${fu.length ? `<div class="slist">${fu.map(l => `<div class="sitem">${pill(l.status || 'New', 'sky')}<button type="button" class="lnk" data-pa="open-lead" data-id="${esc(l.id)}">${esc(l.name + (l.company ? ' · ' + l.company : ''))}</button><small>${fdt(l.next)}</small></div>`).join('')}</div>` : '<p class="sempty">No follow-ups due.</p>'}</div></div>`;
 }
 
 function pNumbers() {
@@ -412,6 +413,7 @@ function knownEmails() {
   return [...out];
 }
 function openMeet(o) {
+  if (window.AMCal) return window.AMCal.book(o);
   if (!G.connected) { go('conn'); return toast('Connect Google in Connections first: calls go into your Google Calendar with a Meet link.'); }
   o = o || {};
   smod = { mode: 'meet', lead: o.lead || '' };
@@ -618,7 +620,7 @@ window.addEventListener('hashchange', () => { const p = location.hash.slice(1); 
 
 window.AMP = {
   icon, ready: () => loaded || !!loadErr || page === 'leads',
-  page: () => page, arg: () => parg, render, refresh: () => { if (page !== 'leads') safeRender(); }, google: () => G.connected,
+  page: () => page, arg: () => parg, render, refresh: () => { if (page !== 'leads') safeRender(); }, google: () => G.connected, loadGoogle,
   // helpers for create.js (Ask Claude, Skills, Decks)
   esc, hd, api, toast, go, safeRender, load, openEmail, openMeet, upsert, newBtn, clientNames, pill, fdt, fsize, COLS, D: () => D, G,
   mny, today, addD, openForm, invStatus, invBal, tile, ICOL,

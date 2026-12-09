@@ -123,39 +123,6 @@ func (s *server) googleEmail(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"id": id})
 }
 
-func (s *server) googleMeet(w http.ResponseWriter, r *http.Request) {
-	if !s.needGoogle(w) {
-		return
-	}
-	var in struct {
-		Title, Description, Date, Time, TimeZone string
-		Minutes                                  int
-		Attendees                                []string
-		Meet                                     *bool
-	}
-	if err := readJSON(w, r, &in, 32<<10); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	loc, err := time.LoadLocation(in.TimeZone)
-	if err != nil || in.TimeZone == "" {
-		loc, _ = time.LoadLocation("Asia/Kolkata")
-		in.TimeZone = "Asia/Kolkata"
-	}
-	start, err := time.ParseInLocation("2006-01-02 15:04", in.Date+" "+in.Time, loc)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "Pick a date and a time.")
-		return
-	}
-	meet := in.Meet == nil || *in.Meet
-	ev, err := s.Google.CreateMeeting(r.Context(), google.Meeting{Title: in.Title, Description: in.Description, Start: start, Minutes: in.Minutes, TimeZone: in.TimeZone, Attendees: in.Attendees, Meet: meet})
-	if err != nil {
-		s.googleErr(w, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, ev)
-}
-
 func (s *server) googleEvents(w http.ResponseWriter, r *http.Request) {
 	if !s.needGoogle(w) {
 		return

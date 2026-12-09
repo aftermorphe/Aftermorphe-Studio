@@ -82,6 +82,7 @@ type server struct {
 	assets     assetSet   // Drive files listed in client projects (thumbnails allowed)
 	publishing sync.Map   // post ids being published by this instance
 	dueMu      sync.Mutex // one scheduled-posts run at a time
+	bookMu     sync.Mutex // one calendar booking at a time, so slots can't be double-booked
 	igCache    igCacheT   // Instagram page data
 	hitLimit   *ratelimit.Limiter
 	web        webTracker // website visits not yet saved
@@ -166,6 +167,11 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("POST /api/google/email", s.googleEmail)
 	api.HandleFunc("POST /api/google/meet", s.googleMeet)
 	api.HandleFunc("GET /api/google/events", s.googleEvents)
+	api.HandleFunc("GET /api/calendar", s.calendarEvents)
+	api.HandleFunc("GET /api/calendar/slots", s.calendarSlots)
+	api.HandleFunc("POST /api/calendar/preview", s.calendarPreview)
+	api.HandleFunc("POST /api/calendar/{id}/cancel", s.calendarCancel)
+	api.HandleFunc("POST /api/calendar/{id}/move", s.calendarMove)
 	api.HandleFunc("GET /api/google/files", s.googleFiles)
 	api.HandleFunc("POST /api/google/files", s.googleUpload)
 	api.HandleFunc("DELETE /api/google/files/{id}", s.googleTrash)
