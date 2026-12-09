@@ -645,3 +645,67 @@ func (e *ndjson) Directing(skill string) {
 func (e *ndjson) Directed(prompt string) {
 	e.send(map[string]any{"type": "directed", "prompt": prompt})
 }
+
+// POST /api/images/history/{id}/remove {trash}
+// Takes a run out of Generate's history. The record stays (marked removed)
+// so its cost still counts toward spend, the monthly cap and the daily limit.
+// With trash, its images go to Drive's bin too, except any used by a post.
+func (s *server) imagesRemove(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Trash bool `json:"trash"`
+	}
+	_ = readJSON(w, r, &in, 4<<10)
+	id := r.PathValue("id")
+	list, err := s.listColl(r.Context(), "gens")
+	if err != nil {
+		s.collErr(w, err)
+		return
+	}
+	var rec coll.Rec
+	for _, g := range list {
+		if str(g["_id"]) == id {
+			rec = g
+		}
+	}
+	if rec == nil {
+		writeErr(w, http.StatusNotFound, "That run isn't in the history any more.")
+		return
+	}
+	trashed, kept := 0, 0
+	if in.Trash && s.Google != nil && s.Google.Configured() {
+		inUse := map[string]bool{}
+		if posts, err := s.Coll.List("posts"); err == nil {
+			for _, p := range posts {
+				for _, l := range strings.Fields(str(p["media"])) {
+					inUse[driveID(l)] = true
+				}
+			}
+		}
+		for _, l := range strings.Fields(str(rec["files"])) {
+			fid := driveID(l)
+			if fid == "" || !strings.Contains(l, "drive.google.com") {
+				continue
+			}
+			if inUse[fid] {
+				kept++
+				continue
+			}
+			if err := s.Google.Trash(r.Context(), fid); err == nil {
+				trashed++
+			}
+		}
+	}
+	upd := coll.Rec{}
+	for k, v := range rec {
+		if !strings.HasPrefix(k, "_") {
+			upd[k] = v
+		}
+	}
+	upd["hidden"] = true
+	saved, err := s.Coll.Update(r.Context(), "gens", id, upd)
+	if err != nil {
+		s.collErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"gen": saved, "trashed": trashed, "keptForPosts": kept})
+}

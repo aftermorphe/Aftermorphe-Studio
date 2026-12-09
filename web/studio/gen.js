@@ -89,6 +89,7 @@ function header() {
 // ---------- models (each with its maker's logo) ----------
 // Logos load from /studio/logos/<maker>.svg (add the official file there);
 // until then a neutral badge with the maker's initial shows instead.
+const FINAL_MODELS = [['sunburst', 'GPT Image 2.6 Sunburst', 'Most precise. Asks for approval first.'], ['gpt2', 'GPT Image 2', 'The earlier model. A different look, often cheaper.'], ['flare', 'GPT Image 2.6 Flare', 'Fastest and cheapest, for a quick clean-up.']];
 const MODELS = [
   { id: 'flare', name: 'GPT Image 2.6 Flare', maker: 'openai', desc: 'Fast drafts and quick iterations.' },
   { id: 'sunburst', name: 'GPT Image 2.6 Sunburst', maker: 'openai', desc: 'Finals: detailed compositions and precise edits. Needs your approval.' },
@@ -122,6 +123,7 @@ const ICON = {
   left: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>',
   right: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg>',
   edit: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20h4L19 9l-4-4L4 16v4z"/><path d="m13 7 4 4"/></svg>',
+  trash: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4h6v3"/><path d="M6 7l1 13h10l1-13"/><path d="M10 11v6M14 11v6"/></svg>',
   redo: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/></svg>',
   spark: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/></svg>',
   palette: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18c1.1 0 1.6-.8 1.6-1.6 0-1.4-1.1-1.6-1.1-2.7 0-.9.7-1.5 1.6-1.5H16a5 5 0 0 0 5-5C21 6.4 17 3 12 3z"/><circle cx="7.5" cy="11" r="1.2"/><circle cx="10" cy="7" r="1.2"/><circle cx="14.5" cy="7" r="1.2"/></svg>',
@@ -242,7 +244,7 @@ const timeLabel = ts => { const d = new Date(ts); return isNaN(d) || !/T\d\d:\d\
 const fileIds = x => String(x.files || '').split('\n').map(l => l.trim()).filter(Boolean).map(l => { const m = l.match(/\/d\/([\w-]+)|[?&]id=([\w-]+)/); return { link: l, id: m ? (m[1] || m[2]) : '' }; });
 
 function historyList() {
-  return [...(P.D().gens || [])].filter(x => !GN.campaign || x.campaign === GN.campaign)
+  return [...(P.D().gens || [])].filter(x => !x.hidden && (!GN.campaign || x.campaign === GN.campaign))
     .sort((a, b) => String(runTime(b)).localeCompare(String(runTime(a))) || String(b._id).localeCompare(String(a._id)));
 }
 
@@ -266,7 +268,7 @@ function historyEntry(x) {
   ].join('');
   return `<article class="gent"><div class="gent-imgs n${Math.min(n, 4)}">${imgs}</div>
   <div class="gent-meta"><p class="gent-txt">${esc(text.length > 260 ? text.slice(0, 257) + '…' : text)}</p><div class="gchips2">${chips}</div>
-  <div class="gent-acts">${timeLabel(ts) ? `<span class="note">${timeLabel(ts)}</span>` : ''}<button type="button" class="gtxt" data-ga="reuse" data-id="${esc(x._id)}">Reuse prompt</button>${x.prompt ? `<button type="button" class="gtxt" data-ga="copy-hprompt" data-id="${esc(x._id)}">Copy prompt</button>` : ''}</div></div></article>`;
+  <div class="gent-acts">${timeLabel(ts) ? `<span class="note">${timeLabel(ts)}</span>` : ''}<button type="button" class="gtxt" data-ga="reuse" data-id="${esc(x._id)}">Reuse prompt</button>${x.prompt ? `<button type="button" class="gtxt" data-ga="copy-hprompt" data-id="${esc(x._id)}">Copy prompt</button>` : ''}<button type="button" class="gtxt gdel" data-ga="del" data-id="${esc(x._id)}">Delete</button></div></div></article>`;
 }
 
 function historySection() {
@@ -400,7 +402,7 @@ function viewer() {
   <aside class="gv-side">
     <div class="gv-top"><span class="note">${esc(ago(runTime(x)))}</span><span class="gsp"></span>
       ${src ? `<a class="gvicon" href="${src}" download="${esc((x.title || 'image').replace(/[^\w\- ]+/g, '').trim() || 'image')} V${i + 1}.jpg" aria-label="Download">${ICON.dl}</a>` : ''}
-      ${f ? `<a class="gvicon" href="${esc(f.link)}" target="_blank" rel="noopener" aria-label="Open in Drive">${ICON.ext}</a>` : ''}</div>
+      ${f ? `<a class="gvicon" href="${esc(f.link)}" target="_blank" rel="noopener" aria-label="Open in Drive">${ICON.ext}</a>` : ''}<button type="button" class="gvicon" data-ga="del" data-id="${esc(x._id)}" aria-label="Delete this run" title="Delete this run">${ICON.trash}</button></div>
     <h4>Prompt${x.skill ? ` <span class="note">by ${esc(x.skill)}</span>` : ''}</h4>
     <div class="gv-prompt">${esc(text || 'No prompt was recorded for this run.')}</div>
     <div class="gchips2">${`<span class="gchip2">${logo(m.maker)}${esc(m.name)}</span>`}${x.quality && x.quality !== 'not recorded' ? `<span class="gchip2">${esc(x.quality)}</span>` : ''}${x.size ? `<span class="gchip2">${esc(x.size)}</span>` : ''}${x.cost != null && x.cost !== '' ? `<span class="gchip2">${usd(x.cost)}</span>` : ''}</div>
@@ -414,7 +416,11 @@ function viewer() {
         <label class="chk"><input type="checkbox" id="gvSun"${V.sun ? ' checked' : ''}> Use Sunburst (more precise, needs approval)</label>
         <div class="gprow" style="padding:0">${btn('v-edit-go', ICON.edit, 'Make the edit', true)}<button type="button" class="gvbtn" data-ga="v-edit">Cancel</button></div></div>`
       : btn('v-edit', ICON.edit, 'Edit image')}
-      ${btn('v-final', ICON.spark, 'Final in Sunburst', true)}
+      ${V.final ? `<div class="gv-edit"><h4 style="margin:0">Make the final with</h4>
+        <div class="gfinal" role="radiogroup" aria-label="Model for the final">${FINAL_MODELS.map(([id, name, desc]) => `<button type="button" class="gfopt" role="radio" aria-checked="${(V.fm || 'sunburst') === id}" data-ga="v-fm" data-v="${id}">${logo('openai')}<span><b>${esc(name)}</b><small>${esc(desc)}</small></span></button>`).join('')}</div>
+        <div class="gfq" role="group" aria-label="Quality">${['medium', 'high'].map(q => `<button type="button" data-ga="v-fq" data-v="${q}" aria-pressed="${(V.fq || 'high') === q}">${q === 'high' ? 'High' : 'Medium'}</button>`).join('')}</div>
+        <div class="gprow" style="padding:0">${btn('v-final-go', ICON.spark, 'Make the final', true)}<button type="button" class="gvbtn" data-ga="v-final">Cancel</button></div></div>`
+      : btn('v-final', ICON.spark, 'Make the final…', true)}
     </div>
     ${!can ? '<p class="note">This image isn’t in Drive, so it can only be viewed.</p>' : ''}
   </aside>
@@ -494,7 +500,28 @@ document.addEventListener('click', e => {
     return run('/api/images/edit', editBody(t.x, t.i, { instruction: txt, model: sun ? 'sunburst' : 'flare', quality: sun ? 'high' : GN.quality }), 'edit', 'Edit: ' + txt);
   }
   if (a === 'v-more') { const t = viewed(); if (!t) return; return run('/api/images/edit', editBody(t.x, t.i, { instruction: 'Make a fresh variation of this image: a different camera angle and arrangement of the scene, same mood, lighting style and colours.', model: 'flare', quality: GN.quality, n: 2 }), 'edit', 'More like V' + (t.i + 1)); }
-  if (a === 'v-final') { const t = viewed(); if (!t) return; return run('/api/images/edit', editBody(t.x, t.i, { final: true }), 'edit', 'Final in Sunburst of V' + (t.i + 1)); }
+  if (a === 'v-final') { if (GN.view) GN.view.final = !GN.view.final; return render(); }
+  if (a === 'v-fm' || a === 'v-fq') { if (GN.view) GN.view[a === 'v-fm' ? 'fm' : 'fq'] = b.dataset.v; return render(); }
+  if (a === 'v-final-go') { const t = viewed(); if (!t) return; const m = GN.view.fm || 'sunburst', q = GN.view.fq || 'high'; GN.view.final = false; return run('/api/images/edit', editBody(t.x, t.i, { final: true, model: m, quality: q }), 'edit', `Final (${(FINAL_MODELS.find(f => f[0] === m) || [, m])[1]}) of V${t.i + 1}`); }
+  if (a === 'del') {
+    const x = (P.D().gens || []).find(g => g._id === b.dataset.id); if (!x) return;
+    const n = fileIds(x).length, txt = String(x.brief || x.prompt || x.title || '');
+    $('#sform').innerHTML = `<h3>Delete this run from the history?</h3><p style="grid-column:1/-1;margin:0">${esc(txt.slice(0, 140))}${txt.length > 140 ? '…' : ''}</p>
+      ${n ? `<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="gdelTrash"> Also move its ${n === 1 ? 'image' : n + ' images'} to the Drive bin <span class="note">(restorable for 30 days; images used in a post are kept)</span></label>` : ''}
+      <p class="note" style="grid-column:1/-1;margin:0">Its cost stays in your spend and the monthly budget.</p>
+      <div class="row"><button type="button" class="sbtn warn" data-ga="del-go" data-id="${esc(x._id)}">Delete</button><button type="button" class="sbtn ghost" data-pa="mclose">Cancel</button></div>`;
+    $('#smodal').hidden = false; return;
+  }
+  if (a === 'del-go') {
+    const id = b.dataset.id, trash = !!($('#gdelTrash') || {}).checked; b.disabled = true;
+    api('POST', `/api/images/history/${encodeURIComponent(id)}/remove`, { trash }).then(r => {
+      $('#smodal').hidden = true; if (r.gen) upsert('gens', r.gen);
+      if (GN.view && GN.view.id === id) GN.view = null;
+      toast('Deleted from the history.' + (trash ? (r.trashed ? ` ${r.trashed} image${r.trashed > 1 ? 's' : ''} moved to the Drive bin.` : '') + (r.keptForPosts ? ` ${r.keptForPosts} kept because a post uses ${r.keptForPosts > 1 ? 'them' : 'it'}.` : '') : ''));
+      render();
+    }).catch(e => { b.disabled = false; toast(e.message); });
+    return;
+  }
 });
 document.addEventListener('change', e => {
   const t = e.target, a = t.dataset && t.dataset.ga; if (!a) return;
