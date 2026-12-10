@@ -95,10 +95,16 @@ async function load(quiet) {
   if (page !== 'leads') safeRender();
 }
 
-// Re-render without stealing focus from a field the user is typing in.
+// Re-render without stealing focus from a field the user is typing in, and
+// without wiping text typed into a form that isn't saved yet (an API key
+// pasted, then a switch to another tab to copy the next one).
+const typed = () => [...$('#smain').querySelectorAll('input, textarea')].some(i =>
+  !/^(checkbox|radio|search|hidden|file)$/.test(i.type) && i.id !== 'qaddIn' && i.dataset.prq === undefined && i.dataset.fbq === undefined &&
+  !i.closest('[data-filter]') && i.value !== i.defaultValue);
 function safeRender() {
   const a = document.activeElement;
   if (a && $('#smain').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.id !== 'qaddIn') return;
+  if (typed()) return; // the next refresh after it's saved or closed picks up any changes
   render();
 }
 
