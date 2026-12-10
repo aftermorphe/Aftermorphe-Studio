@@ -104,6 +104,15 @@ func main() {
 			log.Error("payments database", "err", err)
 			os.Exit(1)
 		}
+		pg.NeedSeal = true
+		if cfg.PayeeKey != "" {
+			if pg.Seal, err = ledger.NewSealer(cfg.PayeeKey); err != nil {
+				log.Error("PAYEE_KEY", "err", err)
+				os.Exit(1)
+			}
+		} else {
+			log.Error("PAYEE_KEY not set: payment details can't be saved or shown on invoices until it is")
+		}
 		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 		if err := pg.Ping(ctx); err != nil {
 			log.Error("payments database isn't answering yet (Studio keeps trying)", "err", err)

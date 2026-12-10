@@ -14,7 +14,13 @@ import (
 )
 
 // Postgres is the ledger in a Postgres database (schema "studio").
-type Postgres struct{ DB *sql.DB }
+type Postgres struct {
+	DB *sql.DB
+	// Seal encrypts the payee details. With NeedSeal and no Seal, payee
+	// details can't be saved or read (they're never stored in the clear).
+	Seal     *Sealer
+	NeedSeal bool
+}
 
 // Open connects to url (a postgres:// connection string). With Supabase use
 // the session pooler address; TLS is required unless the URL says otherwise.
@@ -66,17 +72,62 @@ func scanPayee(row interface{ Scan(...any) error }) (Payee, error) {
 	return p, err
 }
 
-func (s *Postgres) Payee(ctx context.Context) (Payee, error) {
-	p, err := scanPayee(s.DB.QueryRowContext(ctx, `select `+payeeCols+` from studio.payee where id = 1`))
-	if errors.Is(err, sql.ErrNoRows) {
-		return Payee{}, nil
+func (s *Postgres) sealed() bool { return s.Seal != nil || s.NeedSeal }
+
+type rowQuerier interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+}
+
+// readPayee reads the payee; with sealing it opens the sealed value and
+// checks it was saved by the latest change.
+func (s *Postgres) readPayee(ctx context.Context, q rowQuerier) (Payee, bool, error) {
+	if !s.sealed() {
+		p, err := scanPayee(q.QueryRowContext(ctx, `select `+payeeCols+` from studio.payee where id = 1`))
+		if errors.Is(err, sql.ErrNoRows) {
+			return Payee{}, false, nil
+		}
+		return p, err == nil, err
 	}
+	var sealed sql.NullString
+	var at time.Time
+	var by string
+	var last int64
+	err := q.QueryRowContext(ctx, `select sealed, updated_at, updated_by, (select coalesce(max(id), 0) from studio.payee_changes) from studio.payee where id = 1`).Scan(&sealed, &at, &by, &last)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Payee{}, false, nil
+	}
+	if err != nil {
+		return Payee{}, false, err
+	}
+	if s.Seal == nil {
+		return Payee{}, true, ErrNoKey
+	}
+	var sp sealedPayee
+	if !sealed.Valid {
+		return Payee{}, true, ErrTampered
+	}
+	if err := s.Seal.open(aadPayee, sealed.String, &sp); err != nil {
+		return Payee{}, true, err
+	}
+	if sp.Change != last {
+		return Payee{}, true, fmt.Errorf("%w: saved by change %d, but the latest change is %d", ErrTampered, sp.Change, last)
+	}
+	p := sp.Payee
+	p.UpdatedAt, p.UpdatedBy = at, by
+	return p, true, nil
+}
+
+func (s *Postgres) Payee(ctx context.Context) (Payee, error) {
+	p, _, err := s.readPayee(ctx, s.DB)
 	return p, err
 }
 
 func (s *Postgres) SetPayee(ctx context.Context, p Payee, by, ip string) (bool, error) {
 	if strings.TrimSpace(by) == "" {
 		return false, errors.Join(ErrInvalid, errors.New("who is changing it?"))
+	}
+	if s.NeedSeal && s.Seal == nil {
+		return false, ErrNoKey
 	}
 	p = p.normal()
 	changed := false
@@ -85,24 +136,50 @@ func (s *Postgres) SetPayee(ctx context.Context, p Payee, by, ip string) (bool, 
 		if _, err := tx.ExecContext(ctx, `select pg_advisory_xact_lock(hashtext('studio.payee'))`); err != nil {
 			return err
 		}
-		cur, err := scanPayee(tx.QueryRowContext(ctx, `select `+payeeCols+` from studio.payee where id = 1`))
-		had := err == nil
-		if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		cur, had, err := s.readPayee(ctx, tx)
+		tampered := errors.Is(err, ErrTampered)
+		if err != nil && !tampered {
 			return err
 		}
-		if had && cur.Same(p) || !had && p.Empty() {
+		if tampered { // saving genuine details is how it's put right
+			had = false
+		} else if had && cur.Same(p) || !had && p.Empty() {
 			return nil
 		}
-		var before []byte
-		if had {
-			before, _ = json.Marshal(cur.details())
+		var before, after any
+		if s.Seal != nil {
+			after = sealJSON(s.Seal, p)
+			if had {
+				before = sealJSON(s.Seal, cur.details())
+			}
+		} else {
+			b, _ := json.Marshal(p)
+			after = b
+			if had {
+				b, _ := json.Marshal(cur.details())
+				before = b
+			}
 		}
-		after, _ := json.Marshal(p)
-		if _, err := tx.ExecContext(ctx, `insert into studio.payee_changes (changed_by, before, after, ip) values ($1, $2, $3, $4)`,
-			by, nullJSON(before), after, ns(ip)); err != nil {
+		if after == nil {
+			return errors.New("couldn't encrypt the payment details")
+		}
+		var change int64
+		if err := tx.QueryRowContext(ctx, `insert into studio.payee_changes (changed_by, before, after, ip) values ($1, $2, $3, $4) returning id`,
+			by, before, after, ns(ip)).Scan(&change); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, `insert into studio.payee (id, upi_id, upi_name, bank_name, account_name, account_no, ifsc, swift, updated_at, updated_by)
+		if s.Seal != nil {
+			sealed, err := s.Seal.seal(aadPayee, sealedPayee{Payee: p, Change: change})
+			if err != nil {
+				return err
+			}
+			_, err = tx.ExecContext(ctx, `insert into studio.payee (id, sealed, updated_at, updated_by) values (1, $1, now(), $2)
+				on conflict (id) do update set sealed = excluded.sealed, upi_id = null, upi_name = null, bank_name = null, account_name = null,
+				  account_no = null, ifsc = null, swift = null, updated_at = excluded.updated_at, updated_by = excluded.updated_by`, sealed, by)
+			if err != nil {
+				return err
+			}
+		} else if _, err := tx.ExecContext(ctx, `insert into studio.payee (id, upi_id, upi_name, bank_name, account_name, account_no, ifsc, swift, updated_at, updated_by)
 			values (1, $1, $2, $3, $4, $5, $6, $7, now(), $8)
 			on conflict (id) do update set upi_id = excluded.upi_id, upi_name = excluded.upi_name, bank_name = excluded.bank_name,
 			  account_name = excluded.account_name, account_no = excluded.account_no, ifsc = excluded.ifsc, swift = excluded.swift,
@@ -114,6 +191,33 @@ func (s *Postgres) SetPayee(ctx context.Context, p Payee, by, ip string) (bool, 
 		return nil
 	})
 	return changed, err
+}
+
+// sealJSON is a change-log value: {"sealed": "v1:…"}.
+func sealJSON(s *Sealer, p Payee) any {
+	v, err := s.seal(aadChange, p)
+	if err != nil {
+		return nil
+	}
+	b, _ := json.Marshal(map[string]string{"sealed": v})
+	return b
+}
+
+// openJSON reads a change-log value, sealed or not.
+func (s *Postgres) openJSON(b []byte) *Payee {
+	var w struct {
+		Sealed string `json:"sealed"`
+	}
+	json.Unmarshal(b, &w)
+	p := &Payee{}
+	if w.Sealed == "" {
+		json.Unmarshal(b, p)
+		return p
+	}
+	if s.Seal == nil || s.Seal.open(aadChange, w.Sealed, p) != nil {
+		return &Payee{UPI: "(can't be read)"}
+	}
+	return p
 }
 
 func nullJSON(b []byte) any {
@@ -140,10 +244,9 @@ func (s *Postgres) PayeeChanges(ctx context.Context, limit int) ([]Change, error
 			return nil, err
 		}
 		if before != nil {
-			c.Before = &Payee{}
-			json.Unmarshal(before, c.Before)
+			c.Before = s.openJSON(before)
 		}
-		json.Unmarshal(after, &c.After)
+		c.After = *s.openJSON(after)
 		out = append(out, c)
 	}
 	return out, rows.Err()

@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/aftermorphe/aftermorphe-studio/internal/coll"
 	"github.com/aftermorphe/aftermorphe-studio/internal/ledger"
@@ -422,3 +423,39 @@ func TestMoveMoneyFromNotion(t *testing.T) {
 }
 
 func testLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+// tamperedLedger is a ledger whose stored payee details fail their check.
+type tamperedLedger struct{ *ledger.Memory }
+
+func (tamperedLedger) Payee(context.Context) (ledger.Payee, error) {
+	return ledger.Payee{}, ledger.ErrTampered
+}
+
+func TestTamperedPayeeIsNotShown(t *testing.T) {
+	mem := &ledger.Memory{Keep: true}
+	mem.SetPayee(context.Background(), ledger.Payee{UPI: "agency@okaxis", AccountNo: "123456789", IFSC: "HDFC0001234"}, "a", "")
+	e := setupWith(t, func(d *Deps) { d.Ledger = tamperedLedger{mem} })
+	e.login(t)
+	e.do(t, "POST", "/api/c/biz", map[string]any{"name": "Aftermorphe", "state": "19 West Bengal"}, true)
+	doc := `{"to":{"name":"Tallyfield","state":"19 West Bengal"},"supply":"19 West Bengal","items":[{"name":"Ads","qty":1,"rate":1000,"gst":18}],"bank":true,"upi":true}`
+	_, inv := e.do(t, "POST", "/api/c/inv", map[string]any{"number": "INV-7", "cur": "INR", "status": "Sent", "doc": doc}, true)
+	_, l := e.do(t, "GET", "/api/inv/"+inv["_id"].(string)+"/link", nil, true)
+	u := l["url"].(string)
+	parts := strings.Split(u[strings.Index(u, "/i/"):], "/")
+	res, _ := http.Get(e.srv.URL + "/api/public/inv/" + parts[2] + "/" + parts[3])
+	var pub map[string]any
+	json.NewDecoder(res.Body).Decode(&pub)
+	res.Body.Close()
+	biz := pub["biz"].(map[string]any)
+	if biz["upi"] != nil || biz["accNo"] != nil {
+		t.Fatalf("doubtful payment details shown to the client: %v", biz)
+	}
+	_, got := e.do(t, "GET", "/api/payee", nil, true)
+	if !strings.Contains(fmt.Sprint(got["problem"]), "failed their check") {
+		t.Fatalf("Studio not told: %v", got)
+	}
+	time.Sleep(200 * time.Millisecond) // the alert is sent in the background
+	if m := e.mail.last(t); !strings.Contains(m, "changed outside Studio") {
+		t.Fatalf("no alert email: %s", m)
+	}
+}

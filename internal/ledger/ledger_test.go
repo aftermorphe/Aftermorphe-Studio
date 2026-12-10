@@ -22,11 +22,29 @@ func stores(t *testing.T, f func(t *testing.T, s Store)) {
 	if dsn == "" {
 		return
 	}
-	t.Run("postgres", func(t *testing.T) {
-		pg, err := Open(dsn)
-		if err != nil {
+	for _, sealed := range []bool{false, true} {
+		name := "postgres"
+		if sealed {
+			name = "postgres-sealed"
+		}
+		t.Run(name, func(t *testing.T) { f(t, freshPG(t, dsn, sealed)) })
+	}
+}
+
+const testKey = "MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=" // 32 bytes
+
+func freshPG(t *testing.T, dsn string, sealed bool) *Postgres {
+	pg, err := Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sealed {
+		if pg.Seal, err = NewSealer(testKey); err != nil {
 			t.Fatal(err)
 		}
+		pg.NeedSeal = true
+	}
+	{
 		t.Cleanup(func() { pg.DB.Close() })
 		if _, err := pg.DB.Exec(`drop schema if exists studio cascade`); err != nil {
 			t.Fatal(err)
@@ -34,8 +52,8 @@ func stores(t *testing.T, f func(t *testing.T, s Store)) {
 		if _, err := pg.DB.Exec(schema); err != nil {
 			t.Fatal("schema:", err)
 		}
-		f(t, pg)
-	})
+	}
+	return pg
 }
 
 var ctx = context.Background()
@@ -228,4 +246,95 @@ func TestPostgresRowsArePermanent(t *testing.T) {
 			}
 		}
 	})
+}
+
+func TestSealer(t *testing.T) {
+	if _, err := NewSealer("short"); err == nil {
+		t.Fatal("bad key accepted")
+	}
+	a, _ := NewSealer(testKey)
+	b, _ := NewSealer("ZmVkY2JhOTg3NjU0MzIxMGZlZGNiYTk4NzY1NDMyMTA=")
+	v, _ := a.seal(aadPayee, Payee{AccountNo: "123456789"})
+	if strings.Contains(v, "123456789") {
+		t.Fatal("not encrypted")
+	}
+	var p Payee
+	if err := a.open(aadPayee, v, &p); err != nil || p.AccountNo != "123456789" {
+		t.Fatal(p, err)
+	}
+	if b.open(aadPayee, v, &p) == nil {
+		t.Fatal("opened with another key")
+	}
+	if a.open(aadChange, v, &p) == nil {
+		t.Fatal("a value moved to another place still opened")
+	}
+	if a.open(aadPayee, v[:len(v)-4]+"AAAA", &p) == nil {
+		t.Fatal("altered value opened")
+	}
+}
+
+// With the key, the database holds no payment detail in the clear, and a
+// change made without the key is caught.
+func TestPayeeSealedInPostgres(t *testing.T) {
+	dsn := os.Getenv("LEDGER_TEST_DSN")
+	if dsn == "" {
+		t.Skip("set LEDGER_TEST_DSN")
+	}
+	pg := freshPG(t, dsn, true)
+	s := Store(pg)
+	s.SetPayee(ctx, Payee{UPI: "old@okaxis", AccountNo: "111111111", IFSC: "HDFC0000001"}, "a", "")
+	var oldSealed string
+	pg.DB.QueryRow(`select sealed from studio.payee`).Scan(&oldSealed)
+	s.SetPayee(ctx, Payee{UPI: "agency@okaxis", AccountNo: "123456789", IFSC: "HDFC0001234"}, "a", "")
+
+	var dump string
+	pg.DB.QueryRow(`select coalesce(string_agg(t::text, ' '), '') from (select * from studio.payee) t`).Scan(&dump)
+	var log string
+	pg.DB.QueryRow(`select string_agg(before::text || after::text, ' ') from studio.payee_changes`).Scan(&log)
+	if strings.Contains(dump+log, "123456789") || strings.Contains(dump+log, "agency@okaxis") {
+		t.Fatalf("details stored in the clear: %s %s", dump, log)
+	}
+	if p, err := s.Payee(ctx); err != nil || p.AccountNo != "123456789" {
+		t.Fatal(p, err)
+	}
+	if ch, _ := s.PayeeChanges(ctx, 5); len(ch) != 2 || ch[0].After.UPI != "agency@okaxis" || ch[0].Before.UPI != "old@okaxis" {
+		t.Fatalf("log: %+v", ch)
+	}
+
+	check := func(what, q string, args ...any) {
+		t.Helper()
+		if _, err := pg.DB.Exec(q, args...); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if _, err := s.Payee(ctx); !errors.Is(err, ErrTampered) {
+			t.Fatalf("%s not caught: %v", what, err)
+		}
+	}
+	var good string
+	pg.DB.QueryRow(`select sealed from studio.payee`).Scan(&good)
+	check("an older genuine value copied back", `update studio.payee set sealed = $1`, oldSealed)
+	check("a changed value", `update studio.payee set sealed = $1`, good[:len(good)-6]+"AAAAA=")
+	var logged string
+	pg.DB.QueryRow(`select after->>'sealed' from studio.payee_changes order by id desc limit 1`).Scan(&logged)
+	check("a change-log value moved in", `update studio.payee set sealed = $1`, logged)
+	check("no sealed value", `update studio.payee set sealed = null, account_no = '999999999'`)
+	if _, err := pg.DB.Exec(`update studio.payee set sealed = $1, account_no = '9'`, good); err == nil {
+		t.Fatal("clear details stored next to a sealed value")
+	}
+
+	// Saving genuine details in Studio puts it right.
+	if ch, err := s.SetPayee(ctx, Payee{UPI: "agency@okaxis", AccountNo: "123456789", IFSC: "HDFC0001234"}, "a", ""); err != nil || !ch {
+		t.Fatal(ch, err)
+	}
+	if p, err := s.Payee(ctx); err != nil || p.UPI != "agency@okaxis" {
+		t.Fatal(p, err)
+	}
+	// Without the key nothing is read or saved.
+	nokey := &Postgres{DB: pg.DB, NeedSeal: true}
+	if _, err := nokey.Payee(ctx); !errors.Is(err, ErrNoKey) {
+		t.Fatal(err)
+	}
+	if _, err := nokey.SetPayee(ctx, Payee{UPI: "x@y"}, "a", ""); !errors.Is(err, ErrNoKey) {
+		t.Fatal(err)
+	}
 }

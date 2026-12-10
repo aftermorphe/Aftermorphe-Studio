@@ -127,6 +127,12 @@ from (select distinct on (invoice_id) * from studio.invoice_versions order by in
 left join studio.payments p on p.invoice_id = v.invoice_id and p.currency = v.currency
 group by v.invoice_id, v.number, v.version, v.currency, v.total;
 
+-- 003 payee_sealed: the payee details are stored encrypted (AES-256-GCM,
+-- key held only by the Studio server), never in the clear columns.
+alter table studio.payee add column sealed text;
+alter table studio.payee add constraint payee_sealed_only check (sealed is null or (upi_id is null and upi_name is null and bank_name is null
+  and account_name is null and account_no is null and ifsc is null and swift is null));
+
 -- Nothing here is reachable through Supabase's public API: row-level
 -- security is on with no policies, and only the Studio server connects.
 alter table studio.payee enable row level security;

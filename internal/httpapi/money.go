@@ -420,10 +420,14 @@ func payeeLines(p ledger.Payee) string {
 // payeeGet: GET /api/payee
 func (s *server) payeeGet(w http.ResponseWriter, r *http.Request) {
 	p, err := s.Ledger.Payee(r.Context())
-	if err != nil {
+	problem := payeeMessage(err)
+	if err != nil && problem == "" {
 		s.Log.Error("payments database", "err", err)
 		writeErr(w, http.StatusBadGateway, "The payments database isn't answering. Try again in a minute.")
 		return
+	}
+	if err != nil {
+		s.payeeProblem(err)
 	}
 	log, _ := s.Ledger.PayeeChanges(r.Context(), 10)
 	for i := range log { // the history shows what changed, not full account numbers
@@ -432,7 +436,7 @@ func (s *server) payeeGet(w http.ResponseWriter, r *http.Request) {
 			log[i].Before.AccountNo = mask(log[i].Before.AccountNo)
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"payee": p, "changes": log, "durable": s.Ledger.Durable()})
+	writeJSON(w, http.StatusOK, map[string]any{"payee": p, "changes": log, "durable": s.Ledger.Durable(), "problem": problem})
 }
 
 // payeeSet: PUT /api/payee {upi, upiName, bank, accName, accNo, ifsc, swift, password}
@@ -461,6 +465,10 @@ func (s *server) payeeSet(w http.ResponseWriter, r *http.Request) {
 	before, _ := s.Ledger.Payee(r.Context())
 	who := s.user(r)
 	changed, err := s.Ledger.SetPayee(r.Context(), in.Payee, who, s.clientIP(r))
+	if errors.Is(err, ledger.ErrNoKey) {
+		writeErr(w, http.StatusServiceUnavailable, payeeMessage(err))
+		return
+	}
 	if err != nil {
 		s.Log.Error("payee not saved", "err", err)
 		writeErr(w, http.StatusBadGateway, "Couldn't save to the payments database. Nothing changed.")
@@ -503,9 +511,38 @@ func (s *server) alert(subject, body string) {
 func (s *server) payeePublic(ctx context.Context) ledger.Payee {
 	p, err := s.Ledger.Payee(ctx)
 	if err != nil {
-		s.Log.Error("payments database", "err", err)
+		s.payeeProblem(err)
+		return ledger.Payee{} // invoices show no payment details rather than doubtful ones
 	}
 	return p
+}
+
+// payeeProblem logs a payee read error and, if the stored details failed
+// their check, emails the admin (at most once an hour).
+func (s *server) payeeProblem(err error) {
+	s.Log.Error("payment details", "err", err)
+	if !errors.Is(err, ledger.ErrTampered) {
+		return
+	}
+	now := time.Now().Unix()
+	if last := s.tamperAlert.Load(); now-last < 3600 || !s.tamperAlert.CompareAndSwap(last, now) {
+		return
+	}
+	s.alert("Payment details failed their check",
+		"The payment details stored for Aftermorphe Studio don't match what Studio saved: they were changed outside Studio, or an older copy was put back.\n\n"+
+			"Invoices now show no bank or UPI details, so no client is sent to a wrong account. Online payments through Razorpay still work.\n\n"+
+			"To fix it, open Studio → Invoices → Payment details, enter the right details and save. Then check who has access to the Supabase project and change the database password.")
+}
+
+// payeeMessage is what Studio shows for a payee read error.
+func payeeMessage(err error) string {
+	switch {
+	case errors.Is(err, ledger.ErrTampered):
+		return "The saved payment details failed their check (they were changed outside Studio), so invoices aren’t showing them. Enter the right details and save to put it right."
+	case errors.Is(err, ledger.ErrNoKey):
+		return "PAYEE_KEY isn’t set on the server, so payment details can’t be read or saved. Add it in Secret Manager and on Cloud Run."
+	}
+	return ""
 }
 
 // ---- moving the money out of Notion ----
@@ -580,6 +617,10 @@ func (s *server) movePayee(ctx context.Context) error {
 	b := s.bizRec()
 	legacy := ledger.Payee{UPI: str(b["upi"]), Bank: str(b["bank"]), AccountName: str(b["accName"]), AccountNo: str(b["accNo"]), IFSC: str(b["ifsc"]), SWIFT: str(b["swift"])}
 	cur, err := s.Ledger.Payee(ctx)
+	if errors.Is(err, ledger.ErrNoKey) || errors.Is(err, ledger.ErrTampered) {
+		s.payeeProblem(err) // leave Notion's copy alone until it's sorted
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -588,7 +629,10 @@ func (s *server) movePayee(ctx context.Context) error {
 		return nil
 	}
 	if cur.Empty() {
-		if _, err := s.Ledger.SetPayee(ctx, legacy, "Moved from Notion", ""); err != nil {
+		if _, err := s.Ledger.SetPayee(ctx, legacy, "Moved from Notion", ""); errors.Is(err, ledger.ErrNoKey) {
+			s.Log.Warn("payment details not moved from Notion: PAYEE_KEY isn't set")
+			return nil
+		} else if err != nil {
 			return err
 		}
 		if cur, err = s.Ledger.Payee(ctx); err != nil {

@@ -82,21 +82,22 @@ type server struct {
 	siteBody map[string]any
 	siteAt   time.Time
 
-	imgMu      sync.Mutex
-	imgPending int         // images being generated right now, counted against the daily limit
-	thumbs     thumbCache  // history thumbnails from Drive
-	assets     assetSet    // Drive files listed in client projects (thumbnails allowed)
-	publishing sync.Map    // post ids being published by this instance
-	dueMu      sync.Mutex  // one scheduled-posts run at a time
-	payMu      sync.Mutex  // one invoice's payments changed at a time
-	payeeMoved atomic.Bool // payment details are out of Notion
-	qrImages   qrCache     // Razorpay QR images
-	bookMu     sync.Mutex  // one calendar booking at a time, so slots can't be double-booked
-	igCache    igCacheT    // Instagram page data
-	hitLimit   *ratelimit.Limiter
-	web        webTracker // website visits not yet saved
-	fx         fx.Rates   // USD→INR by day
-	anCache    sync.Map   // analytics by range
+	imgMu       sync.Mutex
+	imgPending  int          // images being generated right now, counted against the daily limit
+	thumbs      thumbCache   // history thumbnails from Drive
+	assets      assetSet     // Drive files listed in client projects (thumbnails allowed)
+	publishing  sync.Map     // post ids being published by this instance
+	dueMu       sync.Mutex   // one scheduled-posts run at a time
+	payMu       sync.Mutex   // one invoice's payments changed at a time
+	payeeMoved  atomic.Bool  // payment details are out of Notion
+	tamperAlert atomic.Int64 // when the last "payment details failed their check" email went
+	qrImages    qrCache      // Razorpay QR images
+	bookMu      sync.Mutex   // one calendar booking at a time, so slots can't be double-booked
+	igCache     igCacheT     // Instagram page data
+	hitLimit    *ratelimit.Limiter
+	web         webTracker // website visits not yet saved
+	fx          fx.Rates   // USD→INR by day
+	anCache     sync.Map   // analytics by range
 }
 
 // New returns the root handler.
