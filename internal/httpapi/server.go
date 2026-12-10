@@ -17,6 +17,7 @@ import (
 	"path"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/aftermorphe/aftermorphe-studio/internal/ai"
@@ -27,6 +28,7 @@ import (
 	"github.com/aftermorphe/aftermorphe-studio/internal/imagegen"
 	"github.com/aftermorphe/aftermorphe-studio/internal/integrations"
 	"github.com/aftermorphe/aftermorphe-studio/internal/leads"
+	"github.com/aftermorphe/aftermorphe-studio/internal/ledger"
 	"github.com/aftermorphe/aftermorphe-studio/internal/meta"
 	"github.com/aftermorphe/aftermorphe-studio/internal/ratelimit"
 )
@@ -44,6 +46,7 @@ type Deps struct {
 	AI            *ai.Client
 	Keys          *integrations.Store // API keys from the Integrations page; nil: server settings only
 	Razorpay      *razorpay.Client    // payment gateway for invoices; nil: built from Keys
+	Ledger        ledger.Store        // payments database; nil: in memory (nothing kept, no online payments)
 	Images        *imagegen.Client    // OpenAI Image API; nil or no key: image generation off
 	Meta          *meta.Client        // Graph API for audits; nil or no token: audits use uploaded exports only
 	ImageCapUSD   float64             // monthly image spend cap in USD (0 = no cap)
@@ -80,14 +83,16 @@ type server struct {
 	siteAt   time.Time
 
 	imgMu      sync.Mutex
-	imgPending int        // images being generated right now, counted against the daily limit
-	thumbs     thumbCache // history thumbnails from Drive
-	assets     assetSet   // Drive files listed in client projects (thumbnails allowed)
-	publishing sync.Map   // post ids being published by this instance
-	dueMu      sync.Mutex // one scheduled-posts run at a time
-	payMu      sync.Mutex // one invoice payment recorded at a time
-	bookMu     sync.Mutex // one calendar booking at a time, so slots can't be double-booked
-	igCache    igCacheT   // Instagram page data
+	imgPending int         // images being generated right now, counted against the daily limit
+	thumbs     thumbCache  // history thumbnails from Drive
+	assets     assetSet    // Drive files listed in client projects (thumbnails allowed)
+	publishing sync.Map    // post ids being published by this instance
+	dueMu      sync.Mutex  // one scheduled-posts run at a time
+	payMu      sync.Mutex  // one invoice's payments changed at a time
+	payeeMoved atomic.Bool // payment details are out of Notion
+	qrImages   qrCache     // Razorpay QR images
+	bookMu     sync.Mutex  // one calendar booking at a time, so slots can't be double-booked
+	igCache    igCacheT    // Instagram page data
 	hitLimit   *ratelimit.Limiter
 	web        webTracker // website visits not yet saved
 	fx         fx.Rates   // USD→INR by day
@@ -110,6 +115,9 @@ func New(d Deps) (http.Handler, error) {
 	}
 	if d.Razorpay == nil {
 		d.Razorpay = &razorpay.Client{KeyID: d.Keys.Getter("razorpay", "keyId"), KeySecret: d.Keys.Getter("razorpay", "keySecret"), WebhookSecret: d.Keys.Getter("razorpay", "webhookSecret")}
+	}
+	if d.Ledger == nil {
+		d.Ledger = &ledger.Memory{}
 	}
 	if d.SyncEvery <= 0 {
 		d.SyncEvery = 30 * time.Second
@@ -147,6 +155,8 @@ func New(d Deps) (http.Handler, error) {
 	mux.HandleFunc("POST /api/public/inv/{id}/{sig}/respond", s.invRespond)
 	mux.HandleFunc("POST /api/public/inv/{id}/{sig}/pay", s.invPayStart)
 	mux.HandleFunc("POST /api/public/inv/{id}/{sig}/paid", s.invPayDone)
+	mux.HandleFunc("POST /api/public/inv/{id}/{sig}/qr", s.invQR)
+	mux.HandleFunc("GET /api/public/inv/{id}/{sig}/qr/{qr}", s.invQRImage)
 	mux.HandleFunc("POST /api/public/razorpay/webhook", s.razorpayWebhook)
 	mux.HandleFunc("GET /i/{id}/{sig}", s.invPage)
 	mux.HandleFunc("GET /a/{token}", s.auditPublic)
@@ -232,6 +242,9 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("POST /api/google/folders", s.filesNewFolder)
 	api.HandleFunc("POST /api/google/tidy", s.filesTidy)
 	api.HandleFunc("GET /api/inv/{id}/link", s.invLinkGet)
+	api.HandleFunc("GET /api/inv/{id}/ledger", s.invLedger)
+	api.HandleFunc("GET /api/payee", s.payeeGet)
+	api.HandleFunc("PUT /api/payee", s.payeeSet)
 	api.HandleFunc("GET /api/expenses", s.expensesGet)
 	api.HandleFunc("GET /api/audits/meta", s.auditsMeta)
 	api.HandleFunc("POST /api/audits/new", s.auditsNew)
@@ -282,6 +295,7 @@ func New(d Deps) (http.Handler, error) {
 		go s.schedulerLoop(d.SchedulerEvery)
 		if d.Coll != nil {
 			go s.webFlushLoop(2 * time.Minute)
+			go s.moveMoneyLoop()
 		}
 	}
 	return chain(mux, s.recoverer, s.logger, securityHeaders, gzipper), nil

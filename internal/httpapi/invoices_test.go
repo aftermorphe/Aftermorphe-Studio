@@ -12,7 +12,23 @@ import (
 func TestInvoiceTotalsPaymentsAndClientLink(t *testing.T) {
 	e := setup(t)
 	e.login(t)
-	e.do(t, "POST", "/api/c/biz", map[string]any{"name": "Aftermorphe", "state": "19 West Bengal", "upi": "aftermorphe@upi", "accNo": "123456789", "ifsc": "HDFC0000123"}, true)
+	e.do(t, "POST", "/api/c/biz", map[string]any{"name": "Aftermorphe", "state": "19 West Bengal"}, true)
+	// Payment details change only with the Studio password, and are logged and emailed.
+	payee := map[string]any{"upi": "aftermorphe@upi", "accNo": "123456789", "ifsc": "HDFC0000123", "password": "wrong"}
+	if res, _ := e.do(t, "PUT", "/api/payee", payee, true); res.StatusCode != 403 {
+		t.Fatalf("payee without the password: %d", res.StatusCode)
+	}
+	payee["password"] = "a long test password"
+	if res, out := e.do(t, "PUT", "/api/payee", payee, true); res.StatusCode != 200 || out["changed"] != true {
+		t.Fatalf("payee: %d %v", res.StatusCode, out)
+	}
+	if m := e.mail.last(t); !strings.Contains(m, "Payment details") && !strings.Contains(m, "aftermorphe@upi") {
+		t.Fatalf("change alert: %s", m)
+	}
+	payee["upi"] = "not a upi id"
+	if res, _ := e.do(t, "PUT", "/api/payee", payee, true); res.StatusCode != 400 {
+		t.Fatalf("bad UPI ID accepted: %d", res.StatusCode)
+	}
 	doc := map[string]any{"to": map[string]any{"name": "Tallyfield", "state": "27 Maharashtra"}, "supply": "27 Maharashtra", "upi": true,
 		"items": []any{map[string]any{"name": "Meta ads", "qty": 1, "rate": 20000, "gst": 18}}, "words": true}
 	raw, _ := json.Marshal(doc)

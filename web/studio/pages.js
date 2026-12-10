@@ -451,7 +451,7 @@ async function exportSheet(k) {
     const cols = [['name', 'Name'], ['company', 'Company'], ['email', 'Email'], ['phone', 'Phone'], ['status', 'Stage'], ['source', 'Source'], ['service', 'Interested in'], ['budget', 'Monthly budget'], ['cur', 'Currency'], ['next', 'Follow up'], ['score', 'Score'], ['createdAt', 'Added']];
     rows = [cols.map(c => c[1]), ...leads().map(l => cols.map(([f]) => l[f] ?? ''))]; title = 'Leads';
   } else {
-    const F = SPECS[k].fields; rows = [F.map(f => f.label), ...D[k].map(x => F.map(f => f.kind === 'checkbox' ? (x[f.key] ? 'Yes' : 'No') : (x[f.key] ?? '')))]; title = SPECS[k].title;
+    const F = SPECS[k].fields.filter(f => !f.legacy); rows = [F.map(f => f.label), ...D[k].map(x => F.map(f => f.kind === 'checkbox' ? (x[f.key] ? 'Yes' : 'No') : (x[f.key] ?? '')))]; title = SPECS[k].title;
   }
   if (rows.length < 2) return toast('Nothing to export yet.');
   toast('Exporting to Google Sheets…');
@@ -474,7 +474,7 @@ function defaults(k) {
 function openForm(k, id, pre) {
   const x = id ? D[k].find(y => y._id === id) : null; if (id && !x) return;
   smod = { k, id: id || null, v: {}, del: false };
-  SPECS[k].fields.forEach(f => smod.v[f.key] = x ? (x[f.key] ?? '') : '');
+  SPECS[k].fields.filter(f => !f.legacy).forEach(f => smod.v[f.key] = x ? (x[f.key] ?? '') : '');
   if (!x) Object.assign(smod.v, defaults(k), pre || {});
   renderForm(); $('#smodal').hidden = false;
   setTimeout(() => { const f = $('#sform input:not([type=checkbox]),#sform select,#sform textarea'); f && f.focus(); }, 30);
@@ -491,7 +491,7 @@ function field(f) {
 }
 function renderForm() {
   const s = SPECS[smod.k];
-  $('#sform').innerHTML = `<h3>${smod.id ? 'Edit' : 'New'} ${ONE[smod.k]}</h3>${s.fields.filter(f => !(smod.k === 'prices' && ['id', 'kind'].includes(f.key))).map(field).join('')}<p class="smsg" id="smsg"></p><div class="row"><button type="button" class="sbtn" data-pa="save">${smod.id ? 'Save changes' : 'Add ' + ONE[smod.k]}</button><button type="button" class="sbtn ghost" data-pa="mclose">Cancel</button>${smod.id && G.connected && ['clients', 'inv'].includes(smod.k) ? `<button type="button" class="sbtn ghost" data-pa="form-email">Email</button>` : ''}${smod.id && G.connected && smod.k === 'clients' ? `<button type="button" class="sbtn ghost" data-pa="form-meet">Schedule a call</button>` : ''}${smod.id && smod.k !== 'prices' ? `<button type="button" class="sbtn warn sp" data-pa="mdel">${smod.del ? 'Confirm delete' : 'Delete'}</button>` : ''}</div>`;
+  $('#sform').innerHTML = `<h3>${smod.id ? 'Edit' : 'New'} ${ONE[smod.k]}</h3>${s.fields.filter(f => !f.legacy && !(smod.k === 'prices' && ['id', 'kind'].includes(f.key))).map(field).join('')}<p class="smsg" id="smsg"></p><div class="row"><button type="button" class="sbtn" data-pa="save">${smod.id ? 'Save changes' : 'Add ' + ONE[smod.k]}</button><button type="button" class="sbtn ghost" data-pa="mclose">Cancel</button>${smod.id && G.connected && ['clients', 'inv'].includes(smod.k) ? `<button type="button" class="sbtn ghost" data-pa="form-email">Email</button>` : ''}${smod.id && G.connected && smod.k === 'clients' ? `<button type="button" class="sbtn ghost" data-pa="form-meet">Schedule a call</button>` : ''}${smod.id && smod.k !== 'prices' ? `<button type="button" class="sbtn warn sp" data-pa="mdel">${smod.del ? 'Confirm delete' : 'Delete'}</button>` : ''}</div>`;
 }
 function readForm() {
   const v = Object.assign({}, smod.v);

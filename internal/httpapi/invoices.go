@@ -140,15 +140,16 @@ func (s *server) invPage(w http.ResponseWriter, r *http.Request) {
 	s.site.serve(w, r, "invoice.html")
 }
 
-var bizPublic = []string{"name", "address", "city", "state", "pin", "gstin", "pan", "email", "phone", "bank", "accName", "accNo", "ifsc", "swift", "upi", "signatory"}
+var bizPublic = []string{"name", "address", "city", "state", "pin", "gstin", "pan", "email", "phone", "signatory"}
 
-// invPublicData: GET /api/public/inv/{id}/{sig}
+// invPublicData: GET /api/public/inv/{id}/{sig}. A sent invoice shows its
+// frozen version with the payments ledger's totals, and the payee from the
+// payments database; a draft shows what's in Notion and can't be paid.
 func (s *server) invPublicData(w http.ResponseWriter, r *http.Request) {
 	rec, ok := s.invPublicOK(w, r)
 	if !ok {
 		return
 	}
-	d, _ := invoice.Parse(str(rec["doc"]))
 	biz := s.bizRec()
 	pub := map[string]any{}
 	for _, k := range bizPublic {
@@ -156,28 +157,64 @@ func (s *server) invPublicData(w http.ResponseWriter, r *http.Request) {
 			pub[k] = v
 		}
 	}
-	if !d.Bank {
-		for _, k := range []string{"bank", "accName", "accNo", "ifsc", "swift"} {
-			delete(pub, k)
+	du, payOK := s.payable(r.Context(), rec)
+	if !du.OK {
+		var err error
+		if du, err = s.dueOf(r.Context(), str(rec["_id"])); err != nil {
+			writeErr(w, http.StatusBadGateway, "This invoice can't be shown right now. Please try again in a minute.")
+			return
 		}
 	}
-	if !d.UPI {
-		delete(pub, "upi")
-	}
-	cur := str(rec["cur"])
-	t := invoice.Compute(d, bizState(biz), cur)
+	var d invoice.Doc
+	var t invoice.Totals
+	number, kind, cur, issued, dueOn := str(rec["number"]), invKind(rec), invCur(rec), str(rec["issued"]), str(rec["due"])
 	status := str(rec["status"])
+	if du.OK {
+		d, t = du.Doc.Doc, du.Totals
+		number, kind, cur, issued, dueOn = du.Doc.Number, du.Doc.Kind, du.Doc.Cur, du.Doc.Issued, du.Doc.Due
+		if kind == "Invoice" && status != "Cancelled" {
+			switch {
+			case t.Total > 0 && t.Balance <= 0:
+				status = "Paid"
+			case t.Received > 0:
+				status = "Partially paid"
+			case status == "Paid" || status == "Partially paid":
+				status = "Sent"
+			}
+		}
+	} else {
+		if status != "Draft" && freezable(rec) {
+			s.Log.Warn("sent invoice has no frozen version yet; showing Notion's copy without payment", "invoice", number)
+		}
+		d, _ = invoice.Parse(str(rec["doc"]))
+		d.Payments = nil
+		t = invoice.Compute(d, bizState(biz), cur)
+	}
+	py := s.payeePublic(r.Context())
+	if d.Bank {
+		for k, v := range map[string]string{"bank": py.Bank, "accName": py.AccountName, "accNo": py.AccountNo, "ifsc": py.IFSC, "swift": py.SWIFT} {
+			if v != "" {
+				pub[k] = v
+			}
+		}
+	}
+	if d.UPI && py.UPI != "" {
+		pub["upi"] = py.UPI
+		if py.UPIName != "" {
+			pub["upiName"] = py.UPIName
+		}
+	}
 	if status == "Sent" || status == "Partially paid" {
-		if due := str(rec["due"]); due != "" && due < time.Now().In(ist).Format("2006-01-02") {
+		if dueOn != "" && dueOn < time.Now().In(ist).Format("2006-01-02") {
 			status = "Overdue"
 		}
 	}
 	d.Payments = nil // the client sees the total received, not the agency's payment notes
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, map[string]any{
-		"number": str(rec["number"]), "kind": str(rec["kind"]), "status": status, "cur": cur,
-		"issued": str(rec["issued"]), "due": str(rec["due"]), "doc": d, "totals": t, "biz": pub,
-		"pay": s.payInfo(rec),
+		"number": number, "kind": kind, "status": status, "cur": cur,
+		"issued": issued, "due": dueOn, "doc": d, "totals": t, "biz": pub,
+		"pay": s.payInfo(du, payOK),
 	})
 	// First open by the client: note it (not for the agency's own preview).
 	if str(rec["viewed"]) == "" && s.user(r) == "" && status != "Draft" {

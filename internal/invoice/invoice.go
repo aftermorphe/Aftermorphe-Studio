@@ -69,11 +69,13 @@ type Charge struct {
 }
 
 type Payment struct {
+	ID     int64   `json:"id,omitempty"` // the payments ledger's row; 0 for one not saved yet
 	Date   string  `json:"date"`
 	Amount float64 `json:"amount"`
 	TDS    float64 `json:"tds,omitempty"` // tax deducted at source by the client; counts as received
 	Method string  `json:"method,omitempty"`
 	Ref    string  `json:"ref,omitempty"`
+	Locked bool    `json:"locked,omitempty"` // an online payment: it can't be edited or removed in Studio
 }
 
 // Totals are the worked-out figures.

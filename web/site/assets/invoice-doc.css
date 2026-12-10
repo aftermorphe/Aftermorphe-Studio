@@ -28,6 +28,7 @@
 .iv-words{margin:0 0 14px;font-weight:500}
 .iv-bank{margin-bottom:12px}.iv-bank p{margin:4px 0 0;line-height:1.6}.iv-bank p span{display:inline-block;min-width:92px;color:var(--iv-mute);font-size:11.5px}
 .iv-upi{display:inline-block;margin-top:6px;background:var(--iv-ink);color:#fff;text-decoration:none;border-radius:999px;padding:7px 14px;font-weight:600;font-size:12px}
+.iv-qr img{display:block;width:168px;height:168px;margin:8px 0 6px;border-radius:10px;background:#fff;border:1px solid rgba(0,0,0,.08);image-rendering:pixelated}.iv-qr p{max-width:300px;font-size:12px;color:var(--iv-mute)}.iv-qr p b{color:var(--iv-ink)}
 .iv-note{font-size:11.5px;color:var(--iv-mute);margin:6px 0 0}
 .iv-sum>div{display:flex;justify-content:space-between;gap:12px;padding:5px 0}.iv-sum span{color:var(--iv-mute)}.iv-sum b{font-weight:600;white-space:nowrap}
 .iv-sum .iv-total{border-top:1.5px solid var(--iv-ink);margin-top:6px;padding-top:10px}.iv-total span{color:var(--iv-ink);font-weight:600}.iv-total b{font:700 24px/1 'Barlow Condensed',Inter,sans-serif}
