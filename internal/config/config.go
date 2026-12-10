@@ -18,6 +18,15 @@ import (
 type Config struct {
 	Addr string // listen address, e.g. ":8080"
 
+	// DatabaseURL is the payments database (Postgres; on Supabase the session
+	// pooler address). Without it payments are kept in memory only and the
+	// invoice link takes no online payments.
+	DatabaseURL string
+	// PayeeKey encrypts the payment details in that database (base64 of 32
+	// random bytes). With a database and no key, payment details can't be
+	// saved or shown, so they're never stored in the clear.
+	PayeeKey string
+
 	// Notion: an internal integration token and the IDs of the databases
 	// created by `go run ./cmd/notion-setup`.
 	NotionToken        string
@@ -88,6 +97,8 @@ func Load() (Config, error) {
 	c := Config{
 		Addr:                env("ADDR", ":8080"),
 		NotionToken:         os.Getenv("NOTION_TOKEN"),
+		DatabaseURL:         strings.TrimSpace(os.Getenv("DATABASE_URL")),
+		PayeeKey:            strings.TrimSpace(os.Getenv("PAYEE_KEY")),
 		NotionLeadsDB:       normalizeID(os.Getenv("NOTION_LEADS_DB")),
 		NotionActivitiesDB:  normalizeID(os.Getenv("NOTION_ACTIVITIES_DB")),
 		NotionParentPage:    normalizeID(os.Getenv("NOTION_PARENT_PAGE")),

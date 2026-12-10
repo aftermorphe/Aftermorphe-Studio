@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"github.com/aftermorphe/aftermorphe-studio/internal/ledger"
 	"net/http"
 	"sort"
 	"time"
@@ -12,6 +13,10 @@ import (
 
 func (s *server) collErr(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, errPaymentsChanged):
+		writeErr(w, http.StatusConflict, err.Error())
+	case errors.Is(err, ledger.ErrInvalid), errors.Is(err, ledger.ErrReversed):
+		writeErr(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, coll.ErrUnknown):
 		writeErr(w, http.StatusNotFound, "Unknown section.")
 	case errors.Is(err, coll.ErrInvalid):
@@ -76,13 +81,17 @@ func (s *server) collCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if r.PathValue("key") == "inv" {
-		if err := s.prepInvoice(in); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
+	var rec coll.Rec
+	var err error
+	switch r.PathValue("key") {
+	case "inv":
+		rec, err = s.saveInvoice(r.Context(), "", in, s.user(r), false)
+	case "biz":
+		s.keepLegacy("", in)
+		rec, err = s.Coll.Create(r.Context(), "biz", in)
+	default:
+		rec, err = s.Coll.Create(r.Context(), r.PathValue("key"), in)
 	}
-	rec, err := s.Coll.Create(r.Context(), r.PathValue("key"), in)
 	if err != nil {
 		s.collErr(w, err)
 		return
@@ -98,13 +107,17 @@ func (s *server) collUpdate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if r.PathValue("key") == "inv" {
-		if err := s.prepInvoice(in); err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
+	var rec coll.Rec
+	var err error
+	switch id := r.PathValue("id"); r.PathValue("key") {
+	case "inv":
+		rec, err = s.saveInvoice(r.Context(), id, in, s.user(r), false)
+	case "biz":
+		s.keepLegacy(id, in)
+		rec, err = s.Coll.Update(r.Context(), "biz", id, in)
+	default:
+		rec, err = s.Coll.Update(r.Context(), r.PathValue("key"), id, in)
 	}
-	rec, err := s.Coll.Update(r.Context(), r.PathValue("key"), r.PathValue("id"), in)
 	if err != nil {
 		s.collErr(w, err)
 		return

@@ -60,9 +60,23 @@ body{margin:0;background:#141312;color:#F3EFE7;font:15px/1.5 Inter,system-ui,san
     $('#bar').hidden = false;
   };
   draw();
+  // A single-use UPI QR code for the exact balance, made by Razorpay (rupee invoices).
+  let qrPoll = 0;
+  const loadQR = async () => {
+    if (!x.pay || !x.pay.qr) { x.qr = null; return; }
+    try { const r = await fetch(api + '/qr', { method: 'POST' }); const q = await r.json(); if (r.ok) { x.qr = q; draw(); if (!qrPoll) qrPoll = setInterval(poll, 8000); } } catch (_) { }
+  };
+  let polls = 0;
+  const poll = async () => {
+    if (++polls > 110 || document.hidden) { if (polls > 110) clearInterval(qrPoll); return; }
+    const r = await fetch(api, { cache: 'no-store' }); if (!r.ok) return;
+    const n = await r.json();
+    if (n.totals.received !== x.totals.received || n.status !== x.status) { const q = x.qr; x = n; x.qr = n.pay && n.pay.qr && q && q.amount === n.pay.amount ? q : null; draw(); if (!x.pay) { clearInterval(qrPoll); say('Payment received. Thank you!', 'ok'); } else loadQR(); }
+  };
+  loadQR();
   const say = (text, kind) => { const n = $('#paynote'); n.dataset.msg = '1'; n.className = 'paynote ' + (kind || ''); n.textContent = text; n.hidden = false; };
   const loadCheckout = () => new Promise((ok, bad) => { if (window.Razorpay) return ok(); const sc = document.createElement('script'); sc.src = 'https://checkout.razorpay.com/v1/checkout.js'; sc.onload = ok; sc.onerror = () => bad(new Error('Couldn’t load the payment window. Check your connection and try again.')); document.head.appendChild(sc); });
-  const refresh = async () => { const r = await fetch(api, { cache: 'no-store' }); if (r.ok) { x = await r.json(); draw(); } };
+  const refresh = async () => { const r = await fetch(api, { cache: 'no-store' }); if (r.ok) { x = await r.json(); draw(); loadQR(); } };
   async function payNow(btn) {
     btn.disabled = true; btn.textContent = 'Opening…';
     try {

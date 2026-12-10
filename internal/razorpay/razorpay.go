@@ -216,3 +216,49 @@ func (c *Client) VerifyWebhook(body []byte, signature string) bool {
 	}
 	return hmac.Equal([]byte(sign(strings.TrimSpace(c.WebhookSecret()), string(body))), []byte(strings.TrimSpace(signature)))
 }
+
+// QR is a Razorpay UPI QR code.
+type QR struct {
+	ID       string            `json:"id"`
+	ImageURL string            `json:"image_url"`
+	Status   string            `json:"status"` // active or closed
+	Amount   int64             `json:"payment_amount"`
+	Fixed    bool              `json:"fixed_amount"`
+	Usage    string            `json:"usage"`
+	CloseBy  int64             `json:"close_by"`
+	Notes    map[string]string `json:"notes"`
+}
+
+// CreateQR makes a single-use UPI QR code for exactly amount (paise) that
+// closes at closeBy. The money goes to the Razorpay account, so a QR made
+// here can't point anywhere else.
+func (c *Client) CreateQR(ctx context.Context, amount int64, name, description string, closeBy time.Time, notes map[string]string) (QR, error) {
+	if amount < 100 {
+		return QR{}, errors.New("the amount is below Razorpay's minimum of 1.00")
+	}
+	if len(name) > 40 {
+		name = name[:40]
+	}
+	var q QR
+	err := c.call(ctx, http.MethodPost, "/payments/qr_codes", map[string]any{
+		"type": "upi_qr", "name": name, "usage": "single_use", "fixed_amount": true, "payment_amount": amount,
+		"description": description, "close_by": closeBy.Unix(), "notes": notes,
+	}, &q)
+	return q, err
+}
+
+// GetQR reads a QR code.
+func (c *Client) GetQR(ctx context.Context, id string) (QR, error) {
+	var q QR
+	err := c.call(ctx, http.MethodGet, "/payments/qr_codes/"+url.PathEscape(id), nil, &q)
+	return q, err
+}
+
+// QRPayments lists the payments made to a QR code.
+func (c *Client) QRPayments(ctx context.Context, id string) ([]Payment, error) {
+	var r struct {
+		Items []Payment `json:"items"`
+	}
+	err := c.call(ctx, http.MethodGet, "/payments/qr_codes/"+url.PathEscape(id)+"/payments", nil, &r)
+	return r.Items, err
+}

@@ -17,11 +17,20 @@ const L = { kind: 'Invoice', status: 'all', q: '', sum: null, sumAt: 0 };
 // builder state
 const B = { id: '', rec: null, doc: null, dirty: false, busy: '', link: '', pay: null, showPay: false };
 // Online payment (Razorpay) set up in Connections?
-const PAY = { ready: false, live: false, loaded: false };
-function loadPay() { if (PAY.loaded) return; PAY.loaded = true; api('GET', '/api/payments/status').then(r => { Object.assign(PAY, r.razorpay || {}); render(); }).catch(() => { }); }
+const PAY = { ready: false, live: false, loaded: false, db: null };
+// Where clients pay: kept in the payments database, not Notion.
+const PAYEE = { p: {}, changes: [], loaded: false, durable: true, problem: '' };
+function loadPay() {
+  if (PAY.loaded) return; PAY.loaded = true;
+  api('GET', '/api/payments/status').then(r => { Object.assign(PAY, r.razorpay || {}); PAY.db = r.database || null; render(); }).catch(() => { });
+  loadPayee();
+}
+function loadPayee() { return api('GET', '/api/payee').then(r => { PAYEE.p = r.payee || {}; PAYEE.changes = r.changes || []; PAYEE.durable = r.durable !== false; PAYEE.problem = r.problem || ''; PAYEE.loaded = true; render(); }).catch(() => { }); }
 
 const kindOf = x => x.kind || 'Invoice';
-const biz = () => D().biz[0] || null;
+const PAYEE_KEYS = ['upi', 'upiName', 'bank', 'accName', 'accNo', 'ifsc', 'swift'];
+const payeeOf = () => { const o = {}; PAYEE_KEYS.forEach(k => o[k] = PAYEE.p[k] || ''); return o; };
+const biz = () => D().biz[0] ? Object.assign({}, D().biz[0], payeeOf()) : null;
 const bizState = () => (biz() && biz().state) || '19 West Bengal';
 const parseDoc = s => { try { return s ? JSON.parse(s) : null; } catch (_) { return null; } };
 const states = () => (L.sum && L.sum.states) || [];
@@ -33,7 +42,7 @@ async function loadSum(force) {
 
 // ---------------- list ----------------
 function pInvList() {
-  loadSum();
+  loadSum(); loadPay();
   const all = D().inv.filter(x => kindOf(x) === L.kind);
   const isInv = L.kind === 'Invoice', m = today().slice(0, 7);
   const pair = list => { const s = { INR: 0, USD: 0 }; list.forEach(([v, c]) => s[c === 'USD' ? 'USD' : 'INR'] += +v || 0); return [s.INR ? mny(s.INR, 'INR') : '', s.USD ? mny(s.USD, 'USD') : ''].filter(Boolean).join(' + ') || mny(0, 'INR'); };
@@ -57,9 +66,11 @@ function pInvList() {
   }).sort((a, b) => (b.issued || '').localeCompare(a.issued || '') || String(b.number || '').localeCompare(String(a.number || '')));
   const age = L.sum && L.sum.ageing;
   const ageing = isInv && age && age.some(b => b.count) ? `<div class="spanel"><h2>What clients owe, by days overdue</h2><div class="ivage">${age.map((b, i) => `<div class="ivage-b${i > 2 ? ' late' : ''}"><small>${esc(b.label)}</small><b>${[b.INR ? mny(b.INR, 'INR') : '', b.USD ? mny(b.USD, 'USD') : ''].filter(Boolean).join(' + ') || '—'}</b><span>${b.count} invoice${b.count === 1 ? '' : 's'}</span></div>`).join('')}</div></div>` : '';
-  const newBtns = `<button type="button" class="sbtn" data-iv="new" data-kind="${L.kind}">+ New ${L.kind.toLowerCase()}</button><button type="button" class="sbtn ghost" data-iv="biz">Business details</button>`;
+  const newBtns = `<button type="button" class="sbtn" data-iv="new" data-kind="${L.kind}">+ New ${L.kind.toLowerCase()}</button><button type="button" class="sbtn ghost" data-iv="biz">Business details</button><button type="button" class="sbtn ghost" data-iv="payee">Payment details</button>`;
   const tabs = `<div class="sseg ivtabs" role="group" aria-label="Document type">${KINDS.map(([k, l]) => `<button type="button" data-iv="kind" data-v="${k}" aria-pressed="${L.kind === k}">${l} <small>${D().inv.filter(x => kindOf(x) === k).length}</small></button>`).join('')}</div>`;
-  const bizNote = biz() ? '' : `<div class="spanel pjsetup"><div><h2>Add your business details first</h2><p style="margin:0">Your name, address, GSTIN, bank account and UPI ID appear on every invoice.</p></div><button type="button" class="sbtn" data-iv="biz">Add business details</button></div>`;
+  const bizNote = biz() ? '' : `<div class="spanel pjsetup"><div><h2>Add your business details first</h2><p style="margin:0">Your name, address and GSTIN appear on every invoice. Bank account and UPI ID go in Payment details.</p></div><button type="button" class="sbtn" data-iv="biz">Add business details</button></div>`;
+  const payeeNote = PAYEE.problem ? `<div class="spanel pjsetup"><div><h2>Check your payment details</h2><p style="margin:0">${esc(PAYEE.problem)}</p></div><button type="button" class="sbtn" data-iv="payee">Payment details</button></div>` : '';
+  const dbNote = PAY.db && (!PAY.db.durable || !PAY.db.ok) ? `<div class="spanel pjsetup"><div><h2>${PAY.db.durable ? 'The payments database isn’t answering' : 'The payments database isn’t connected'}</h2><p style="margin:0">${PAY.db.durable ? 'Payments can’t be recorded and clients can’t pay online until it’s back. Try again in a minute.' : 'Set DATABASE_URL on the server. Until then payments aren’t kept and clients can’t pay online.'}</p></div></div>` : '';
   const table = rows.length ? `<table class="stbl stack ivlist"><thead><tr><th>No.</th><th>Client</th><th>Date</th><th>${isInv ? 'Due' : 'Valid until'}</th><th class="n">Amount</th>${isInv ? '<th class="n">Balance</th>' : ''}<th>Status</th><th></th></tr></thead><tbody>${rows.map(x => { const s = invStatus(x), bal = invBal(x); return `<tr>
       <td data-l="No."><button type="button" class="lnk" data-iv="open" data-id="${esc(x._id)}">${esc(x.number || '(no number)')}</button></td>
       <td data-l="Client">${esc(x.client || '—')}</td><td data-l="Date">${fdt(x.issued)}</td>
@@ -68,7 +79,7 @@ function pInvList() {
       <td data-l="Status">${pill(s, ICOL[s])}${x.viewed ? ` <span class="ivseen" title="Opened by the client on ${esc(fdt(x.viewed))}">Seen</span>` : ''}</td>
       <td class="n"><span class="ivacts">${isInv && (s === 'Sent' || s === 'Partially paid' || s === 'Overdue') ? `<button type="button" class="sm" data-iv="pay" data-id="${esc(x._id)}">Record payment</button>` : ''}${!isInv && x.status === 'Accepted' ? `<button type="button" class="sm" data-iv="convert" data-id="${esc(x._id)}">Make invoice</button>` : ''}<button type="button" class="sm" data-iv="open" data-id="${esc(x._id)}">Open</button></span></td></tr>`; }).join('')}</tbody></table>`
     : `<p class="sempty">${all.length ? 'Nothing matches.' : `No ${L.kind.toLowerCase()}s yet. ${isInv ? 'Create one, add items, and send the client a link they can pay from.' : ''}`}</p>`;
-  return hd('Your', 'invoices', 'Invoices, quotations and proformas with GST, payments and a link for the client.', newBtns) + tabs + bizNote + tiles + ageing +
+  return hd('Your', 'invoices', 'Invoices, quotations and proformas with GST, payments and a link for the client.', newBtns) + tabs + dbNote + payeeNote + bizNote + tiles + ageing +
     `<div class="spanel"><div class="ivfilters"><div class="sseg" role="group" aria-label="Status">${filters.map(([v, l]) => `<button type="button" data-iv="status" data-v="${esc(v)}" aria-pressed="${L.status === v}">${l}</button>`).join('')}</div><input type="search" class="ivsearch" data-ivf="q" placeholder="Search number or client" value="${esc(L.q)}" aria-label="Search invoices"></div>${table}</div>`;
 }
 
@@ -188,7 +199,7 @@ function pInvEdit() {
       ${t.received ? `<div><span>Received</span><b>${IV.money(t.received, r.cur)}</b></div><div class="ivbal"><span>Balance</span><b>${IV.money(t.balance, r.cur)}</b></div>` : ''}</div></section>
   ${isInv ? payments(t) : ''}
   <section class="spanel ivsec"><h2>Payment details, notes &amp; terms</h2><div class="ivgrid">
-    <div class="ivf span2 ivtax">${chk('bank', d.bank, `Show bank account${b && b.accNo ? ' (' + esc(b.bank || 'account') + ' ••' + esc(String(b.accNo).slice(-4)) + ')' : ' — add it in Business details'}`)}${chk('upi', d.upi, `Show UPI ID${b && b.upi ? ' (' + esc(b.upi) + ')' : ' — add it in Business details'}`)}${chk('sign', d.sign, 'Signature line')}${(B.rec.kind || 'Invoice') === 'Invoice' ? `<label class="ivchk"><input type="checkbox" data-ivonline${d.noOnline ? '' : ' checked'}${PAY.ready ? '' : ' disabled'}> Pay online button${PAY.ready ? ` (Razorpay${PAY.live ? '' : ', test mode'})` : ' — <a href="#conn" data-pa="go" data-p="conn">connect Razorpay</a>'}</label>` : ''}</div>
+    <div class="ivf span2 ivtax">${chk('bank', d.bank, `Show bank account${b && b.accNo ? ' (' + esc(b.bank || 'account') + ' ••' + esc(String(b.accNo).slice(-4)) + ')' : ' — add it in <a href="#" data-iv="payee">Payment details</a>'}`)}${chk('upi', d.upi, `Show UPI ID${b && b.upi ? ' (' + esc(b.upi) + ')' : ' — add it in <a href="#" data-iv="payee">Payment details</a>'}`)}${chk('sign', d.sign, 'Signature line')}${(B.rec.kind || 'Invoice') === 'Invoice' ? `<label class="ivchk"><input type="checkbox" data-ivonline${d.noOnline ? '' : ' checked'}${PAY.ready ? '' : ' disabled'}> Pay online button${PAY.ready ? ` (Razorpay${PAY.live ? '' : ', test mode'})` : ' — <a href="#conn" data-pa="go" data-p="conn">connect Razorpay</a>'}</label>` : ''}</div>
     ${fld('Terms & conditions', `<textarea data-ivb="terms" rows="4">${esc(d.terms || '')}</textarea>`)}
     ${fld('Notes', `<textarea data-ivb="notes" rows="4">${esc(d.notes || '')}</textarea>`)}
     ${fld('Accent colour', `<span class="ivinline">${['#FFD84D', '#C9CDF3', '#C6DEA8', '#F7C0CE', '#C2E2EF'].map(c => `<button type="button" class="ivsw" data-iv="accent" data-v="${c}" style="background:${c}" aria-label="Accent ${c}" aria-pressed="${(d.accent || '#FFD84D') === c}"></button>`).join('')}</span>`, 'span2')}
@@ -204,11 +215,11 @@ function pInvEdit() {
 
 function payments(t) {
   const d = B.doc, r = B.rec, p = B.pay;
-  const list = (d.payments || []).map((x, i) => `<tr><td>${fdt(x.date)}</td><td>${esc(x.method || '—')}</td><td>${esc(x.ref || '')}</td><td class="n">${IV.money(x.amount, r.cur)}${+x.tds ? `<small> + TDS ${IV.money(x.tds, r.cur)}</small>` : ''}</td><td class="n"><button type="button" class="ivx" data-iv="del-pay" data-i="${i}" aria-label="Remove payment">×</button></td></tr>`).join('');
+  const list = (d.payments || []).map((x, i) => `<tr><td>${fdt(x.date)}</td><td>${esc(x.method || '—')}${x.locked ? ' <span class="ivonl" title="Paid online and confirmed by Razorpay. It can’t be changed here; refunds are made in Razorpay.">Online</span>' : ''}</td><td>${esc(x.ref || '')}</td><td class="n">${IV.money(x.amount, r.cur)}${+x.tds ? `<small> + TDS ${IV.money(x.tds, r.cur)}</small>` : ''}</td><td class="n">${x.locked ? '' : `<button type="button" class="ivx" data-iv="del-pay" data-i="${i}" aria-label="Remove payment">×</button>`}</td></tr>`).join('');
   return `<section class="spanel ivsec" id="ivpay"><div class="ivsec-h"><h2>Payments received</h2>${t.balance > 0 && !B.showPay ? `<button type="button" class="sbtn sm2" data-iv="show-pay">Record payment</button>` : ''}</div>
     ${list ? `<table class="stbl"><thead><tr><th>Date</th><th>Method</th><th>Reference</th><th class="n">Amount</th><th></th></tr></thead><tbody>${list}</tbody></table>` : '<p class="sempty" style="padding:6px 0">No payments yet.</p>'}
     ${B.showPay ? `<div class="ivpayf">${fld('Date', `<input type="date" data-ivp="date" value="${esc(p.date)}">`)}${fld('Amount', `<input type="number" step="any" min="0" data-ivp="amount" value="${esc(p.amount)}">`)}${fld('TDS deducted', `<input type="number" step="any" min="0" data-ivp="tds" value="${esc(p.tds || '')}" placeholder="0">`)}${fld('Method', `<select data-ivp="method">${['UPI', 'Bank transfer', 'Card', 'Cash', 'Cheque', 'PayPal', 'Other'].map(m => `<option${p.method === m ? ' selected' : ''}>${m}</option>`).join('')}</select>`)}${fld('Reference', `<input data-ivp="ref" value="${esc(p.ref || '')}" placeholder="UTR / transaction ID">`)}
-      <div class="ivpaya"><button type="button" class="sbtn" data-iv="add-pay">Save payment</button><button type="button" class="sbtn ghost" data-iv="hide-pay">Cancel</button></div></div><p class="note">TDS the client deducted counts towards the invoice; the balance shown is what’s left to pay.</p>` : ''}</section>`;
+      <div class="ivpaya"><button type="button" class="sbtn" data-iv="add-pay">Save payment</button><button type="button" class="sbtn ghost" data-iv="hide-pay">Cancel</button></div></div><p class="note">TDS the client deducted counts towards the invoice; the balance shown is what’s left to pay.</p>` : ''}${list ? '<p class="note">Every payment is kept in the payments database. Removing one adds a reversal; the original entry stays on record.</p>' : ''}</section>`;
 }
 
 // ---------------- saving ----------------
@@ -267,6 +278,35 @@ function fillClient(name) {
   return true;
 }
 
+// ---------------- payment details ----------------
+function payeeForm(msg) {
+  const p = payeeOf(), f = (k, label, ph, extra) => `<label for="py-${k}">${label}<input id="py-${k}" data-py="${k}" value="${esc(p[k])}" placeholder="${ph}" autocomplete="off"${extra || ''}></label>`;
+  const who = c => esc(c.by) + (c.ip ? ` · ${esc(c.ip)}` : '');
+  const diff = c => PAYEE_KEYS.filter(k => (c.before ? c.before[k] || '' : '') !== (c.after[k] || '')).map(k => ({ upi: 'UPI ID', upiName: 'UPI name', bank: 'bank', accName: 'account name', accNo: 'account number', ifsc: 'IFSC', swift: 'SWIFT' })[k]).join(', ');
+  const log = PAYEE.changes.length ? `<div class="full pylog"><h4>Recent changes</h4><ul>${PAYEE.changes.map(c => `<li><b>${esc(new Date(c.at).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' }))}</b> ${c.before ? 'Changed ' + (esc(diff(c)) || 'details') : 'First saved'} <small>by ${who(c)}</small></li>`).join('')}</ul></div>` : '';
+  return `<h3>Payment details</h3><p class="full note" style="margin-top:-4px">Where clients pay. Kept encrypted in the payments database, not Notion. Every change needs your Studio password, is logged, and is emailed to you.</p>
+    ${PAYEE.problem ? `<p class="full ivwarn">${esc(PAYEE.problem)}</p>` : ''}${PAYEE.durable ? '' : '<p class="full ivwarn">The payments database isn’t connected, so changes here last until the server restarts.</p>'}
+    ${f('upi', 'UPI ID', 'name@bank')}${f('upiName', 'Name on UPI', 'Aftermorphe')}
+    ${f('bank', 'Bank name', 'HDFC Bank')}${f('accName', 'Account name', 'Aftermorphe')}
+    ${f('accNo', 'Account number', 'Digits only', ' inputmode="numeric"')}${f('ifsc', 'IFSC', 'HDFC0001234')}
+    ${f('swift', 'SWIFT (international clients)', 'HDFCINBB')}
+    <label for="py-pw" class="full">Studio password<input id="py-pw" type="password" data-py="password" autocomplete="current-password" required></label>
+    ${log}<p class="smsg" id="pymsg">${esc(msg || '')}</p>
+    <div class="row"><button type="button" class="sbtn" data-iv="payee-save">Save payment details</button><button type="button" class="sbtn ghost" data-pa="mclose">Cancel</button></div>`;
+}
+function openPayee(msg) { $q('#sform').innerHTML = payeeForm(msg); $q('#smodal').hidden = false; setTimeout(() => { const el = $q('#py-upi'); el && el.focus(); }, 30); }
+const $q = s => document.querySelector(s);
+async function savePayee() {
+  const body = {}; document.querySelectorAll('#sform [data-py]').forEach(el => body[el.dataset.py] = el.value.trim());
+  const m = $q('#pymsg'); if (!body.password) { if (m) m.textContent = 'Enter your Studio password to save.'; return; }
+  if (m) m.textContent = 'Saving…';
+  try {
+    const r = await api('PUT', '/api/payee', body);
+    await loadPayee(); window.AM.closeModal();
+    toast(r.changed ? 'Payment details saved. We’ve emailed you a note of the change.' : 'Nothing changed.');
+  } catch (err) { if (m) m.textContent = err.message; }
+}
+
 // ---------------- events ----------------
 document.addEventListener('click', async e => {
   const b = e.target.closest('[data-iv]'); if (!b) return;
@@ -277,7 +317,9 @@ document.addEventListener('click', async e => {
   if (a === 'open') return P.go('inv-edit', b.dataset.id);
   if (a === 'pay') { P.go('inv-edit', b.dataset.id); B.showPay = true; B.pay = { date: today(), amount: invBal(x), tds: '', method: 'UPI', ref: '' }; render(); setTimeout(() => { const el = document.getElementById('ivpay'); if (el) el.scrollIntoView({ block: 'center' }); }, 50); return; }
   if (a === 'convert') { const src = x || B.rec; L.kind = 'Invoice'; await loadSum(true); return create('Invoice', Object.assign({}, src, { doc: src.doc || JSON.stringify(B.doc) })); }
-  if (a === 'biz') { const r = biz(); return P.openForm('biz', r ? r._id : null); }
+  if (a === 'biz') { const r = D().biz[0]; return P.openForm('biz', r ? r._id : null); }
+  if (a === 'payee') { e.preventDefault(); if (!PAYEE.loaded) await loadPayee(); return openPayee(); }
+  if (a === 'payee-save') return savePayee();
   if (a === 'back') { if (B.dirty && !confirm('Leave without saving your changes?')) return; B.id = ''; return P.go('inv'); }
   if (!B.rec) return;
   const d = B.doc;
@@ -295,7 +337,7 @@ document.addEventListener('click', async e => {
     (d.payments = d.payments || []).push({ date: p.date || today(), amount: +p.amount || 0, tds: +p.tds || 0, method: p.method, ref: p.ref });
     B.showPay = false; return save(B.rec.status === 'Draft' ? 'Sent' : undefined);
   }
-  if (a === 'del-pay') { if (!confirm('Remove this payment?')) return; d.payments.splice(+b.dataset.i, 1); return save(); }
+  if (a === 'del-pay') { const p = d.payments[+b.dataset.i]; if (!p || p.locked) return; if (!confirm('Remove this payment? It stays on record as a reversal.')) return; d.payments.splice(+b.dataset.i, 1); return save(); }
   if (a === 'save') return save();
   if (a === 'send') return save('Sent');
   if (a === 'save-client') {

@@ -26,6 +26,9 @@ type Field struct {
 	Kind    Kind     `json:"kind"`
 	Options []string `json:"options,omitempty"`
 	Max     int      `json:"-"` // max characters for text (0 = 10,000)
+	// Legacy fields are no longer used and Studio doesn't show them; their
+	// Notion columns stay until they're emptied.
+	Legacy bool `json:"legacy,omitempty"`
 }
 
 // Spec describes one collection.
@@ -111,10 +114,12 @@ var Specs = []Spec{
 		{Key: "state", Prop: "State", Kind: Select, Options: IndianStates}, {Key: "pin", Prop: "PIN code", Kind: Text, Max: 12},
 		{Key: "gstin", Prop: "GSTIN", Kind: Text, Max: 15}, {Key: "pan", Prop: "PAN", Kind: Text, Max: 10},
 		{Key: "email", Prop: "Email", Kind: Email}, {Key: "phone", Prop: "Phone", Kind: Text, Max: 30},
-		{Key: "bank", Prop: "Bank name", Kind: Text, Max: 80}, {Key: "accName", Prop: "Account name", Kind: Text, Max: 120},
-		{Key: "accNo", Prop: "Account number", Kind: Text, Max: 30}, {Key: "ifsc", Prop: "IFSC", Kind: Text, Max: 11},
-		{Key: "swift", Prop: "SWIFT (for international clients)", Kind: Text, Max: 11},
-		{Key: "upi", Prop: "UPI ID", Kind: Text, Max: 60},
+		// Payment details moved to the payments database (Studio → Invoices →
+		// Payment details); these columns are emptied once they're copied.
+		{Key: "bank", Prop: "Bank name", Kind: Text, Max: 80, Legacy: true}, {Key: "accName", Prop: "Account name", Kind: Text, Max: 120, Legacy: true},
+		{Key: "accNo", Prop: "Account number", Kind: Text, Max: 30, Legacy: true}, {Key: "ifsc", Prop: "IFSC", Kind: Text, Max: 11, Legacy: true},
+		{Key: "swift", Prop: "SWIFT (for international clients)", Kind: Text, Max: 11, Legacy: true},
+		{Key: "upi", Prop: "UPI ID", Kind: Text, Max: 60, Legacy: true},
 		{Key: "signatory", Prop: "Authorised signatory", Kind: Text, Max: 80},
 		{Key: "terms", Prop: "Default terms", Kind: Text, Max: 2000},
 		{Key: "notes", Prop: "Default notes", Kind: Text, Max: 1000},

@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"github.com/aftermorphe/aftermorphe-studio/internal/ledger"
 	"log/slog"
 	"net/http"
 	"os"
@@ -96,6 +97,34 @@ func main() {
 		log.Info("INTEGRATIONS_SECRET not set: keys pasted on the Integrations page last until the next restart")
 	}
 
+	var money ledger.Store
+	if cfg.DatabaseURL != "" {
+		pg, err := ledger.Open(cfg.DatabaseURL)
+		if err != nil {
+			log.Error("payments database", "err", err)
+			os.Exit(1)
+		}
+		pg.NeedSeal = true
+		if cfg.PayeeKey != "" {
+			if pg.Seal, err = ledger.NewSealer(cfg.PayeeKey); err != nil {
+				log.Error("PAYEE_KEY", "err", err)
+				os.Exit(1)
+			}
+		} else {
+			log.Error("PAYEE_KEY not set: payment details can't be saved or shown on invoices until it is")
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		if err := pg.Ping(ctx); err != nil {
+			log.Error("payments database isn't answering yet (Studio keeps trying)", "err", err)
+		} else {
+			log.Info("payments database connected")
+		}
+		cancel()
+		money = pg
+	} else {
+		log.Warn("DATABASE_URL not set: payments are kept in memory only and invoices take no online payments")
+	}
+
 	handler, err := httpapi.New(httpapi.Deps{
 		Store:          store,
 		Coll:           collections,
@@ -108,6 +137,7 @@ func main() {
 		AI:             &ai.Client{Key: cfg.AnthropicKey, Model: cfg.AnthropicModel},
 		Meta:           &meta.Client{Token: cfg.MetaToken, TokenFunc: keys.Getter("meta", "token"), Business: cfg.MetaBusiness, Version: cfg.MetaVersion, DiscoveryIG: cfg.MetaDiscoveryIG},
 		Keys:           keys,
+		Ledger:         money,
 		Images:         &imagegen.Client{Key: cfg.OpenAIKey, KeyFunc: keys.Getter("openai", "key"), DraftModel: cfg.ImageDraftModel, FinalModel: cfg.ImageFinalModel, GPT2Model: cfg.ImageGPT2Model, DirectorModel: cfg.DirectorModel, Base: cfg.OpenAIBaseURL},
 		ImageCapUSD:    cfg.ImageMonthlyCapUSD,
 		ImageDaily:     cfg.ImageDailyLimit,

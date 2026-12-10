@@ -811,3 +811,8 @@ h2.psec{font:700 30px/1.1 var(--hd);margin:0}
 .conn li .ok .bicon{width:15px;height:15px}
 .caldt .bicon{width:18px;height:18px;margin-top:1px}
 .conn li .ok:has(.bicon){background:none;width:auto;height:auto}
+/* payment details + online payments */
+.ivonl{display:inline-block;margin-left:6px;padding:1px 7px;border-radius:999px;font-size:11.5px;font-weight:600;background:color-mix(in srgb,var(--yel) 30%,transparent);color:var(--ink);vertical-align:1px}
+.pylog{border-top:1px solid var(--line);padding-top:10px;margin-top:4px}.pylog h4{margin:0 0 6px;font-size:13px;color:var(--mute);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
+.pylog ul{margin:0;padding:0;list-style:none;font-size:13.5px;line-height:1.6;max-height:140px;overflow:auto}.pylog small{color:var(--mute)}
+.sform>p.full,.sform>div.full{grid-column:1/-1;margin:0}

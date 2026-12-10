@@ -11,6 +11,15 @@ permissions:
 jobs:
   test:
     runs-on: ubuntu-latest
+    services:
+      postgres: # the payments ledger's tests run against a real Postgres too
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: ledgertest
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -22,6 +31,8 @@ jobs:
         run: go vet ./...
       - name: Test
         run: go test -race ./...
+        env:
+          LEDGER_TEST_DSN: postgres://postgres:ci@localhost:5432/ledgertest?sslmode=disable
       - name: Build
         run: CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o server ./cmd/server
       - name: Docker build
