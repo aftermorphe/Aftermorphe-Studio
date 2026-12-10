@@ -105,8 +105,10 @@ function safeRender() {
   const a = document.activeElement;
   if (a && $('#smain').contains(a) && /INPUT|TEXTAREA|SELECT/.test(a.tagName) && a.id !== 'qaddIn') return;
   if (typed()) return; // the next refresh after it's saved or closed picks up any changes
-  render();
+  quiet = true;
+  try { render(); } finally { quiet = false; }
 }
+let quiet = false; // a background refresh, not something the user did
 
 function renderNav() {
   $('#snav').innerHTML = NAV.map(([g, items]) => (g ? `<div class="sgrp"><span>${g}</span></div>` : '') + items.map(([l, p, ic]) => `<button type="button" class="nv" data-pa="go" data-p="${p}" data-tip="${esc(l)}" aria-label="${esc(l)}"${p === (HIDDEN[page] || page) ? ' aria-current="page"' : ''}>${icon(ic)}<span class="nvl">${l}</span></button>`).join('')).join('');
@@ -123,10 +125,26 @@ function go(p, arg) {
 
 function render() {
   renderNav();
-  if (page === 'leads') { if (A()) A().render(); return; }
-  if (!loaded) { $('#smain').innerHTML = `<p class="sempty">${loadErr ? esc(loadErr) : 'Loading from Notion…'}</p>`; return; }
+  if (page === 'leads') { lastMain = ''; if (A()) A().render(); return; }
+  if (!loaded) { lastMain = ''; $('#smain').innerHTML = `<p class="sempty">${loadErr ? esc(loadErr) : 'Loading from Notion…'}</p>`; return; }
   const fn = { home: pHome, plan: pPlan, tasks: pTasks, clients: pClients, camps: pCamps, numbers: pNumbers, 'site-t': pSiteT, 'site-w': pSiteW, 'site-p': pSiteP, files: pFiles, conn: pConn, keys: pConn }[page] || (window.AMC && window.AMC.pages[page]) || pHome;
-  $('#smain').innerHTML = (loadErr ? `<p class="adminnote">${esc(loadErr)}</p>` : '') + fn();
+  paint((loadErr ? `<p class="adminnote">${esc(loadErr)}</p>` : '') + fn());
+}
+
+// paint puts a page on screen. The background refresh re-renders every
+// page, so for those it skips the redraw when nothing changed, and when something did
+// it keeps where each panel was scrolled to (an open side panel included).
+let lastMain = '';
+function paint(html) {
+  const m = $('#smain');
+  if (quiet && html === lastMain && m.firstElementChild) return;
+  const all = [...m.querySelectorAll('*')], kept = [];
+  all.forEach((el, i) => { if (el.scrollTop > 0) kept.push([i, el.className, el.scrollTop]); });
+  lastMain = html;
+  m.innerHTML = html;
+  if (!kept.length) return;
+  const now = m.querySelectorAll('*');
+  kept.forEach(([i, cls, top]) => { const el = now[i]; if (el && el.className === cls) el.scrollTop = top; });
 }
 
 const leads = () => (A() ? A().leads() : []);
