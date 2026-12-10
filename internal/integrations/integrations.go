@@ -117,8 +117,8 @@ var Providers = []Provider{
 			{Key: "webhookSecret", Label: "Webhook secret (optional, recommended)", Secret: true, Optional: true, Env: "RAZORPAY_WEBHOOK_SECRET", Hint: "The secret you type when adding the webhook"}},
 		Setup: []string{
 			"In the Razorpay Dashboard, go to Account & Settings → API keys and generate a key. Paste the Key ID and Key secret here.",
-			"Optional but recommended: in Account & Settings → Webhooks, add {origin}/api/public/razorpay/webhook with the events payment.captured and order.paid, choose a secret, and paste the same secret here. Then payments are recorded even if the client closes the page straight after paying.",
-			"Use rzp_test_ keys first to try a payment with Razorpay's test cards, then switch to live keys.",
+			"Optional but recommended: in Account & Settings → Webhooks, add {origin}/api/public/razorpay/webhook with the events payment.captured, order.paid and qr_code.credited, choose a secret, and paste the same secret here. Then payments are recorded even if the client closes the page straight after paying.",
+			"Leave the IP whitelist off: Studio runs on Google Cloud Run, whose addresses change. Use rzp_test_ keys first to try a payment with Razorpay's test cards, then switch to live keys.",
 		},
 		test: func(ctx context.Context, c *http.Client, v func(string) string) error {
 			base := strings.TrimRight(v("base"), "/")
