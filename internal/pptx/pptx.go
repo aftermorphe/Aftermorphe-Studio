@@ -452,10 +452,7 @@ func Build(d Deck) ([]byte, error) {
 		d.Title = "Untitled"
 	}
 	pages := d.pages()
-	W, H := in(13.333), in(7.5)
-	if d.Carousel {
-		W, H = in(11.25), in(14.0625)
-	}
+	W, H := d.size()
 
 	var buf bytes.Buffer
 	z := zip.NewWriter(&buf)
@@ -544,4 +541,84 @@ func FileName(title string) string {
 		s = "Deck"
 	}
 	return s + ".pptx"
+}
+
+// size is the slide size in EMU.
+func (d Deck) size() (int64, int64) {
+	if d.Carousel {
+		return in(11.25), in(14.0625)
+	}
+	return in(13.333), in(7.5)
+}
+
+// PreviewRun, PreviewPara, PreviewBox and PreviewPage describe the slides
+// exactly as Build lays them out, so Studio can draw a preview in the browser
+// before anything is downloaded or saved. Positions are fractions of the
+// slide; text sizes are in points on a slide PreviewDeck.WidthPt wide.
+type PreviewRun struct {
+	Text    string  `json:"t"`
+	Font    string  `json:"f"`
+	Pt      float64 `json:"pt"`
+	Bold    bool    `json:"b,omitempty"`
+	Color   string  `json:"c"`
+	Spacing float64 `json:"spc,omitempty"` // points
+}
+type PreviewPara struct {
+	Runs   []PreviewRun `json:"runs"`
+	Bullet string       `json:"bullet,omitempty"`
+	After  float64      `json:"after,omitempty"`
+	Align  string       `json:"align,omitempty"`
+}
+type PreviewBox struct {
+	Rect   [4]float64    `json:"r"` // x, y, w, h as fractions
+	Fill   string        `json:"fill,omitempty"`
+	Geom   string        `json:"geom,omitempty"`
+	Anchor string        `json:"anchor,omitempty"`
+	Inset  float64       `json:"inset,omitempty"` // points
+	Paras  []PreviewPara `json:"paras,omitempty"`
+}
+type PreviewPage struct {
+	BG    string       `json:"bg"`
+	Boxes []PreviewBox `json:"boxes"`
+}
+type PreviewDeck struct {
+	WidthPt  float64       `json:"widthPt"`
+	HeightPt float64       `json:"heightPt"`
+	Fonts    [2]string     `json:"fonts"` // heading, body
+	Pages    []PreviewPage `json:"pages"`
+}
+
+// Preview lays the deck out as Build would and returns the pages.
+func Preview(d Deck) (PreviewDeck, error) {
+	if len(d.Slides) == 0 {
+		return PreviewDeck{}, errors.New("the outline has no slides")
+	}
+	if len(d.Slides) > MaxSlides {
+		d.Slides = d.Slides[:MaxSlides]
+	}
+	if d.Theme.Head == "" {
+		d.Theme = Aftermorphe
+	}
+	if d.Title = clean(d.Title, 140); d.Title == "" {
+		d.Title = "Untitled"
+	}
+	W, H := d.size()
+	out := PreviewDeck{WidthPt: float64(W) / emu * 72, HeightPt: float64(H) / emu * 72, Fonts: [2]string{d.Theme.Head, d.Theme.Body}}
+	for _, pg := range d.pages() {
+		pp := PreviewPage{BG: pg.bg}
+		for _, b := range pg.boxes {
+			pb := PreviewBox{Rect: [4]float64{float64(b.x) / float64(W), float64(b.y) / float64(H), float64(b.w) / float64(W), float64(b.h) / float64(H)},
+				Fill: b.fill, Geom: b.geom, Anchor: b.anchor, Inset: float64(b.inset) / emu * 72}
+			for _, p := range b.paras {
+				q := PreviewPara{Bullet: p.bullet, After: p.after, Align: p.align}
+				for _, r := range p.runs {
+					q.Runs = append(q.Runs, PreviewRun{Text: r.text, Font: r.font, Pt: r.pt, Bold: r.bold, Color: r.color, Spacing: float64(r.spc) / 100})
+				}
+				pb.Paras = append(pb.Paras, q)
+			}
+			pp.Boxes = append(pp.Boxes, pb)
+		}
+		out.Pages = append(out.Pages, pp)
+	}
+	return out, nil
 }

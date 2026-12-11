@@ -26,7 +26,7 @@ func (s *server) skill(id string) (skills.Skill, bool) {
 	}
 	for _, r := range list {
 		if r["_id"] == id {
-			return skills.Skill{ID: id, Name: str(r["name"]), Desc: str(r["desc"]), Instructions: str(r["instructions"]), Src: str(r["src"])}, true
+			return skills.WithTags(skills.Skill{ID: id, Name: str(r["name"]), Desc: str(r["desc"]), Instructions: str(r["instructions"]), Src: str(r["src"])}, str(r["tags"])), true
 		}
 	}
 	return skills.Skill{}, false
@@ -55,7 +55,7 @@ func (s *server) skillsList(w http.ResponseWriter, r *http.Request) {
 	if err := s.Coll.Fresh(r.Context(), "skills", s.SyncEvery); err == nil {
 		list, _ := s.Coll.List("skills")
 		for _, x := range list {
-			out = append(out, skills.Skill{ID: str(x["_id"]), Name: str(x["name"]), Desc: str(x["desc"]), Instructions: str(x["instructions"]), Src: map[bool]string{true: str(x["src"]), false: "Custom"}[str(x["src"]) != ""]})
+			out = append(out, skills.WithTags(skills.Skill{ID: str(x["_id"]), Name: str(x["name"]), Desc: str(x["desc"]), Instructions: str(x["instructions"]), Src: map[bool]string{true: str(x["src"]), false: "Custom"}[str(x["src"]) != ""]}, str(x["tags"])))
 		}
 	}
 	writeJSON(w, http.StatusOK, out)

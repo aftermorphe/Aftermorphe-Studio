@@ -816,3 +816,31 @@ h2.psec{font:700 30px/1.1 var(--hd);margin:0}
 .pylog{border-top:1px solid var(--line);padding-top:10px;margin-top:4px}.pylog h4{margin:0 0 6px;font-size:13px;color:var(--mute);font-weight:600;text-transform:uppercase;letter-spacing:.04em}
 .pylog ul{margin:0;padding:0;list-style:none;font-size:13.5px;line-height:1.6;max-height:140px;overflow:auto}.pylog small{color:var(--mute)}
 .sform>p.full,.sform>div.full{grid-column:1/-1;margin:0}
+.anacct{display:flex;align-items:center;justify-content:space-between;gap:16px;flex-wrap:wrap}
+.anacct h2{margin-bottom:4px}
+.anacct select{min-width:260px;max-width:100%}
+/* deck preview */
+.dprev{margin-top:18px;border-top:1px solid var(--line);padding-top:16px}
+.dprevh{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:12px}
+.dprevh .note{flex:1;min-width:200px;margin:0}
+.dgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px}
+.dgrid.tall{grid-template-columns:repeat(auto-fill,minmax(160px,1fr))}
+.dthumb{all:unset;cursor:pointer;display:grid;gap:4px;border-radius:10px}
+.dthumb:focus-visible{outline:3px solid var(--yel, #FFD84D);outline-offset:2px}
+.dthumb small{font-size:12px;color:var(--mute)}
+.dthumb:hover .dslide{transform:translateY(-2px);box-shadow:0 10px 24px rgba(0,0,0,.35)}
+.dslide{position:relative;width:100%;container-type:inline-size;overflow:hidden;border-radius:8px;box-shadow:0 2px 10px rgba(0,0,0,.25);transition:transform .15s,box-shadow .15s}
+.dslide.big{border-radius:12px}
+.sform.wide{width:min(1100px,100%)}
+.linkbtn{all:unset;cursor:pointer;text-decoration:underline;font-weight:600}
+/* skills search and tags */
+.skbar{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:4px 0 12px}
+.sksearch{flex:1;min-width:240px;max-width:560px}
+.sksearch input{width:100%;box-sizing:border-box;padding:13px 16px;border-radius:999px;border:1px solid var(--line);background:var(--card, #1E1C1A);color:inherit;font:inherit}
+.sktags{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+.sktags button{all:unset;cursor:pointer;padding:8px 14px;border-radius:999px;border:1px solid var(--line);font-size:14px;font-weight:600}
+.sktags button[aria-pressed="true"]{background:var(--ink, #F3EFE7);color:var(--bg, #141312);border-color:transparent}
+.sktags button:focus-visible,.sktag:focus-visible{outline:3px solid #FFD84D;outline-offset:2px}
+button.sktag{all:unset;cursor:pointer;display:inline-block;padding:3px 11px;margin:0 6px 6px 0;border-radius:999px;background:rgba(255,255,255,.45);color:var(--on);font-size:13px;font-weight:600}
+button.sktag:hover{background:rgba(255,255,255,.8)}
+.idea.skcard[hidden]{display:none}

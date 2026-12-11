@@ -186,7 +186,7 @@ async function moveTo(id, stage, lostReason) {
   catch (e) { l.status = prev; render(); toast('Couldn’t move the lead: ' + e.message); }
 }
 function modal(html) { $('#sform').innerHTML = html; $('#smodal').hidden = false; }
-function closeModal() { $('#smodal').hidden = true; }
+function closeModal() { $('#smodal').hidden = true; const f = $('#sform'); if (f) f.classList.remove('wide'); }
 function lostModal(id) { modal(`<h3>Mark as lost</h3><label class="full">Why was it lost?<select id="lostR">${M.lostReasons.map(r => `<option>${esc(r)}</option>`).join('')}</select></label><label class="full">Note (optional)<textarea id="lostN" placeholder="e.g. Budget was ₹10k, revisit after Diwali"></textarea></label><div class="row"><button type="button" class="sbtn warn" data-a="lost-go" data-id="${esc(id)}">Mark lost</button><button type="button" class="sbtn ghost" data-a="mclose">Cancel</button></div>`); }
 async function qualify() {
   L.busy = true; renderLead();

@@ -111,3 +111,38 @@ func TestEmptyAndFileName(t *testing.T) {
 		t.Fatal("themes")
 	}
 }
+
+func TestPreviewMatchesBuild(t *testing.T) {
+	d := Deck{Title: "Plan", Theme: Aftermorphe, Slides: []Slide{{Title: "Where you are", Points: []string{"2,400 — followers", "1.2% — engagement"}}, {Title: "Our approach"}}}
+	p, err := Preview(d)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(p.Pages) != len(d.pages()) || len(p.Pages) < 3 {
+		t.Fatalf("pages: %d vs %d", len(p.Pages), len(d.pages()))
+	}
+	if p.WidthPt < 959 || p.WidthPt > 961 || p.Fonts[0] != "Barlow Condensed" {
+		t.Fatalf("size/fonts: %+v %v", p.WidthPt, p.Fonts)
+	}
+	found := false
+	for _, pg := range p.Pages {
+		for _, b := range pg.Boxes {
+			if b.Rect[2] <= 0 || b.Rect[3] <= 0 { // shapes may bleed off the edge on purpose
+				t.Fatalf("box outside the slide: %v", b.Rect)
+			}
+			for _, q := range b.Paras {
+				for _, r := range q.Runs {
+					if r.Text == "2,400" {
+						found = true
+					}
+				}
+			}
+		}
+	}
+	if !found {
+		t.Fatal("big number missing from the preview")
+	}
+	if _, err := Preview(Deck{}); err == nil {
+		t.Fatal("empty deck should fail")
+	}
+}

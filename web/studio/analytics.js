@@ -43,17 +43,24 @@ const seg = (attr, cur, opts, label) => `<div class="sseg" role="group" aria-lab
 // =====================================================================
 // Analytics
 // =====================================================================
-const AN = { days: 30, tab: 'summary', data: {}, err: '', loading: false };
-try { AN.days = +localStorage.getItem('am-an-days') || 30; AN.tab = localStorage.getItem('am-an-tab') || 'summary'; } catch (_) { }
+const AN = { days: 30, tab: 'summary', act: '', data: {}, err: '', loading: false, accts: null, showAll: false };
+try { AN.days = +localStorage.getItem('am-an-days') || 30; AN.tab = localStorage.getItem('am-an-tab') || 'summary'; AN.act = localStorage.getItem('am-an-act') || ''; } catch (_) { }
+const anKey = () => AN.days + '|' + AN.act;
+async function loadAccts() {
+  AN.accts = { loading: true, accounts: [] };
+  try { AN.accts = await api('GET', '/api/analytics/adaccounts'); } catch (e) { AN.accts = { accounts: [], error: e.message }; }
+  if (P.page() === 'analytics') render();
+}
 
 async function loadAN(fresh) {
   if (AN.loading) return; AN.loading = true; AN.err = ''; render();
-  try { AN.data[AN.days] = await api('GET', `/api/analytics?days=${AN.days}${fresh ? '&fresh=1' : ''}`); } catch (e) { AN.err = e.message; }
+  const k = anKey();
+  try { AN.data[k] = await api('GET', `/api/analytics?days=${AN.days}${AN.act ? '&act=' + encodeURIComponent(AN.act) : ''}${fresh ? '&fresh=1' : ''}`); } catch (e) { AN.err = e.message; }
   AN.loading = false; if (P.page() === 'analytics') render();
 }
 
 function pAnalytics() {
-  const d = AN.data[AN.days];
+  const d = AN.data[anKey()];
   if (!d && !AN.loading && !AN.err) loadAN();
   const btns = seg('days', AN.days, [[7, '7d'], [14, '14d'], [30, '30d'], [90, '90d']], 'Period') + `<button type="button" class="sbtn ghost" data-an="refresh"${AN.loading ? ' disabled' : ''}>${AN.loading ? 'Loading…' : 'Refresh'}</button>`;
   let h = hd('Internal', 'analytics', d ? `${fdt(d.from)} – ${fdt(d.to)} · compared with ${fdt(d.prevFrom)} – ${fdt(d.prevTo)}${d.cachedAt ? ' · updated ' + new Date(d.cachedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : ''}` : 'Aftermorphe’s own Instagram, ads, website and leads.', btns);
@@ -109,14 +116,28 @@ function anInsta(d) {
   h += panel('What works, by format', ftbl);
   const wk = ig.weekdays || [], wmax = Math.max(1, ...wk.map(x => x.avgReach));
   h += `<div class="sgrid2">${panel('Reach and new followers per day', ig.daily && ig.daily.length ? dbars(ig.daily, 'reach', null, 'lav', 'Reach') + '<div style="height:14px"></div>' + dbars(ig.daily, 'follows', null, 'pink', 'New followers') : '<p class="sempty">Daily insights aren’t available yet.</p>', 'Top: accounts reached · bottom: new followers (last 30 days at most)')}${panel('Best day to post', `<div class="vbars" style="height:190px">${wk.map(x => `<div><em>${x.posts ? nK(x.avgReach) : ''}</em><i style="height:${Math.round(x.avgReach / wmax * 130)}px;background:var(--butter)"></i>${x.day}<small>${x.posts || ''}</small></div>`).join('')}</div>`, 'Average reach of posts published on each day (small number: posts)')}</div>`;
-  const top = ig.top || [];
-  h += panel('Top posts this period', top.length ? `<div class="iggrid">${top.map(p => `<a class="igpost" href="${esc(p.permalink)}" target="_blank" rel="noopener">${p.thumb ? `<img src="${esc(p.thumb)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : '<span class="igph"></span>'}<span class="igstats"><b>${esc((p.type || '').toLowerCase())} · ${esc(fdt(String(p.time).slice(0, 10)))}</b><small>reach ${n0(p.reach)} · ${n0(p.interactions)} interactions · ${pct(p.er)}</small><small>♥ ${n0(p.likes)} · 💬 ${n0(p.comments)} · saves ${n0(p.saves)} · shares ${n0(p.shares)}</small></span></a>`).join('')}</div>` : '<p class="sempty">No posts in this period.</p>', 'Ranked by likes + comments + saves + shares');
+  const allTop = ig.top || [], top = AN.showAll ? allTop : allTop.slice(0, 6);
+  h += panel(`Top posts this period${allTop.length ? ' · ' + allTop.length + ' posts' : ''}`, top.length ? `<div class="iggrid">${top.map(p => `<a class="igpost" href="${esc(p.permalink)}" target="_blank" rel="noopener">${P.igImg(p)}<span class="igstats"><b>${esc((p.type || '').toLowerCase())} · ${esc(fdt(String(p.time).slice(0, 10)))}</b><small>reach ${n0(p.reach)} · ${n0(p.interactions)} interactions · ${pct(p.er)}</small><small>♥ ${n0(p.likes)} · 💬 ${n0(p.comments)} · saves ${n0(p.saves)} · shares ${n0(p.shares)}</small></span></a>`).join('')}</div>${allTop.length > 6 ? `<p style="margin:14px 0 0"><button type="button" class="sbtn ghost" data-an="allposts">${AN.showAll ? 'Show top 6' : 'Show all ' + allTop.length + ' posts'}</button></p>` : ''}` : '<p class="sempty">No posts in this period.</p>', 'Ranked by likes + comments + saves + shares');
   if (ig.errors && ig.errors.length) h += `<p class="adminnote">${esc(ig.errors.join(' · '))}</p>`;
   return h;
 }
 
+function acctPicker(ad) {
+  if (!AN.accts) loadAccts();
+  const L = (AN.accts && AN.accts.accounts) || [], cur = ad.account || '', def = ad.default || (AN.accts && AN.accts.default) || '';
+  const opts = L.slice();
+  if (cur && !opts.some(x => x.id === cur)) opts.unshift({ id: cur, name: cur.replace('act_', '') });
+  const lab = x => `${x.name}${x.id === def ? ' (default)' : ''} · ${x.id.replace('act_', '')}`;
+  const sel = opts.length ? `<select data-an="act" aria-label="Ad account"><option value=""${AN.act ? '' : ' selected'}>Default${def ? ' · ' + esc(def.replace('act_', '')) : ''}</option>${opts.map(x => `<option value="${esc(x.id)}"${AN.act === x.id ? ' selected' : ''}>${esc(lab(x))}</option>`).join('')}</select>` : `<span class="note">${AN.accts && AN.accts.loading ? 'Loading ad accounts…' : 'No other ad accounts shared with Studio.'}</span>`;
+  const name = (opts.find(x => x.id === cur) || {}).name;
+  return `<div class="spanel anacct"><div><h2>Ad account</h2><p class="note" style="margin:0">Showing <b>${esc(name || cur.replace('act_', '') || 'none')}</b>${cur ? ' · ' + esc(cur.replace('act_', '')) : ''}. Numbers below are for this account only.${AN.accts && AN.accts.error ? ' ' + esc(AN.accts.error) : ''}</p></div>${sel}</div>`;
+}
+
 function anAds(d) {
   const ad = d.ads || {};
+  return acctPicker(ad) + anAdsBody(ad);
+}
+function anAdsBody(ad) {
   if (!ad.configured) return `<div class="spanel"><h2>Connect Aftermorphe’s ad account</h2><ol class="ansteps"><li>In Meta Business Settings → <b>Ad accounts</b>, open Aftermorphe’s ad account and choose <b>Assign people / partners</b>; give the <b>AuditReader</b> system user <b>View performance</b>.</li><li>Make sure the system user’s token includes <b>ads_read</b>.</li><li>In Studio → <b>Connections → API keys → Meta</b>, paste the ad account’s number (without “act_”) into <b>Aftermorphe’s own ad account ID</b> and save.</li></ol><button type="button" class="sbtn" data-cat-go="keys:meta">Open Meta settings</button></div>`;
   if (ad.error) return `<p class="adminnote">Meta Ads: ${esc(ad.error)}</p>`;
   const t = ad.totals || {}, p = ad.prev || {}, c = ad.currency, m = v => money(v, c), rt = ad.resultType || 'Results';
@@ -213,15 +234,17 @@ function pExpenses() {
 document.addEventListener('click', e => {
   const b = e.target.closest('button[data-an]'); if (!b) return;
   const a = b.dataset.an, v = b.dataset.v;
-  if (a === 'days') { AN.days = +v; try { localStorage.setItem('am-an-days', v); } catch (_) { } return AN.data[AN.days] ? render() : loadAN(); }
+  if (a === 'days') { AN.days = +v; try { localStorage.setItem('am-an-days', v); } catch (_) { } return AN.data[anKey()] ? render() : loadAN(); }
   if (a === 'tab') { AN.tab = v; try { localStorage.setItem('am-an-tab', v); } catch (_) { } return render(); }
-  if (a === 'refresh') return loadAN(true);
+  if (a === 'refresh') { if (AN.tab === 'ads') loadAccts(); return loadAN(true); }
+  if (a === 'allposts') { AN.showAll = !AN.showAll; return render(); }
   if (a === 'cur') { EX.cur = v; try { localStorage.setItem('am-excur', v); } catch (_) { } return render(); }
 });
 document.addEventListener('change', e => {
   const s = e.target.closest('select[data-an]'); if (!s) return;
   if (s.dataset.an === 'range') { EX.range = s.value; try { localStorage.setItem('am-exrange', s.value); } catch (_) { } EX.data = null; return loadEX(); }
   if (s.dataset.an === 'cat') { EX.cat = s.value; render(); }
+  if (s.dataset.an === 'act') { AN.act = s.value; try { localStorage.setItem('am-an-act', s.value); } catch (_) { } return AN.data[anKey()] ? render() : loadAN(); }
 });
 
 window.AMC.pages.analytics = pAnalytics;

@@ -347,7 +347,7 @@ func mcpTools() []mcpTool {
 			schema(map[string]any{"type": enum("", editable...), "fields": jObj}, "type", "fields"), addOK},
 		{"update_record", "Update a record", "Change fields on a client, campaign, invoice, task or post. Only the fields given change.",
 			schema(map[string]any{"type": enum("", editable...), "id": jStr, "fields": jObj}, "type", "id", "fields"), editOK},
-		{"list_skills", "List skills", "The agency's saved skills: house styles and structures for carousels, proposals, reports, ad copy and brand voice.", schema(map[string]any{}), readOK},
+		{"list_skills", "List skills", "The agency's saved skills: house styles and structures for carousels, proposals, reports, ad copy, images, video and brand voice. Each has tags (Image, Video, Copy, Carousel, Deck, Ads…); pass tag or query to narrow the list.", schema(map[string]any{"tag": map[string]any{"type": "string", "description": "Only skills with this tag, e.g. Image or Video"}, "query": jStr}), readOK},
 		{"get_skill", "Get a skill", "Full instructions of one skill. Follow them when writing that kind of content.", schema(map[string]any{"id": jStr}, "id"), readOK},
 		{"upcoming_meetings", "Upcoming meetings", "Events in the agency Google Calendar for the next days.", schema(map[string]any{"days": map[string]any{"type": "integer", "minimum": 1, "maximum": 60}}), readOK},
 		{"send_email", "Send an email", "Send an email now from the agency Gmail. Only after the user has approved the exact recipients, subject and text. Logs it on the lead when lead_id is given.",
@@ -861,18 +861,34 @@ func (s *server) allSkills(ctx context.Context) []skills.Skill {
 			if src == "" {
 				src = "Custom"
 			}
-			out = append(out, skills.Skill{ID: str(x["_id"]), Name: str(x["name"]), Desc: str(x["desc"]), Instructions: str(x["instructions"]), Src: src})
+			out = append(out, skills.WithTags(skills.Skill{ID: str(x["_id"]), Name: str(x["name"]), Desc: str(x["desc"]), Instructions: str(x["instructions"]), Src: src}, str(x["tags"])))
 		}
 	}
 	return out
 }
 
-func (s *server) toolSkills(ctx context.Context, _ map[string]any) (any, error) {
-	var out []map[string]string
+func (s *server) toolSkills(ctx context.Context, a map[string]any) (any, error) {
+	q, tag := strings.ToLower(strings.TrimSpace(arg(a, "query"))), strings.TrimSpace(arg(a, "tag"))
+	out := []map[string]any{}
 	for _, sk := range s.allSkills(ctx) {
-		out = append(out, map[string]string{"id": sk.ID, "name": sk.Name, "when_to_use": sk.Desc, "source": sk.Src})
+		if tag != "" && !hasTag(sk.Tags, tag) {
+			continue
+		}
+		if q != "" && !strings.Contains(strings.ToLower(sk.Name+" "+sk.Desc+" "+strings.Join(sk.Tags, " ")), q) {
+			continue
+		}
+		out = append(out, map[string]any{"id": sk.ID, "name": sk.Name, "when_to_use": sk.Desc, "source": sk.Src, "tags": sk.Tags})
 	}
-	return map[string]any{"skills": out}, nil
+	return map[string]any{"skills": out, "tags": skills.TagList}, nil
+}
+
+func hasTag(tags []string, t string) bool {
+	for _, x := range tags {
+		if strings.EqualFold(x, t) {
+			return true
+		}
+	}
+	return false
 }
 
 func (s *server) toolSkill(ctx context.Context, a map[string]any) (any, error) {
