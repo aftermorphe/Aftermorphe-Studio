@@ -75,7 +75,12 @@ func (s *server) analyticsGet(w http.ResponseWriter, r *http.Request) {
 			act = "act_" + act
 		}
 	}
-	key := strconv.Itoa(days) + "|" + act
+	ig := strings.TrimSpace(r.URL.Query().Get("ig"))
+	if ig != "" && ig != "all" && ig != "none" && !igIDRe.MatchString(ig) {
+		writeErr(w, http.StatusBadRequest, "That isn't an Instagram account ID.")
+		return
+	}
+	key := strconv.Itoa(days) + "|" + act + "|" + ig
 	if r.URL.Query().Get("fresh") != "1" {
 		if v, ok := s.anCache.Load(key); ok {
 			if e := v.(anEntry); time.Since(e.at) < 10*time.Minute {
@@ -91,12 +96,12 @@ func (s *server) analyticsGet(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
-	out := s.analytics(ctx, days, act)
+	out := s.analytics(ctx, days, act, ig)
 	s.anCache.Store(key, anEntry{time.Now(), out})
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *server) analytics(ctx context.Context, days int, act string) map[string]any {
+func (s *server) analytics(ctx context.Context, days int, act, ig string) map[string]any {
 	now := time.Now().In(ist)
 	today, _ := time.ParseInLocation("2006-01-02", now.Format("2006-01-02"), ist)
 	from := today.AddDate(0, 0, -(days - 1))
@@ -113,7 +118,7 @@ func (s *server) analytics(ctx context.Context, days int, act string) map[string
 	run := func(f func()) { wg.Add(1); go func() { defer wg.Done(); f() }() }
 
 	run(func() { set("instagram", s.anInstagram(ctx, from, today, prevFrom, prevTo, days)) })
-	run(func() { set("ads", s.anAds(ctx, act, from, today, prevFrom, prevTo)) })
+	run(func() { set("ads", s.anAds(ctx, act, ig, from, today, prevFrom, prevTo)) })
 	run(func() { set("website", s.anWebsite(ctx, from, today, prevFrom, prevTo, dayList)) })
 	run(func() { set("leads", s.anLeads(from, today, prevFrom, prevTo, dayList)) })
 	run(func() {
@@ -287,7 +292,7 @@ func adSums(ds audit.Dataset) map[string]float64 {
 	return m
 }
 
-func (s *server) anAds(ctx context.Context, act string, from, to, prevFrom, prevTo time.Time) map[string]any {
+func (s *server) anAds(ctx context.Context, act, ig string, from, to, prevFrom, prevTo time.Time) map[string]any {
 	def := s.Keys.Get("meta", "adAccount")
 	if def != "" && !strings.HasPrefix(def, "act_") {
 		def = "act_" + def
@@ -312,6 +317,24 @@ func (s *server) anAds(ctx context.Context, act string, from, to, prevFrom, prev
 		return res
 	}
 	res["currency"] = cur.Currency
+	// Split by the Instagram account each ad runs as: one ad account can
+	// carry ads for several brands.
+	res["igAccounts"] = s.adIGAccounts(ctx, cur)
+	pick := ig
+	if pick == "" { // default: Studio's own Instagram account, when it ran ads here
+		pick = "all"
+		own := s.Keys.Get("meta", "account")
+		for _, a := range cur.Ads {
+			if own != "" && a.IGUser == own {
+				pick = own
+				break
+			}
+		}
+	}
+	res["ig"] = pick
+	if pick != "all" {
+		cur, prev = byIG(cur, pick), byIG(prev, pick)
+	}
 	res["totals"] = adSums(cur)
 	if prevErr == nil {
 		res["prev"] = adSums(prev)
@@ -629,3 +652,60 @@ func (s *server) igThumbGet(w http.ResponseWriter, r *http.Request) {
 }
 
 var igIDRe = regexp.MustCompile(`^[0-9]{5,30}$`)
+
+// byIG keeps the ads (and their daily spend) that run as one Instagram
+// account; "none" keeps ads with no Instagram account.
+func byIG(d audit.Dataset, ig string) audit.Dataset {
+	if ig == "none" {
+		ig = ""
+	}
+	keep := map[string]bool{}
+	var ads []audit.AdRow
+	for _, a := range d.Ads {
+		if a.IGUser == ig {
+			ads = append(ads, a)
+			keep[a.ID] = true
+		}
+	}
+	var days []audit.AdDay
+	for _, x := range d.AdDaily {
+		if keep[x.AdID] {
+			days = append(days, x)
+		}
+	}
+	d.Ads, d.AdDaily = ads, days
+	return d
+}
+
+// adIGAccounts lists the Instagram accounts the ads run as, biggest spend
+// first, with usernames where Studio can read them.
+func (s *server) adIGAccounts(ctx context.Context, d audit.Dataset) []map[string]any {
+	spend, ads := map[string]float64{}, map[string]int{}
+	for _, a := range d.Ads {
+		spend[a.IGUser] += a.Spend
+		ads[a.IGUser]++
+	}
+	ids := make([]string, 0, len(spend))
+	for id := range spend {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(i, j int) bool { return spend[ids[i]] > spend[ids[j]] })
+	out := []map[string]any{}
+	for _, id := range ids {
+		name := ""
+		if id == "" {
+			name = "No Instagram account (Facebook only)"
+		} else if v, ok := s.igNames.Load(id); ok {
+			name = v.(string)
+		} else if u, err := s.Meta.Username(ctx, id); err == nil && u != "" {
+			name = "@" + u
+			s.igNames.Store(id, name)
+		}
+		key := id
+		if key == "" {
+			key = "none"
+		}
+		out = append(out, map[string]any{"id": key, "name": name, "spend": spend[id], "ads": ads[id]})
+	}
+	return out
+}

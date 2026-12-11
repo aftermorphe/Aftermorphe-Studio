@@ -101,6 +101,7 @@ type server struct {
 	fx          fx.Rates   // USD→INR by day
 	anCache     sync.Map   // analytics by range
 	embeds      embedCache // search-by-meaning vectors
+	igNames     sync.Map   // Instagram account ID -> @username
 }
 
 // New returns the root handler.

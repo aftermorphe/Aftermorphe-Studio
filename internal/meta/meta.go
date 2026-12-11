@@ -743,6 +743,17 @@ func (c *Client) AdInstagramAccounts(ctx context.Context, act string) ([]IGAccou
 	return out, nil
 }
 
+// Username reads an Instagram account's username, when Studio's token can.
+func (c *Client) Username(ctx context.Context, igID string) (string, error) {
+	var u struct {
+		Username string `json:"username"`
+	}
+	if err := c.get(ctx, igID, url.Values{"fields": {"username"}}, &u); err != nil {
+		return "", err
+	}
+	return u.Username, nil
+}
+
 // ---- public preview (Business Discovery) ----
 
 // Discover reads another Instagram professional account's public profile

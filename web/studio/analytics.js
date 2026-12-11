@@ -44,8 +44,8 @@ const seg = (attr, cur, opts, label) => `<div class="sseg" role="group" aria-lab
 // Analytics
 // =====================================================================
 const AN = { days: 30, tab: 'summary', act: '', data: {}, err: '', loading: false, accts: null, showAll: false };
-try { AN.days = +localStorage.getItem('am-an-days') || 30; AN.tab = localStorage.getItem('am-an-tab') || 'summary'; AN.act = localStorage.getItem('am-an-act') || ''; } catch (_) { }
-const anKey = () => AN.days + '|' + AN.act;
+try { AN.days = +localStorage.getItem('am-an-days') || 30; AN.tab = localStorage.getItem('am-an-tab') || 'summary'; AN.act = localStorage.getItem('am-an-act') || ''; AN.ig = localStorage.getItem('am-an-ig') || ''; } catch (_) { }
+const anKey = () => AN.days + '|' + AN.act + '|' + (AN.ig || '');
 async function loadAccts() {
   AN.accts = { loading: true, accounts: [] };
   try { AN.accts = await api('GET', '/api/analytics/adaccounts'); } catch (e) { AN.accts = { accounts: [], error: e.message }; }
@@ -55,7 +55,7 @@ async function loadAccts() {
 async function loadAN(fresh) {
   if (AN.loading) return; AN.loading = true; AN.err = ''; render();
   const k = anKey();
-  try { AN.data[k] = await api('GET', `/api/analytics?days=${AN.days}${AN.act ? '&act=' + encodeURIComponent(AN.act) : ''}${fresh ? '&fresh=1' : ''}`); } catch (e) { AN.err = e.message; }
+  try { AN.data[k] = await api('GET', `/api/analytics?days=${AN.days}${AN.act ? '&act=' + encodeURIComponent(AN.act) : ''}${AN.ig ? '&ig=' + encodeURIComponent(AN.ig) : ''}${fresh ? '&fresh=1' : ''}`); } catch (e) { AN.err = e.message; }
   AN.loading = false; if (P.page() === 'analytics') render();
 }
 
@@ -130,7 +130,11 @@ function acctPicker(ad) {
   const lab = x => `${x.name}${x.id === def ? ' (default)' : ''} · ${x.id.replace('act_', '')}`;
   const sel = opts.length ? `<select data-an="act" aria-label="Ad account"><option value=""${AN.act ? '' : ' selected'}>Default${def ? ' · ' + esc(def.replace('act_', '')) : ''}</option>${opts.map(x => `<option value="${esc(x.id)}"${AN.act === x.id ? ' selected' : ''}>${esc(lab(x))}</option>`).join('')}</select>` : `<span class="note">${AN.accts && AN.accts.loading ? 'Loading ad accounts…' : 'No other ad accounts shared with Studio.'}</span>`;
   const name = (opts.find(x => x.id === cur) || {}).name;
-  return `<div class="spanel anacct"><div><h2>Ad account</h2><p class="note" style="margin:0">Showing <b>${esc(name || cur.replace('act_', '') || 'none')}</b>${cur ? ' · ' + esc(cur.replace('act_', '')) : ''}. Numbers below are for this account only.${AN.accts && AN.accts.error ? ' ' + esc(AN.accts.error) : ''}</p></div>${sel}</div>`;
+  const IG = ad.igAccounts || [], m = v => money(v, ad.currency), cur2 = ad.ig || 'all';
+  const igName = x => x.name || 'Instagram account ' + x.id;
+  const igSel = IG.length > 1 || (IG.length === 1 && cur2 !== 'all') ? `<label class="anig"><span>Instagram account</span><select data-an="ig" aria-label="Instagram account"><option value="all"${cur2 === 'all' ? ' selected' : ''}>All accounts in this ad account</option>${IG.map(x => `<option value="${esc(x.id)}"${cur2 === x.id ? ' selected' : ''}>${esc(igName(x))} · ${esc(m(x.spend))} · ${x.ads} ad${x.ads === 1 ? '' : 's'}</option>`).join('')}</select></label>` : '';
+  const shownIG = cur2 === 'all' ? 'all Instagram accounts' : igName(IG.find(x => x.id === cur2) || { id: cur2 });
+  return `<div class="spanel anacct"><div><h2>Ad account</h2><p class="note" style="margin:0">Showing <b>${esc(name || cur.replace('act_', '') || 'none')}</b>${cur ? ' · ' + esc(cur.replace('act_', '')) : ''}. Numbers below are for <b>${esc(shownIG)}</b> in this ad account.${AN.accts && AN.accts.error ? ' ' + esc(AN.accts.error) : ''}</p></div><div class="anpick">${igSel}<label class="anig"><span>Ad account</span>${sel}</label></div></div>`;
 }
 
 function anAds(d) {
@@ -244,7 +248,8 @@ document.addEventListener('change', e => {
   const s = e.target.closest('select[data-an]'); if (!s) return;
   if (s.dataset.an === 'range') { EX.range = s.value; try { localStorage.setItem('am-exrange', s.value); } catch (_) { } EX.data = null; return loadEX(); }
   if (s.dataset.an === 'cat') { EX.cat = s.value; render(); }
-  if (s.dataset.an === 'act') { AN.act = s.value; try { localStorage.setItem('am-an-act', s.value); } catch (_) { } return AN.data[anKey()] ? render() : loadAN(); }
+  if (s.dataset.an === 'act') { AN.act = s.value; AN.ig = ''; try { localStorage.setItem('am-an-act', s.value); localStorage.setItem('am-an-ig', ''); } catch (_) { } return AN.data[anKey()] ? render() : loadAN(); }
+  if (s.dataset.an === 'ig') { AN.ig = s.value; try { localStorage.setItem('am-an-ig', s.value); } catch (_) { } return AN.data[anKey()] ? render() : loadAN(); }
 });
 
 window.AMC.pages.analytics = pAnalytics;
