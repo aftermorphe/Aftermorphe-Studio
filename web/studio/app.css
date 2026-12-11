@@ -878,3 +878,6 @@ button.sktag:hover{background:rgba(255,255,255,.8)}
 .igpk.hit{border-color:#FFD84D}
 .asprivacy{margin-top:10px!important;font-size:12px}
 .asgrid section>.sbtn{justify-self:start}
+.anpick{display:flex;gap:12px;flex-wrap:wrap;align-items:flex-end}
+.anig{display:grid;gap:4px;font-size:12px;font-weight:600;color:var(--mute)}
+.anig select{color:var(--ink)}
