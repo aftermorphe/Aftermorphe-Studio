@@ -81,9 +81,64 @@ async function loadLib(client) {
   catch (e) { CP.libErr = e.message; CP.lib = []; }
   if (CP.open && !$('#smodal').hidden) renderComposer();
 }
+// ---------- post assistant (Gemini) ----------
+const AS = { voices: null, enabled: null, voice: 'Kore' };
+try { AS.voice = localStorage.getItem('am-as-voice') || 'Kore'; } catch (_) { }
+async function loadVoices() {
+  AS.voices = [];
+  try { const r = await api('GET', '/api/assist/voices'); AS.voices = r.voices || []; AS.enabled = r.enabled; } catch (_) { AS.enabled = false; }
+  if (CP.open) renderComposer();
+}
+function assistBody() { return { media: CP.sel.slice(), brand: CP.v.brand || OWN, format: CP.v.format || 'Static', title: CP.v.title || '', caption: CP.v.notes || '', angle: CP.as.angle, search: CP.as.search, seconds: +CP.as.sec || 15 }; }
+async function assistRun(what) {
+  const A = CP.as; if (A.busy) return;
+  if (what !== 'voiceover' && what !== 'search' && !CP.sel.length && what !== 'script') { A.err = 'Pick the post’s images first.'; return renderComposer(); }
+  A.busy = what; A.err = ''; renderComposer();
+  try {
+    if (what === 'review') { const r = await api('POST', '/api/assist/review', assistBody()); A.review = r.review; A.notes = r.notes || []; }
+    if (what === 'caption') { const r = await api('POST', '/api/assist/caption', assistBody()); A.opts = r.options || []; A.sources = r.sources || []; A.notes = r.notes || []; }
+    if (what === 'script') { const r = await api('POST', '/api/assist/script', assistBody()); A.script = r.script; if (r.style && !A.style) A.style = r.style; }
+    if (what === 'voiceover') {
+      if (!A.script.trim()) throw new Error('Write or generate a script first.');
+      A.audio = null;
+      const r = await api('POST', '/api/assist/voiceover', { text: A.script, voice: A.voice, style: A.style, brand: CP.v.brand || OWN, title: CP.v.title || '' });
+      A.audio = r; if (r.warning) A.err = r.warning;
+    }
+    if (what === 'search') {
+      if (!A.q.trim()) { A.hits = null; } else { const r = await api('POST', '/api/assist/search', { kind: 'media', q: A.q, brand: CP.v.brand || OWN }); A.hits = (r.hits || []).map(h => h.id); }
+    }
+  } catch (e) { A.err = e.message; }
+  A.busy = ''; if (CP.open) renderComposer();
+}
+function assistPanel() {
+  if (AS.voices === null) loadVoices();
+  const A = CP.as, busy = k => A.busy === k, dis = A.busy ? ' disabled' : '';
+  if (AS.enabled === false) return `<details class="full asst"><summary>Post assistant</summary><p class="note">Add a Gemini API key in Connections → API keys → Google AI to check images, write captions and record voiceovers here.</p></details>`;
+  const sev = { must: 'Must fix', should: 'Should fix', nice: 'Nice to have' };
+  const rv = A.review ? `<div class="asres"><p><b>${A.review.verdict === 'ready' ? '✓ Ready to post' : 'Needs a fix'}</b> · ${esc(A.review.summary || '')}</p>${(A.review.issues || []).length ? `<ul class="asissues">${A.review.issues.map(i => `<li class="sev-${esc(i.severity)}"><span>${esc(sev[i.severity] || i.severity)}${i.slide ? ' · slide ' + esc(i.slide) : ''}</span>${esc(i.note)}</li>`).join('')}</ul>` : ''}${(A.review.strengths || []).length ? `<p class="note">Working: ${esc(A.review.strengths.join(' · '))}</p>` : ''}</div>` : '';
+  const caps = A.opts ? `<div class="ascaps">${A.opts.map((o, i) => `<article class="ascap"><small>${esc(o.angle || 'Option ' + (i + 1))}</small><p>${esc(o.caption).replace(/\n/g, '<br>')}</p>${o.hashtags && o.hashtags.length ? `<p class="astags">${o.hashtags.map(t => '#' + esc(t)).join(' ')}</p>` : ''}<div class="row3"><button type="button" class="sbtn sm2" data-as="use" data-i="${i}">Use this</button>${o.hashtags && o.hashtags.length ? `<button type="button" class="sbtn ghost sm2" data-as="tags" data-i="${i}">Add hashtags only</button>` : ''}</div></article>`).join('')}</div>${A.sources.length ? `<p class="note">From Google Search: ${A.sources.map(x => `<a href="${esc(x.url)}" target="_blank" rel="noopener">${esc(x.title || 'source')}</a>`).join(' · ')}</p>` : ''}` : '';
+  const vo = `<div class="asvo"><label class="full">Voiceover script <span class="note">${A.script ? [...A.script.trim().split(/\s+/)].length + ' words ≈ ' + Math.round(A.script.trim().split(/\s+/).length / 2.5) + 's' : ''}</span><textarea data-as-f="script" placeholder="What the voice says. Write it, or let Gemini draft it from the post.">${esc(A.script)}</textarea></label>
+    <div class="asrow"><label>Length<select data-as-f="sec">${[10, 15, 20, 30, 45, 60].map(n => `<option value="${n}"${+A.sec === n ? ' selected' : ''}>${n} s</option>`).join('')}</select></label>
+    <label>Voice<select data-as-f="voice">${(AS.voices || []).map(v => `<option value="${esc(v.name)}"${A.voice === v.name ? ' selected' : ''}>${esc(v.name)} · ${esc(v.style)}</option>`).join('')}</select></label>
+    <label class="grow">How to say it<input data-as-f="style" value="${esc(A.style)}" placeholder="e.g. warm and confident, like a launch ad" maxlength="200"></label></div>
+    <div class="row3"><button type="button" class="sbtn ghost sm2" data-as="script"${dis}>${busy('script') ? 'Writing…' : 'Draft script from the post'}</button><button type="button" class="sbtn sm2" data-as="voiceover"${dis}>${busy('voiceover') ? 'Recording…' : 'Record voiceover'}</button></div>
+    ${A.audio ? `<div class="asaudio"><audio controls src="${esc(A.audio.data)}"></audio><span class="note">${esc(A.audio.voice)} · ${esc(A.audio.seconds)}s</span>${A.audio.file ? `<a class="sbtn ghost sm2" href="${esc(A.audio.file.link)}" target="_blank" rel="noopener">Open in Drive</a>` : ''}<a class="sbtn ghost sm2" href="${esc(A.audio.data)}" download="voiceover.wav">Download</a></div>` : ''}</div>`;
+  return `<details class="full asst"${A.review || A.opts || A.script || A.busy ? ' open' : ''}><summary>Post assistant <span class="note">· Gemini</span></summary>
+    <div class="asgrid">
+      <section><h4>Check the images</h4><p class="note">Looks for warped logos, garbled text, odd hands and faces, crop problems, and whether the caption matches.</p><button type="button" class="sbtn ghost sm2" data-as="review"${dis}>${busy('review') ? 'Checking…' : 'Check images'}</button>${rv}</section>
+      <section><h4>Write the caption</h4><label class="full">What should it get across? <span class="note">optional</span><input data-as-f="angle" value="${esc(A.angle)}" placeholder="e.g. launch of the new tote, made in Kolkata" maxlength="500"></label>
+        <label class="chk"><input type="checkbox" data-as-f="search"${A.search ? ' checked' : ''}> Use Google Search for current hashtags and trends</label>
+        <button type="button" class="sbtn ghost sm2" data-as="caption"${dis}>${busy('caption') ? 'Writing…' : A.opts ? 'Write 3 more' : 'Write 3 options'}</button>${caps}</section>
+      <section><h4>Voiceover</h4>${vo}</section>
+    </div>
+    ${A.err ? `<p class="smsg">${esc(A.err)}</p>` : ''}${A.notes && A.notes.length ? `<p class="note">${esc(A.notes.join(' '))}</p>` : ''}
+    <p class="note asprivacy">Runs on Gemini’s free tier: Google may use what’s sent to improve its products, so keep confidential client material out. Nothing is posted or saved to the caption until you choose.</p></details>`;
+}
+
 function openComposer(id) {
   const p = id ? P.D().posts.find(x => x._id === id) : null;
   CP.open = true; CP.id = id || ''; CP.busy = '';
+  CP.as = { busy: '', err: '', review: null, opts: null, sources: [], notes: [], angle: '', search: false, script: '', style: '', voice: AS.voice, sec: 15, audio: null, q: '', hits: null };
   CP.v = p ? Object.assign({}, p) : { title: '', brand: OWN, platform: 'Instagram', format: 'Static', status: 'Drafting', notes: '', date: '', time: '', ai: false, endCard: true };
   CP.sel = ids(CP.v.media);
   const brand = CP.v.brand || OWN;
@@ -92,12 +147,18 @@ function openComposer(id) {
   renderComposer();
 }
 function closeComposer() { CP.open = false; $('#smodal').hidden = true; }
+function libOrder() {
+  const L = CP.lib || [], h = (CP.as && CP.as.hits) || null;
+  if (!h) return L;
+  const rank = id => { const i = h.indexOf(id); return i < 0 ? 1e6 : i; };
+  return L.slice().sort((a, b) => rank(a.id) - rank(b.id));
+}
 function renderComposer() {
   if (!CP.open) return;
   const v = CP.v, cap = v.notes || '', len = [...cap].length, tags = (cap.match(/#/g) || []).length;
   const brands = [OWN, ...clientNames().filter(n => n !== OWN)];
   const lib = CP.lib === null ? '<p class="note">Loading media from Drive…</p>' : CP.libErr ? `<p class="note">${esc(CP.libErr)}</p>` : !CP.lib.length ? `<p class="note">No images or videos in ${esc(CP.libFor)}’s folders yet. Generate some, or upload them on the client’s project page.</p>` :
-    `<div class="igpick">${CP.lib.slice(0, 60).map(f => { const k = CP.sel.indexOf(f.id); const vid = (f.mimeType || '').startsWith('video/'); return `<button type="button" class="igpk${k >= 0 ? ' on' : ''}" data-ig="pick" data-id="${esc(f.id)}" title="${esc(f.name)}">${vid ? '<span class="igvid">▶ video</span>' : thumb(f.id)}${k >= 0 ? `<em>${k + 1}</em>` : ''}</button>`; }).join('')}</div>`;
+    `<div class="igpick">${libOrder().slice(0, 60).map(f => { const k = CP.sel.indexOf(f.id); const vid = (f.mimeType || '').startsWith('video/'); return `<button type="button" class="igpk${k >= 0 ? ' on' : ''}${CP.as && CP.as.hits && CP.as.hits.includes(f.id) ? ' hit' : ''}" data-ig="pick" data-id="${esc(f.id)}" title="${esc(f.name)}">${vid ? '<span class="igvid">▶ video</span>' : thumb(f.id)}${k >= 0 ? `<em>${k + 1}</em>` : ''}</button>`; }).join('')}</div>`;
   const extra = CP.sel.filter(id => !(CP.lib || []).some(f => f.id === id));
   const fmtHint = CP.sel.length > 1 ? 'Carousel' : '';
   $('#sform').innerHTML = `<h3>${CP.id ? 'Edit post' : 'New Instagram post'}</h3>
@@ -110,7 +171,8 @@ function renderComposer() {
       ${(() => { const ec = EC.by[v.brand || OWN]; const off = v.format === 'Reel' || v.format === 'Story'; return `<label class="full">End card<span class="igeccp">${ec && ec.set ? thumb(ec.id, 'igecmini') : ''}<input type="checkbox" data-cp="endCard"${v.endCard ? ' checked' : ''}${ec && ec.set && !off ? '' : ' disabled'} style="width:20px;height:20px"> ${ec === undefined ? 'Checking…' : !ec.set ? 'This brand has no end card yet (set one on the Instagram page)' : off ? 'Not added to reels or stories' : 'Add the end card as the last slide when it’s published'}</span></label>`; })()}
       <label>Date<input type="date" data-cp="date" value="${esc(v.date || '')}"></label>
       <label>Time (India)<input type="time" data-cp="time" value="${esc(v.time || '')}"></label>
-      <div class="full"><b style="font-size:13px">Media</b> <span class="note">${CP.sel.length ? CP.sel.length + ' selected · tap to add or remove, in order' : 'Pick up to 10 images (carousel) or one video (reel)'}</span>${lib}${extra.length ? `<p class="note">Also attached: ${extra.length} file${extra.length === 1 ? '' : 's'} from elsewhere in Drive.</p>` : ''}</div>
+      <div class="full"><b style="font-size:13px">Media</b> <span class="note">${CP.sel.length ? CP.sel.length + ' selected · tap to add or remove, in order' : 'Pick up to 10 images (carousel) or one video (reel)'}</span>${AS.enabled ? `<div class="asfind"><input type="search" data-as-f="q" value="${esc(CP.as.q)}" placeholder="Find an image by what’s in it, e.g. sprinter on a blue track" aria-label="Find images by description"><button type="button" class="sbtn ghost sm2" data-as="search"${CP.as.busy ? ' disabled' : ''}>${CP.as.busy === 'search' ? 'Finding…' : 'Find'}</button>${CP.as.hits ? `<button type="button" class="sbtn ghost sm2" data-as="clear">Clear</button><span class="note">${CP.as.hits.length ? CP.as.hits.length + ' match' + (CP.as.hits.length === 1 ? '' : 'es') + ', shown first' : 'No matches among images made in Generate'}</span>` : ''}</div>` : ''}${lib}${extra.length ? `<p class="note">Also attached: ${extra.length} file${extra.length === 1 ? '' : 's'} from elsewhere in Drive.</p>` : ''}</div>
+      ${assistPanel()}
     </div>
     <p class="smsg" id="cpmsg"></p>
     <div class="row"><button type="button" class="sbtn ghost" data-ig="save" data-s="Drafting"${CP.busy ? ' disabled' : ''}>Save draft</button><button type="button" class="sbtn ghost" data-ig="save" data-s="Ready"${CP.busy ? ' disabled' : ''}>Mark ready</button><button type="button" class="sbtn" data-ig="save" data-s="Scheduled"${CP.busy ? ' disabled' : ''}>Schedule</button><button type="button" class="sbtn${CP.busy === 'confirm' ? ' warn' : ''}" data-ig="save-pub"${CP.busy && CP.busy !== 'confirm' ? ' disabled' : ''}>${CP.busy === 'publishing' ? 'Publishing…' : CP.busy === 'confirm' ? 'Confirm: post publicly now' : 'Publish now'}</button><button type="button" class="sbtn ghost" data-ig="close">Cancel</button></div>`;
@@ -181,6 +243,28 @@ document.addEventListener('click', e => {
       toast('Posted to Instagram.'); closeComposer(); loadIG(true); render();
     })).catch(err => { CP.busy = ''; renderComposer(); cpmsg(err.message); render(); });
   }
+});
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-as]'); if (!b || !CP.open) return;
+  const a = b.dataset.as, A = CP.as;
+  if (a === 'use' || a === 'tags') {
+    const o = (A.opts || [])[+b.dataset.i]; if (!o) return;
+    const tags = (o.hashtags || []).map(t => '#' + t).join(' ');
+    if (a === 'use') CP.v.notes = o.caption.trim() + (tags ? '\n\n' + tags : '');
+    else CP.v.notes = (CP.v.notes || '').replace(/\s+$/, '') + (CP.v.notes ? '\n\n' : '') + tags;
+    toast(a === 'use' ? 'Caption added. Save the post to keep it.' : 'Hashtags added.');
+    return renderComposer();
+  }
+  if (a === 'clear') { A.hits = null; A.q = ''; return renderComposer(); }
+  return assistRun(a);
+});
+document.addEventListener('keydown', e => {
+  const t = e.target; if (t.dataset && t.dataset.asF === 'q' && e.key === 'Enter') { e.preventDefault(); CP.as.q = t.value; assistRun('search'); }
+});
+document.addEventListener('input', e => {
+  const t = e.target; if (!t.dataset || !t.dataset.asF || !CP.open) return;
+  const k = t.dataset.asF; CP.as[k] = t.type === 'checkbox' ? t.checked : t.value;
+  if (k === 'voice') { AS.voice = t.value; try { localStorage.setItem('am-as-voice', t.value); } catch (_) { } }
 });
 document.addEventListener('input', e => {
   const t = e.target; if (!t.dataset || !t.dataset.cp) return;

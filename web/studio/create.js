@@ -89,7 +89,7 @@ async function loadInfo() { try { CN.info = await api('GET', '/api/connector'); 
 async function loadSkills() { try { SK = await api('GET', '/api/skills'); } catch (e) { SK = []; toast(e.message); } if (P.page() === 'skills') safeRender(); }
 const TAGLIST = ['Image', 'Video', 'Copy', 'Carousel', 'Deck', 'Proposal', 'Report', 'Audit', 'Ads', 'Instagram', 'SEO', 'Website', 'Email', 'Brand', 'Strategy'];
 const parseTags = v => { const out = []; String(v || '').split(/[,;#\n]/).map(t => t.trim()).filter(t => t && t.length <= 30).forEach(t => { const k = TAGLIST.find(x => x.toLowerCase() === t.toLowerCase()) || t; if (!out.some(o => o.toLowerCase() === k.toLowerCase())) out.push(k); }); return out.slice(0, 8); };
-const SKF = { q: '', tag: '' };
+const SKF = { q: '', tag: '', hits: null, busy: false, msg: '' };
 let skMissing = '';
 const allSkills = () => [...(SK || []).filter(s => s.src === 'Built in'), ...P.D().skills.map(s => {
   const typed = parseTags(s.tags), api = (SK || []).find(x => x.id === s._id);
@@ -132,6 +132,7 @@ function pClaude() {
 function skillMatch(sk) {
   const q = SKF.q.trim().toLowerCase();
   if (SKF.tag && !(sk.tags || []).some(t => t.toLowerCase() === SKF.tag.toLowerCase())) return false;
+  if (SKF.hits) return SKF.hits.includes(sk.id);
   return !q || (sk.name + ' ' + sk.desc + ' ' + (sk.tags || []).join(' ') + ' ' + sk.instructions.slice(0, 2000)).toLowerCase().includes(q);
 }
 function filterSkills() { // filter in place, so the search box keeps focus while typing
@@ -149,8 +150,9 @@ function pSkills() {
   const shown = S.filter(skillMatch).length;
   return hd('Studio', 'skills', 'House styles Claude follows. Ask Claude to “use the Carousel writer skill” and it reads it from Studio.',
     `${newBtn('skills', 'New skill', { src: 'Custom' })}<label class="sbtn ghost">Import SKILL.md or .zip<input type="file" accept=".md,.zip,text/markdown,application/zip,application/x-zip-compressed" multiple hidden data-ca="skill-import"></label><label class="sbtn ghost">Import a skills folder<input type="file" webkitdirectory multiple hidden data-ca="skill-import"></label>`) +
-    `<div class="skbar"><label class="sksearch"><span class="sr">Search skills</span><input type="search" data-ca="skill-q" value="${esc(SKF.q)}" placeholder="Search skills: name, use, tag…" autocomplete="off"></label><span class="note" id="skcount">${shown === S.length ? S.length + ' skills' : shown + ' of ' + S.length + ' skills'}</span></div>
+    `<div class="skbar"><label class="sksearch"><span class="sr">Search skills</span><input type="search" data-ca="skill-q" value="${esc(SKF.q)}" placeholder="Search skills: name, use, tag…" autocomplete="off"></label><button type="button" class="sbtn ghost sm2" data-ca="skill-mean"${SKF.busy ? ' disabled' : ''} title="Uses Gemini to find skills that match what you mean, not just the words">${SKF.busy ? 'Searching…' : SKF.hits ? 'Clear meaning search' : 'Search by meaning'}</button><span class="note" id="skcount">${shown === S.length ? S.length + ' skills' : shown + ' of ' + S.length + ' skills'}</span></div>
     <div class="sktags" role="group" aria-label="Filter by tag"><button type="button" data-ca="skill-tag" data-v="" aria-pressed="${!SKF.tag}">All</button>${used.map(t => `<button type="button" data-ca="skill-tag" data-v="${esc(t)}" aria-pressed="${SKF.tag === t}">${esc(t)}</button>`).join('')}</div>
+    ${SKF.msg ? `<p class="note">${esc(SKF.msg)}</p>` : ''}
     <p class="sempty" id="skempty"${shown ? ' hidden' : ''}>No skills match. Clear the search or pick another tag.</p>
     <div class="ideas">${S.map((s, i) => `<article class="idea skcard" data-id="${esc(s.id)}"${skillMatch(s) ? '' : ' hidden'} style="background:var(--${COLS[i % COLS.length]});cursor:default"><b>${esc(s.name)}</b><span style="font-size:14px">${esc(s.desc || '')}</span><span class="tagrow"><span class="tag">${esc(s.src)}</span>${(s.tags || []).map(t => `<button type="button" class="tag sktag" data-ca="skill-tag" data-v="${esc(t)}" title="${s.auto ? 'Suggested from the skill’s text. Edit the skill to set its own tags.' : 'Show skills tagged ' + esc(t)}">#${esc(t)}</button>`).join('')}</span><div class="kb"><button type="button" data-ca="skill-view" data-id="${esc(s.id)}">View</button>${s.src === 'Built in' ? '' : `<button type="button" data-pa="edit" data-k="skills" data-id="${esc(s.id)}">Edit</button>`}<button type="button" data-ca="skill-copy" data-n="${esc(s.name)}">Copy prompt</button></div></article>`).join('')}</div>
   <p class="note" style="margin-top:14px">Tags say what a skill is for. Built-in skills come tagged; for your own, add them in <b>Edit → Tags</b> (e.g. “Image, Ads”), or Studio suggests some from the skill’s text. Claude can ask for skills by tag too.</p>
@@ -286,6 +288,13 @@ document.addEventListener('click', e => {
   if (a === 'cn-copy') return copy(b.dataset.v === 'token' ? 'Bearer ' + CN.info.token : CN.info.urlWithToken, b.dataset.v === 'token' ? 'Header value copied' : 'Connector URL copied');
   if (a === 'cn-prompt') return copy(b.dataset.v, 'Prompt copied. Paste it into Claude');
   if (a === 'skill-tag') { SKF.tag = SKF.tag === b.dataset.v && b.classList.contains('sktag') ? '' : b.dataset.v; document.querySelectorAll('.sktags [data-ca="skill-tag"]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.v === SKF.tag))); return filterSkills(); }
+  if (a === 'skill-mean') {
+    if (SKF.hits) { SKF.hits = null; SKF.msg = ''; return render(); }
+    if (!SKF.q.trim()) { SKF.msg = 'Type what you need first, e.g. “something for reel scripts”.'; return render(); }
+    SKF.busy = true; SKF.msg = ''; render();
+    return api('POST', '/api/assist/search', { kind: 'skills', q: SKF.q }).then(r => { SKF.hits = (r.hits || []).map(h => h.id); SKF.msg = SKF.hits.length ? `Skills that match “${SKF.q}” by meaning (Gemini).` : 'No skill matches that closely.'; })
+      .catch(e => { SKF.msg = e.message; }).finally(() => { SKF.busy = false; render(); });
+  }
   if (a === 'skill-copy') return copy(`Using Aftermorphe Studio, follow the “${b.dataset.n}” skill to `, 'Prompt copied. Finish it in Claude');
   if (a === 'skill-view') {
     const s = allSkills().find(x => x.id === b.dataset.id); if (!s) return;
@@ -319,7 +328,7 @@ document.addEventListener('change', e => {
 });
 document.addEventListener('input', e => {
   const t = e.target; if (!t.dataset) return;
-  if (t.dataset.ca === 'skill-q') { SKF.q = t.value; return filterSkills(); }
+  if (t.dataset.ca === 'skill-q') { SKF.q = t.value; if (SKF.hits) { SKF.hits = null; SKF.msg = ''; } return filterSkills(); }
   if (t.dataset.dk) { DK[t.dataset.dk] = t.value; if (t.dataset.dk === 'title') DK.edited = true; if (DK.pv) DK.pvStale = true; return; }
   if (t.dataset.oi !== undefined) { DK.edited = true; if (DK.pv) DK.pvStale = true; const s = DK.sections[+t.dataset.oi]; if (s) s[t.dataset.of] = t.dataset.of === 'points' ? t.value.split('\n') : t.value; }
 });

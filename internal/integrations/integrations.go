@@ -43,6 +43,7 @@ type Field struct {
 type Cap struct {
 	Label string `json:"label"`
 	Live  bool   `json:"live"`
+	Note  string `json:"note,omitempty"` // shown instead of "in use" / "coming"
 }
 
 // Provider describes one integration.
@@ -65,7 +66,7 @@ func (p Provider) Testable() bool { return p.test != nil }
 var Providers = []Provider{
 	{ID: "openai", Name: "OpenAI", Blurb: "GPT Image for the Generate page; Sora for video later.",
 		Docs:   "https://platform.openai.com/api-keys",
-		Caps:   []Cap{{"Images", true}, {"Video (Sora)", false}},
+		Caps:   []Cap{{Label: "Images", Live: true}, {Label: "Video (Sora)"}},
 		Fields: []Field{{Key: "key", Label: "API key", Secret: true, Env: "OPENAI_API_KEY", Hint: "sk-..."}},
 		test: func(ctx context.Context, c *http.Client, v func(string) string) error {
 			base := strings.TrimRight(v("base"), "/")
@@ -76,7 +77,7 @@ var Providers = []Provider{
 		}},
 	{ID: "meta", Name: "Meta (Instagram & Ads)", Blurb: "Aftermorphe's system user token: audits, and posting to Instagram from Studio and Claude.",
 		Docs: "https://business.facebook.com/latest/settings/system_users",
-		Caps: []Cap{{"Audits", true}, {"Instagram publishing", true}, {"Instagram insights", true}},
+		Caps: []Cap{{Label: "Audits", Live: true}, {Label: "Instagram publishing", Live: true}, {Label: "Instagram insights", Live: true}},
 		Fields: []Field{{Key: "token", Label: "System user token", Secret: true, Env: "META_ACCESS_TOKEN", Hint: "EAA..."},
 			{Key: "account", Label: "Instagram account ID to post to", Env: "META_PUBLISH_IG", Hint: "17841...", Digits: true},
 			{Key: "adAccount", Label: "Aftermorphe's own ad account ID (for Analytics)", Env: "META_OWN_AD_ACCOUNT", Hint: "1632...", Digits: true}},
@@ -87,9 +88,10 @@ var Providers = []Provider{
 			}
 			return probe(ctx, c, base+"/me?fields=id", map[string]string{"Authorization": "Bearer " + v("token")})
 		}},
-	{ID: "google", Name: "Google AI (Gemini API)", Blurb: "Veo for video and Imagen for images.",
-		Docs:   "https://aistudio.google.com/apikey",
-		Caps:   []Cap{{"Video (Veo)", false}, {"Images (Imagen)", false}},
+	{ID: "google", Name: "Google AI (Gemini API)", Blurb: "Gemini helps prepare posts: it checks images, writes captions and voiceover scripts, records voiceovers and finds images and skills by meaning. These run on the free tier; image and video generation (Veo, Imagen, Nano Banana) need billing turned on in Google AI Studio.",
+		Docs: "https://aistudio.google.com/apikey",
+		Caps: []Cap{{Label: "Image checks for posts", Live: true}, {Label: "Captions and scripts", Live: true}, {Label: "Voiceovers", Live: true},
+			{Label: "Search by meaning", Live: true}, {Label: "Video (Veo)", Note: "needs billing"}, {Label: "Images (Imagen, Nano Banana)", Note: "needs billing"}},
 		Fields: []Field{{Key: "key", Label: "API key", Secret: true, Env: "GEMINI_API_KEY", Hint: "AIza..."}},
 		test: func(ctx context.Context, c *http.Client, v func(string) string) error {
 			base := strings.TrimRight(v("base"), "/")
@@ -100,7 +102,7 @@ var Providers = []Provider{
 		}},
 	{ID: "elevenlabs", Name: "ElevenLabs", Blurb: "Voiceovers, music and sound effects.",
 		Docs:   "https://elevenlabs.io/app/settings/api-keys",
-		Caps:   []Cap{{"Voice", false}, {"Music", false}, {"Sound effects", false}},
+		Caps:   []Cap{{Label: "Voice"}, {Label: "Music"}, {Label: "Sound effects"}},
 		Fields: []Field{{Key: "key", Label: "API key", Secret: true, Env: "ELEVENLABS_API_KEY"}},
 		test: func(ctx context.Context, c *http.Client, v func(string) string) error {
 			base := strings.TrimRight(v("base"), "/")
@@ -111,7 +113,7 @@ var Providers = []Provider{
 		}},
 	{ID: "razorpay", Name: "Razorpay", Blurb: "Payment gateway: clients pay invoices online by UPI, card or netbanking from their invoice link, and Studio records the payment.",
 		Docs: "https://dashboard.razorpay.com/app/website-app-settings/api-keys",
-		Caps: []Cap{{"Invoice payments", true}, {"Payments recorded automatically", true}},
+		Caps: []Cap{{Label: "Invoice payments", Live: true}, {Label: "Payments recorded automatically", Live: true}},
 		Fields: []Field{{Key: "keyId", Label: "Key ID", Required: true, Env: "RAZORPAY_KEY_ID", Hint: "rzp_live_... (or rzp_test_... to try it)"},
 			{Key: "keySecret", Label: "Key secret", Secret: true, Env: "RAZORPAY_KEY_SECRET"},
 			{Key: "webhookSecret", Label: "Webhook secret (optional, recommended)", Secret: true, Optional: true, Env: "RAZORPAY_WEBHOOK_SECRET", Hint: "The secret you type when adding the webhook"}},
@@ -130,12 +132,12 @@ var Providers = []Provider{
 		}},
 	{ID: "suno", Name: "Suno", Blurb: "Songs and background music. Suno has no official public API, so this takes the key and address of the API service you use.",
 		Docs: "https://suno.com",
-		Caps: []Cap{{"Music", false}},
+		Caps: []Cap{{Label: "Music"}},
 		Fields: []Field{{Key: "key", Label: "API key", Secret: true, Env: "SUNO_API_KEY"},
 			{Key: "base", Label: "API address", Env: "SUNO_API_BASE", Hint: "https://..."}}},
 	{ID: "seedance", Name: "Seedance (BytePlus ModelArk)", Blurb: "ByteDance's Seedance video models.",
 		Docs:   "https://console.byteplus.com/ark",
-		Caps:   []Cap{{"Video", false}},
+		Caps:   []Cap{{Label: "Video"}},
 		Fields: []Field{{Key: "key", Label: "ModelArk API key", Secret: true, Env: "SEEDANCE_API_KEY"}}},
 }
 
