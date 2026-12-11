@@ -7,6 +7,7 @@ package httpapi
 import (
 	"context"
 	"net/http"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -64,7 +65,17 @@ func (s *server) analyticsGet(w http.ResponseWriter, r *http.Request) {
 	default:
 		days = 30
 	}
-	key := strconv.Itoa(days)
+	act := strings.ReplaceAll(strings.TrimSpace(r.URL.Query().Get("act")), " ", "")
+	if act != "" {
+		if !adAcctRe.MatchString(act) {
+			writeErr(w, http.StatusBadRequest, "That isn't an ad account ID.")
+			return
+		}
+		if !strings.HasPrefix(act, "act_") {
+			act = "act_" + act
+		}
+	}
+	key := strconv.Itoa(days) + "|" + act
 	if r.URL.Query().Get("fresh") != "1" {
 		if v, ok := s.anCache.Load(key); ok {
 			if e := v.(anEntry); time.Since(e.at) < 10*time.Minute {
@@ -80,12 +91,12 @@ func (s *server) analyticsGet(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
 	defer cancel()
-	out := s.analytics(ctx, days)
+	out := s.analytics(ctx, days, act)
 	s.anCache.Store(key, anEntry{time.Now(), out})
 	writeJSON(w, http.StatusOK, out)
 }
 
-func (s *server) analytics(ctx context.Context, days int) map[string]any {
+func (s *server) analytics(ctx context.Context, days int, act string) map[string]any {
 	now := time.Now().In(ist)
 	today, _ := time.ParseInLocation("2006-01-02", now.Format("2006-01-02"), ist)
 	from := today.AddDate(0, 0, -(days - 1))
@@ -102,7 +113,7 @@ func (s *server) analytics(ctx context.Context, days int) map[string]any {
 	run := func(f func()) { wg.Add(1); go func() { defer wg.Done(); f() }() }
 
 	run(func() { set("instagram", s.anInstagram(ctx, from, today, prevFrom, prevTo, days)) })
-	run(func() { set("ads", s.anAds(ctx, from, today, prevFrom, prevTo)) })
+	run(func() { set("ads", s.anAds(ctx, act, from, today, prevFrom, prevTo)) })
 	run(func() { set("website", s.anWebsite(ctx, from, today, prevFrom, prevTo, dayList)) })
 	run(func() { set("leads", s.anLeads(from, today, prevFrom, prevTo, dayList)) })
 	run(func() {
@@ -205,8 +216,8 @@ func (s *server) anInstagram(ctx context.Context, from, to, prevFrom, prevTo tim
 	// Top posts by interactions.
 	top := append([]audit.Post(nil), cur...)
 	sort.Slice(top, func(i, j int) bool { return interactions(top[i]) > interactions(top[j]) })
-	if len(top) > 6 {
-		top = top[:6]
+	if len(top) > 60 {
+		top = top[:60]
 	}
 	var tops []map[string]any
 	for _, p := range top {
@@ -276,9 +287,15 @@ func adSums(ds audit.Dataset) map[string]float64 {
 	return m
 }
 
-func (s *server) anAds(ctx context.Context, from, to, prevFrom, prevTo time.Time) map[string]any {
-	act := s.Keys.Get("meta", "adAccount")
-	res := map[string]any{"configured": s.Meta.Configured() && act != "", "account": act}
+func (s *server) anAds(ctx context.Context, act string, from, to, prevFrom, prevTo time.Time) map[string]any {
+	def := s.Keys.Get("meta", "adAccount")
+	if def != "" && !strings.HasPrefix(def, "act_") {
+		def = "act_" + def
+	}
+	if act == "" {
+		act = def
+	}
+	res := map[string]any{"configured": s.Meta.Configured() && act != "", "account": act, "default": def}
 	if res["configured"] == false {
 		res["note"] = "Add Aftermorphe's own ad account ID in Integrations → Meta (and share the ad account with the Studio system user) to see ad results."
 		return res
@@ -538,3 +555,77 @@ func anSummary(out map[string]any) map[string]any {
 	}
 	return s
 }
+
+// analyticsAdAccounts lists the ad accounts Studio can read, for the ad
+// account picker on the Instagram ads tab.
+func (s *server) analyticsAdAccounts(w http.ResponseWriter, r *http.Request) {
+	def := s.Keys.Get("meta", "adAccount")
+	if def != "" && !strings.HasPrefix(def, "act_") {
+		def = "act_" + def
+	}
+	out := map[string]any{"default": def, "accounts": []any{}}
+	if !s.Meta.Configured() {
+		writeJSON(w, http.StatusOK, out)
+		return
+	}
+	if v, ok := s.anCache.Load("adaccounts"); ok {
+		if e := v.(anEntry); time.Since(e.at) < 10*time.Minute && r.URL.Query().Get("fresh") != "1" {
+			writeJSON(w, http.StatusOK, map[string]any{"default": def, "accounts": e.val["accounts"]})
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	_, ads, err := s.Meta.Assets(ctx)
+	var list []map[string]any
+	for _, a := range ads {
+		if a.Ready {
+			list = append(list, map[string]any{"id": a.ID, "name": a.Name, "currency": a.Currency})
+		}
+	}
+	sort.Slice(list, func(i, j int) bool {
+		return strings.ToLower(list[i]["name"].(string)) < strings.ToLower(list[j]["name"].(string))
+	})
+	out["accounts"] = list
+	if err != nil {
+		out["error"] = err.Error()
+	} else {
+		s.anCache.Store("adaccounts", anEntry{time.Now(), out})
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// igThumbGet sends a fresh picture link for one of the account's Instagram
+// posts. Instagram's links expire, so pictures that fail to load ask here.
+func (s *server) igThumbGet(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !igIDRe.MatchString(id) {
+		http.NotFound(w, r)
+		return
+	}
+	igThumbMu.Lock()
+	e, hit := igThumbs[id]
+	igThumbMu.Unlock()
+	if !hit || time.Since(e.at) > 6*time.Hour {
+		u, err := s.Meta.MediaThumb(r.Context(), id)
+		if err != nil || u == "" {
+			http.NotFound(w, r)
+			return
+		}
+		e = igThumbEntry{u, time.Now()}
+		igThumbMu.Lock()
+		if len(igThumbs) > 5000 {
+			igThumbs = map[string]igThumbEntry{}
+		}
+		igThumbs[id] = e
+		igThumbMu.Unlock()
+	}
+	if !strings.HasPrefix(e.url, "https://") {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	http.Redirect(w, r, e.url, http.StatusFound)
+}
+
+var igIDRe = regexp.MustCompile(`^[0-9]{5,30}$`)

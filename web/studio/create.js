@@ -9,7 +9,7 @@ const $ = q => document.querySelector(q);
 const render = () => P.render();
 
 const CN = { info: null, show: false };
-const DK = { title: '', type: 'proposal', client: '', theme: 'aftermorphe', sections: [], busy: '', msg: '', links: [], paste: false, tpl: '', edited: false, blank: false };
+const DK = { title: '', type: 'proposal', client: '', theme: 'aftermorphe', sections: [], busy: '', msg: '', links: [], paste: false, tpl: '', edited: false, blank: false, pv: null, pvBusy: false, pvStale: false, pvOpen: -1 };
 let SK = null;
 const DTYPES = [['proposal', 'Proposal & deliverables', 0], ['plan', 'Business plan deck', 0], ['services', 'Services overview deck', 0], ['report', 'Monthly report deck', 0], ['carousel', 'Instagram carousel', 1]];
 const THEMES = [['aftermorphe', 'Aftermorphe Signature (cream and yellow)'], ['midnight', 'Aftermorphe Midnight (dark)'], ['clean', 'Clean (plain white, blue accent)']];
@@ -87,7 +87,14 @@ const copy = (v, what) => navigator.clipboard ? navigator.clipboard.writeText(v)
 
 async function loadInfo() { try { CN.info = await api('GET', '/api/connector'); } catch (e) { toast(e.message); } if (P.page() === 'ai') safeRender(); }
 async function loadSkills() { try { SK = await api('GET', '/api/skills'); } catch (e) { SK = []; toast(e.message); } if (P.page() === 'skills') safeRender(); }
-const allSkills = () => [...(SK || []).filter(s => s.src === 'Built in'), ...P.D().skills.map(s => ({ id: s._id, name: String(s.name || 'Untitled'), desc: String(s.desc || ''), instructions: String(s.instructions || ''), src: s.src || 'Custom' }))];
+const TAGLIST = ['Image', 'Video', 'Copy', 'Carousel', 'Deck', 'Proposal', 'Report', 'Audit', 'Ads', 'Instagram', 'SEO', 'Website', 'Email', 'Brand', 'Strategy'];
+const parseTags = v => { const out = []; String(v || '').split(/[,;#\n]/).map(t => t.trim()).filter(t => t && t.length <= 30).forEach(t => { const k = TAGLIST.find(x => x.toLowerCase() === t.toLowerCase()) || t; if (!out.some(o => o.toLowerCase() === k.toLowerCase())) out.push(k); }); return out.slice(0, 8); };
+const SKF = { q: '', tag: '' };
+let skMissing = '';
+const allSkills = () => [...(SK || []).filter(s => s.src === 'Built in'), ...P.D().skills.map(s => {
+  const typed = parseTags(s.tags), api = (SK || []).find(x => x.id === s._id);
+  return { id: s._id, name: String(s.name || 'Untitled'), desc: String(s.desc || ''), instructions: String(s.instructions || ''), src: s.src || 'Custom', tags: typed.length ? typed : (api && !api.tagsSet ? api.tags || [] : []), auto: !typed.length };
+})];
 
 // ---------- Claude (connector) ----------
 const PROMPTS = [
@@ -122,13 +129,32 @@ function pClaude() {
 }
 
 // ---------- Skills ----------
+function skillMatch(sk) {
+  const q = SKF.q.trim().toLowerCase();
+  if (SKF.tag && !(sk.tags || []).some(t => t.toLowerCase() === SKF.tag.toLowerCase())) return false;
+  return !q || (sk.name + ' ' + sk.desc + ' ' + (sk.tags || []).join(' ') + ' ' + sk.instructions.slice(0, 2000)).toLowerCase().includes(q);
+}
+function filterSkills() { // filter in place, so the search box keeps focus while typing
+  const S = allSkills(); let n = 0;
+  document.querySelectorAll('.skcard').forEach(el => { const sk = S.find(x => x.id === el.dataset.id); const ok = sk ? skillMatch(sk) : true; el.hidden = !ok; if (ok) n++; });
+  const c = $('#skcount'); if (c) c.textContent = n === S.length ? `${S.length} skills` : `${n} of ${S.length} skills`;
+  const e = $('#skempty'); if (e) e.hidden = n > 0;
+}
 function pSkills() {
   if (SK === null) { loadSkills(); return hd('Studio', 'skills', 'Loading…'); }
   const S = allSkills();
+  const ids = P.D().skills.map(x => x._id).filter(id => !SK.some(y => y.id === id)).join(',');
+  if (ids && ids !== skMissing) { skMissing = ids; loadSkills(); } // tags for skills added since the list loaded
+  const used = TAGLIST.filter(t => S.some(sk => (sk.tags || []).includes(t))).concat([...new Set(S.flatMap(sk => sk.tags || []))].filter(t => !TAGLIST.includes(t)).sort());
+  const shown = S.filter(skillMatch).length;
   return hd('Studio', 'skills', 'House styles Claude follows. Ask Claude to “use the Carousel writer skill” and it reads it from Studio.',
     `${newBtn('skills', 'New skill', { src: 'Custom' })}<label class="sbtn ghost">Import SKILL.md or .zip<input type="file" accept=".md,.zip,text/markdown,application/zip,application/x-zip-compressed" multiple hidden data-ca="skill-import"></label><label class="sbtn ghost">Import a skills folder<input type="file" webkitdirectory multiple hidden data-ca="skill-import"></label>`) +
-    `<div class="ideas">${S.map((s, i) => `<article class="idea" style="background:var(--${COLS[i % COLS.length]});cursor:default"><b>${esc(s.name)}</b><span style="font-size:14px">${esc(s.desc || '')}</span><span class="tagrow"><span class="tag">${esc(s.src)}</span></span><div class="kb"><button type="button" data-ca="skill-view" data-id="${esc(s.id)}">View</button>${s.src === 'Built in' ? '' : `<button type="button" data-pa="edit" data-k="skills" data-id="${esc(s.id)}">Edit</button>`}<button type="button" data-ca="skill-copy" data-n="${esc(s.name)}">Copy prompt</button></div></article>`).join('')}</div>
-  <p class="note" style="margin-top:14px">Importing a SKILL.md, a skills folder or a .zip copies each skill’s name, description and instructions into Studio (saved in Notion). Scripts or other files inside a skill don’t run here.</p>`;
+    `<div class="skbar"><label class="sksearch"><span class="sr">Search skills</span><input type="search" data-ca="skill-q" value="${esc(SKF.q)}" placeholder="Search skills: name, use, tag…" autocomplete="off"></label><span class="note" id="skcount">${shown === S.length ? S.length + ' skills' : shown + ' of ' + S.length + ' skills'}</span></div>
+    <div class="sktags" role="group" aria-label="Filter by tag"><button type="button" data-ca="skill-tag" data-v="" aria-pressed="${!SKF.tag}">All</button>${used.map(t => `<button type="button" data-ca="skill-tag" data-v="${esc(t)}" aria-pressed="${SKF.tag === t}">${esc(t)}</button>`).join('')}</div>
+    <p class="sempty" id="skempty"${shown ? ' hidden' : ''}>No skills match. Clear the search or pick another tag.</p>
+    <div class="ideas">${S.map((s, i) => `<article class="idea skcard" data-id="${esc(s.id)}"${skillMatch(s) ? '' : ' hidden'} style="background:var(--${COLS[i % COLS.length]});cursor:default"><b>${esc(s.name)}</b><span style="font-size:14px">${esc(s.desc || '')}</span><span class="tagrow"><span class="tag">${esc(s.src)}</span>${(s.tags || []).map(t => `<button type="button" class="tag sktag" data-ca="skill-tag" data-v="${esc(t)}" title="${s.auto ? 'Suggested from the skill’s text. Edit the skill to set its own tags.' : 'Show skills tagged ' + esc(t)}">#${esc(t)}</button>`).join('')}</span><div class="kb"><button type="button" data-ca="skill-view" data-id="${esc(s.id)}">View</button>${s.src === 'Built in' ? '' : `<button type="button" data-pa="edit" data-k="skills" data-id="${esc(s.id)}">Edit</button>`}<button type="button" data-ca="skill-copy" data-n="${esc(s.name)}">Copy prompt</button></div></article>`).join('')}</div>
+  <p class="note" style="margin-top:14px">Tags say what a skill is for. Built-in skills come tagged; for your own, add them in <b>Edit → Tags</b> (e.g. “Image, Ads”), or Studio suggests some from the skill’s text. Claude can ask for skills by tag too.</p>
+  <p class="note" style="margin-top:6px">Importing a SKILL.md, a skills folder or a .zip copies each skill’s name, description and instructions into Studio (saved in Notion). Scripts or other files inside a skill don’t run here.</p>`;
 }
 // b64 turns file bytes into base64 in chunks (a big file would overflow one call).
 async function b64(file) {
@@ -185,10 +211,45 @@ function pDecks() {
     <div class="dtpl"><img src="/studio/deck-preview.jpg" alt="Aftermorphe Signature deck: dark cover, contents, big-number cards, section divider, price cards and closing slide" loading="lazy"><div><b>${DK.tpl && !DK.edited ? 'Aftermorphe template loaded' : 'Aftermorphe Signature design'}</b><p class="note">${dt[2] ? 'Edit the slides below: slide 1 is the hook, the last is the call to action.' : 'Edit the words below and the design follows: a slide with no points becomes a yellow section divider; “2,400 — followers” points become big numbers; “Month 1 — …” a timeline; “Heading — text” (3 or 4) cards; “Name — ₹price — what’s in it” under an Investment title, price cards; one point, a statement. Studio adds the cover, contents and a thank-you slide with your contact details.'}</p><div class="row3" style="margin:6px 0 0"><button type="button" class="sbtn ghost sm2" data-ca="d-tpl">${DK.sections.length ? 'Reset to the template' : 'Load the template'}</button>${DK.sections.length ? '<button type="button" class="sbtn ghost sm2" data-ca="d-clear">Start blank</button>' : ''}</div></div></div>
     <h2 style="margin-top:18px">Slides</h2>${S.length ? `<div class="olist">${S.map((s, i) => `<div class="osec"><div class="ohd"><b>${dt[2] ? i + 1 : i + 2}</b><input data-oi="${i}" data-of="title" value="${esc(s.title || '')}" aria-label="Slide ${i + 1} title" maxlength="160"><button type="button" data-ca="o-up" data-i="${i}" aria-label="Move up">↑</button><button type="button" data-ca="o-dn" data-i="${i}" aria-label="Move down">↓</button><button type="button" data-ca="o-rm" data-i="${i}" aria-label="Remove slide">✕</button></div><textarea data-oi="${i}" data-of="points" aria-label="Slide ${i + 1} points, one per line" placeholder="One point per line">${esc((s.points || []).join('\n'))}</textarea></div>`).join('')}</div>` : '<p class="sempty">No slides yet. Add some, or paste an outline.</p>'}
     <p class="note" style="margin:8px 0 0">${dt[2] ? '1080×1350 portrait slides.' : '16:9 slides. Opens in PowerPoint, Keynote and Google Slides.'}</p>
-    <div class="row3"><button type="button" class="sbtn ghost" data-ca="o-add">+ Add slide</button><button type="button" class="sbtn" data-ca="d-pptx"${DK.busy || !S.length ? ' disabled' : ''}>Download PowerPoint</button>${G.connected ? `<button type="button" class="sbtn ghost" data-ca="d-drive"${DK.busy || !S.length ? ' disabled' : ''}>Save to Drive</button>` : ''}</div>
+    <div class="row3"><button type="button" class="sbtn ghost" data-ca="o-add">+ Add slide</button><button type="button" class="sbtn ghost" data-ca="d-preview"${DK.pvBusy || !S.length ? ' disabled' : ''}>${DK.pvBusy ? 'Laying out…' : DK.pv ? 'Refresh preview' : 'Preview slides'}</button><button type="button" class="sbtn" data-ca="d-pptx"${DK.busy || !S.length ? ' disabled' : ''}>Download PowerPoint</button>${G.connected ? `<button type="button" class="sbtn ghost" data-ca="d-drive"${DK.busy || !S.length ? ' disabled' : ''}>Save to Drive</button>` : ''}</div>
+    ${previewPanel()}
     <p class="smsg" id="dmsg">${esc(DK.msg)}</p>${DK.links.map(l => `<a class="sbtn ghost sm2" style="margin:4px 6px 0 0" href="${esc(l[1])}" target="_blank" rel="noopener">${esc(l[0])}</a>`).join('')}</div>
     <div class="spanel"><h2>Your designs</h2>${designs.length ? `<div class="slist">${designs.map(x => `<div class="sitem">${pill(x.type || 'Design', 'peach')}<span style="flex:1;min-width:0"><b>${esc(x.title || 'Untitled')}</b> <small style="margin:0">${esc(x.client || 'Aftermorphe')} · ${fdt(x.created)}${x.slides ? ' · ' + esc(x.slides) + ' slides' : ''}</small></span>${x.file ? `<a class="sbtn ghost sm2" href="${esc(x.file)}" target="_blank" rel="noopener">Open in Drive</a>` : ''}</div>`).join('')}</div>` : '<p class="sempty">Decks saved to Drive, from here or by Claude, are listed here.</p>'}</div>`;
 }
+// ---------- slide preview: the same layout the PowerPoint uses ----------
+function slideHTML(pv, pg, big) {
+  const W = pv.widthPt, H = pv.heightPt, u = v => (v / W * 100).toFixed(3) + 'cqw';
+  const fam = f => `'${String(f).replace(/'/g, '')}', ${/Barlow/.test(f) ? "'Barlow Condensed', 'Arial Narrow'" : "Inter"}, system-ui, sans-serif`;
+  const boxes = (pg.boxes || []).map(b => {
+    const [x, y, w, h] = b.r, rad = b.geom === 'ellipse' ? 'border-radius:50%;' : b.geom === 'roundRect' ? `border-radius:${u(Math.min(w * W, h * H) * 0.16667)};` : '';
+    const jc = b.anchor === 'ctr' ? 'center' : b.anchor === 'b' ? 'flex-end' : 'flex-start';
+    const paras = (b.paras || []).map(p => {
+      const pt = (p.runs && p.runs[0] && p.runs[0].pt) || 18, al = p.align === 'ctr' ? 'center' : p.align === 'r' ? 'right' : 'left';
+      const runs = (p.runs || []).map(r => `<span style="font-family:${fam(r.f)};font-size:${u(r.pt)};font-weight:${r.b ? 700 : 400};color:#${esc(r.c)};${r.spc ? `letter-spacing:${u(r.spc)};` : ''}">${esc(r.t)}</span>`).join('');
+      return `<p style="margin:0 0 ${u(p.after || 0)};text-align:${al};line-height:${p.bullet ? 1.05 : 0.95};${p.bullet ? `padding-left:${u(pt * 1.15)};text-indent:-${u(pt * 1.15)};` : ''}">${p.bullet ? `<span style="color:#${esc(p.bullet)};display:inline-block;width:${u(pt * 1.15)};text-indent:0;font-size:${u(pt)}">•</span>` : ''}${runs}</p>`;
+    }).join('');
+    return `<div style="position:absolute;left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%;${b.fill ? `background:#${esc(b.fill)};` : ''}${rad}padding:${u(b.inset || 0)};box-sizing:border-box;display:flex;flex-direction:column;justify-content:${jc};overflow:${b.paras && b.paras.length ? "visible" : "hidden"}">${paras}</div>`;
+  }).join('');
+  return `<div class="dslide${big ? ' big' : ''}" style="aspect-ratio:${W}/${H};background:#${esc(pg.bg || 'FFFFFF')}">${boxes}</div>`;
+}
+function previewPanel() {
+  if (!DK.pv) return '';
+  const pv = DK.pv;
+  return `<div class="dprev"><div class="dprevh"><h2 style="margin:0">Preview · ${pv.pages.length} slides</h2>${DK.pvStale ? '<span class="note">Slides changed since this preview. <button type="button" class="linkbtn" data-ca="d-preview">Refresh</button></span>' : '<span class="note">Exactly what the PowerPoint will hold. Click a slide to enlarge.</span>'}<button type="button" class="sbtn ghost sm2" data-ca="d-pvclose">Hide preview</button></div>
+    <div class="dgrid${pv.heightPt > pv.widthPt ? ' tall' : ''}">${pv.pages.map((pg, i) => `<button type="button" class="dthumb" data-ca="d-pvopen" data-i="${i}" aria-label="Slide ${i + 1}">${slideHTML(pv, pg)}<small>${i + 1}</small></button>`).join('')}</div></div>`;
+}
+function openSlide(i) {
+  const pv = DK.pv; if (!pv) return; i = Math.max(0, Math.min(pv.pages.length - 1, i)); DK.pvOpen = i;
+  $('#sform').innerHTML = `<h3>Slide ${i + 1} of ${pv.pages.length}</h3><div class="full">${slideHTML(pv, pv.pages[i], true)}</div><div class="row"><button type="button" class="sbtn ghost" data-ca="d-pvnav" data-d="-1"${i ? '' : ' disabled'}>← Previous</button><button type="button" class="sbtn ghost" data-ca="d-pvnav" data-d="1"${i < pv.pages.length - 1 ? '' : ' disabled'}>Next →</button><button type="button" class="sbtn" data-pa="mclose">Close</button></div>`;
+  $('#smodal').hidden = false; const f = $('#sform'); if (f) f.classList.add('wide');
+}
+async function deckPreview() {
+  if (DK.pvBusy) return; DK.pvBusy = true; render();
+  try { DK.pv = await api('POST', '/api/decks/preview', deckBody()); DK.pvStale = false; DK.msg = ''; }
+  catch (e) { DK.msg = e.message; }
+  DK.pvBusy = false; render();
+}
+
 function deckBody() {
   return { title: DK.title, type: DK.type, client: DK.client, theme: DK.theme, sections: DK.sections.map(s => ({ title: String(s.title || ''), points: (Array.isArray(s.points) ? s.points : String(s.points || '').split('\n')).map(p => p.trim()).filter(Boolean) })).filter(s => s.title || s.points.length) };
 }
@@ -224,6 +285,7 @@ document.addEventListener('click', e => {
   if (a === 'cn-show') { CN.show = !CN.show; return render(); }
   if (a === 'cn-copy') return copy(b.dataset.v === 'token' ? 'Bearer ' + CN.info.token : CN.info.urlWithToken, b.dataset.v === 'token' ? 'Header value copied' : 'Connector URL copied');
   if (a === 'cn-prompt') return copy(b.dataset.v, 'Prompt copied. Paste it into Claude');
+  if (a === 'skill-tag') { SKF.tag = SKF.tag === b.dataset.v && b.classList.contains('sktag') ? '' : b.dataset.v; document.querySelectorAll('.sktags [data-ca="skill-tag"]').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.v === SKF.tag))); return filterSkills(); }
   if (a === 'skill-copy') return copy(`Using Aftermorphe Studio, follow the “${b.dataset.n}” skill to `, 'Prompt copied. Finish it in Claude');
   if (a === 'skill-view') {
     const s = allSkills().find(x => x.id === b.dataset.id); if (!s) return;
@@ -237,23 +299,29 @@ document.addEventListener('click', e => {
     if (o.title) DK.title = o.title;
     DK.sections = o.sections; DK.paste = false; DK.edited = true; DK.tpl = ''; DK.msg = `${o.sections.length} slides ready. Check them, then build.`; DK.links = []; return render();
   }
+  if (DK.pv && ['o-add', 'o-rm', 'o-up', 'o-dn', 'd-clear', 'd-tpl', 'd-paste'].includes(a)) DK.pvStale = true;
   if (a === 'o-add') { DK.edited = true; DK.sections.push({ title: '', points: [] }); return render(); }
   if (a === 'o-rm') { DK.sections.splice(+b.dataset.i, 1); return render(); }
   if (a === 'o-up' || a === 'o-dn') { const i = +b.dataset.i, j = a === 'o-up' ? i - 1 : i + 1, s = DK.sections; if (j < 0 || j >= s.length) return; [s[i], s[j]] = [s[j], s[i]]; return render(); }
   if (a === 'd-clear') { DK.sections = []; DK.title = ''; DK.msg = ''; DK.links = []; DK.blank = true; DK.tpl = ''; return render(); }
   if (a === 'd-tpl') { if (DK.edited && DK.sections.length && !confirm('Replace your slides with the template?')) return; DK.blank = false; loadTemplate(true); DK.msg = ''; return render(); }
+  if (a === 'd-preview') return deckPreview();
+  if (a === 'd-pvclose') { DK.pv = null; return render(); }
+  if (a === 'd-pvopen') return openSlide(+b.dataset.i);
+  if (a === 'd-pvnav') return openSlide(DK.pvOpen + +b.dataset.d);
   if (a === 'd-pptx') return deckPPTX();
   if (a === 'd-drive') return deckDrive();
 });
 document.addEventListener('change', e => {
   const t = e.target, a = t.dataset && t.dataset.ca;
   if (a === 'skill-import') { const fl = [...t.files]; t.value = ''; return importSkills(fl); }
-  if (t.dataset && t.dataset.dk) { DK[t.dataset.dk] = t.value; if ((t.dataset.dk === 'type' || t.dataset.dk === 'client') && DK.tpl && !DK.edited) loadTemplate(true); if (t.dataset.dk === 'type' || t.dataset.dk === 'client') render(); }
+  if (t.dataset && t.dataset.dk) { DK[t.dataset.dk] = t.value; if (DK.pv) DK.pvStale = true; if ((t.dataset.dk === 'type' || t.dataset.dk === 'client') && DK.tpl && !DK.edited) loadTemplate(true); if (t.dataset.dk === 'type' || t.dataset.dk === 'client') render(); }
 });
 document.addEventListener('input', e => {
   const t = e.target; if (!t.dataset) return;
-  if (t.dataset.dk) { DK[t.dataset.dk] = t.value; if (t.dataset.dk === 'title') DK.edited = true; return; }
-  if (t.dataset.oi !== undefined) { DK.edited = true; const s = DK.sections[+t.dataset.oi]; if (s) s[t.dataset.of] = t.dataset.of === 'points' ? t.value.split('\n') : t.value; }
+  if (t.dataset.ca === 'skill-q') { SKF.q = t.value; return filterSkills(); }
+  if (t.dataset.dk) { DK[t.dataset.dk] = t.value; if (t.dataset.dk === 'title') DK.edited = true; if (DK.pv) DK.pvStale = true; return; }
+  if (t.dataset.oi !== undefined) { DK.edited = true; if (DK.pv) DK.pvStale = true; const s = DK.sections[+t.dataset.oi]; if (s) s[t.dataset.of] = t.dataset.of === 'points' ? t.value.split('\n') : t.value; }
 });
 
 window.AMC = { pages: { ai: pClaude, skills: pSkills, decks: pDecks }, connCards, parseOutline };

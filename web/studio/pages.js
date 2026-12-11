@@ -646,12 +646,22 @@ document.addEventListener('dragleave', e => { const dz = $('#drop'); if (dz && e
 document.addEventListener('input', e => { const t = e.target; if (t.dataset && t.dataset.prn) { PR_UI.n[t.dataset.prn] = t.value; return; } if (t.dataset && t.dataset.prq !== undefined) { PR_UI.q = t.value; const pos = t.selectionStart; render(); const n = document.querySelector('[data-prq]'); if (n) { n.focus(); n.setSelectionRange(pos, pos); } return; } if (!t.dataset || t.dataset.fbq === undefined) return; FB.q = t.value; const q = t.value.trim().toLowerCase(); document.querySelectorAll('.fbrow').forEach(r => { r.hidden = !!q && !r.dataset.q.includes(q); }); });
 window.addEventListener('hashchange', () => { const p = location.hash.slice(1); if (PAGES.includes(p) && p !== page) go(p); });
 
+// An Instagram post's picture. Instagram's links expire, so a picture that
+// fails (or a post with no link) asks Studio for a fresh one, once.
+function igImg(p) {
+  const fresh = p.id && /^[0-9]+$/.test(p.id) ? `/api/ig/thumb/${p.id}` : '';
+  const src = p.thumb || fresh;
+  if (!src) return '<span class="igph"></span>';
+  const gone = `this.replaceWith(Object.assign(document.createElement('span'),{className:'igph'}))`;
+  const retry = fresh && p.thumb ? ` onerror="this.onerror=function(){${gone}};this.src='${fresh}'"` : ` onerror="${gone}"`;
+  return `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer"${retry}>`;
+}
 window.AMP = {
   icon, ready: () => loaded || !!loadErr || page === 'leads',
   page: () => page, arg: () => parg, render, refresh: () => { if (page !== 'leads') safeRender(); }, google: () => G.connected, loadGoogle,
   // helpers for create.js (Ask Claude, Skills, Decks)
   esc, hd, api, toast, go, safeRender, load, openEmail, openMeet, upsert, newBtn, clientNames, pill, fdt, fsize, COLS, D: () => D, G,
-  mny, today, addD, openForm, invStatus, invBal, tile, ICOL,
+  mny, today, addD, openForm, invStatus, invBal, tile, ICOL, igImg,
 };
 { // result of the Google sign-in redirect
   const q = new URLSearchParams(location.search).get('google');

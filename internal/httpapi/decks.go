@@ -134,6 +134,29 @@ func (s *server) brandDeck(d *pptx.Deck) {
 	d.Contact = c
 }
 
+// deckPreview lays the outline out exactly as the PowerPoint would and
+// returns the pages, so Studio can show the slides before downloading.
+func (s *server) deckPreview(w http.ResponseWriter, r *http.Request) {
+	var in deckIn
+	if err := readJSON(w, r, &in, 512<<10); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	d, _, err := in.deck()
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	s.brandDeck(&d)
+	p, err := pptx.Preview(d)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, p)
+}
+
 // ---- build ----
 
 func (s *server) deckPPTX(w http.ResponseWriter, r *http.Request) {

@@ -75,3 +75,33 @@ func TestFromZip(t *testing.T) {
 		t.Fatalf("oversized SKILL.md: %v", err)
 	}
 }
+
+func TestTags(t *testing.T) {
+	if got := ParseTags("image, VIDEO; custom tag,image"); len(got) != 3 || got[0] != "Image" || got[1] != "Video" || got[2] != "custom tag" {
+		t.Fatalf("parse: %v", got)
+	}
+	got := InferTags("premium-product-ad-Camera-spec", "Photography-first product advertising workflow with Sony camera and lens direction, practical lighting setups", "")
+	if !hasT(got, "Image") || !hasT(got, "Ads") {
+		t.Fatalf("infer: %v", got)
+	}
+	if sk := WithTags(Skill{Name: "Reel scripts", Desc: "Short video scripts for reels"}, ""); !hasT(sk.Tags, "Video") || sk.TagsSet {
+		t.Fatalf("with: %+v", sk)
+	}
+	if sk := WithTags(Skill{Name: "x"}, "SEO"); !sk.TagsSet || sk.Tags[0] != "SEO" {
+		t.Fatalf("typed: %+v", sk)
+	}
+	for _, b := range Builtins {
+		if len(b.Tags) == 0 {
+			t.Fatalf("%s has no tags", b.ID)
+		}
+	}
+}
+
+func hasT(l []string, t string) bool {
+	for _, x := range l {
+		if x == t {
+			return true
+		}
+	}
+	return false
+}

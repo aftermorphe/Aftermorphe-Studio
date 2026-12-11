@@ -173,6 +173,7 @@ var Specs = []Spec{
 		{Key: "name", Prop: "Name", Kind: Title, Max: 80}, {Key: "desc", Prop: "When to use it", Kind: Text, Max: 300},
 		{Key: "instructions", Prop: "Instructions for Claude", Kind: Text, Max: 20000},
 		{Key: "src", Prop: "Source", Kind: Select, Options: []string{"Custom", "Imported"}},
+		{Key: "tags", Prop: "Tags (comma-separated)", Kind: Text, Max: 200},
 	}},
 	{Key: "designs", Title: "Designs", Fields: []Field{
 		{Key: "title", Prop: "Title", Kind: Title, Max: 120}, {Key: "client", Prop: "Client", Kind: Text, Max: 120},
