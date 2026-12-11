@@ -43,7 +43,7 @@ function openItem(k, id) { CAT.open = { k, id }; P.render(); setTimeout(() => { 
 function close() { if (!CAT.open) return false; CAT.open = null; P.render(); return true; }
 
 document.addEventListener('click', e => {
-  const g = e.target.closest('[data-cat-go]'); if (g) { const [pg, id] = g.dataset.catGo.split(':'); return goOpen('conn', 'conn', id); }
+  const g = e.target.closest('[data-cat-go]'); if (g) { const [pg, id] = g.dataset.catGo.split(':'); return goOpen('conn', 'conn', pg === 'keys' ? 'key:' + id : id); }
   const b = e.target.closest('[data-cat]'); if (!b) return;
   const a = b.dataset.cat;
   if (a === 'open') return openItem(b.dataset.k, b.dataset.id);
