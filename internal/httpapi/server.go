@@ -24,6 +24,7 @@ import (
 	"github.com/aftermorphe/aftermorphe-studio/internal/auth"
 	"github.com/aftermorphe/aftermorphe-studio/internal/coll"
 	"github.com/aftermorphe/aftermorphe-studio/internal/fx"
+	"github.com/aftermorphe/aftermorphe-studio/internal/gemini"
 	"github.com/aftermorphe/aftermorphe-studio/internal/google"
 	"github.com/aftermorphe/aftermorphe-studio/internal/imagegen"
 	"github.com/aftermorphe/aftermorphe-studio/internal/integrations"
@@ -48,6 +49,7 @@ type Deps struct {
 	Razorpay      *razorpay.Client    // payment gateway for invoices; nil: built from Keys
 	Ledger        ledger.Store        // payments database; nil: in memory (nothing kept, no online payments)
 	Images        *imagegen.Client    // OpenAI Image API; nil or no key: image generation off
+	Gemini        *gemini.Client      // Gemini API for the post assistant; nil or no key: off
 	Meta          *meta.Client        // Graph API for audits; nil or no token: audits use uploaded exports only
 	ImageCapUSD   float64             // monthly image spend cap in USD (0 = no cap)
 	ImageDaily    int                 // most images a day (0 = no limit)
@@ -98,6 +100,7 @@ type server struct {
 	web         webTracker // website visits not yet saved
 	fx          fx.Rates   // USD→INR by day
 	anCache     sync.Map   // analytics by range
+	embeds      embedCache // search-by-meaning vectors
 }
 
 // New returns the root handler.
@@ -238,6 +241,13 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("DELETE /api/integrations/{id}", s.keysClear)
 	api.HandleFunc("POST /api/integrations/{id}/test", s.keysTest)
 	api.HandleFunc("GET /api/analytics", s.analyticsGet)
+	api.HandleFunc("GET /api/assist/voices", s.assistVoices)
+	api.HandleFunc("POST /api/assist/review", s.assistReview)
+	api.HandleFunc("POST /api/assist/caption", s.assistCaption)
+	api.HandleFunc("POST /api/assist/script", s.assistScript)
+	api.HandleFunc("POST /api/assist/voiceover", s.assistVoiceover)
+	api.HandleFunc("POST /api/assist/search", s.assistSearch)
+	api.HandleFunc("POST /api/assist/check", s.assistCheck)
 	api.HandleFunc("GET /api/analytics/adaccounts", s.analyticsAdAccounts)
 	api.HandleFunc("GET /api/ig/thumb/{id}", s.igThumbGet)
 	api.HandleFunc("GET /api/inv/summary", s.invSummary)

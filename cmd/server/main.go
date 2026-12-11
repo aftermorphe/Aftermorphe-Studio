@@ -17,6 +17,7 @@ import (
 	"github.com/aftermorphe/aftermorphe-studio/internal/coll"
 	"github.com/aftermorphe/aftermorphe-studio/internal/config"
 	"github.com/aftermorphe/aftermorphe-studio/internal/gcp"
+	"github.com/aftermorphe/aftermorphe-studio/internal/gemini"
 	"github.com/aftermorphe/aftermorphe-studio/internal/google"
 	"github.com/aftermorphe/aftermorphe-studio/internal/httpapi"
 	"github.com/aftermorphe/aftermorphe-studio/internal/imagegen"
@@ -138,6 +139,7 @@ func main() {
 		Meta:           &meta.Client{Token: cfg.MetaToken, TokenFunc: keys.Getter("meta", "token"), Business: cfg.MetaBusiness, Version: cfg.MetaVersion, DiscoveryIG: cfg.MetaDiscoveryIG},
 		Keys:           keys,
 		Ledger:         money,
+		Gemini:         &gemini.Client{KeyFunc: keys.Getter("google", "key")},
 		Images:         &imagegen.Client{Key: cfg.OpenAIKey, KeyFunc: keys.Getter("openai", "key"), DraftModel: cfg.ImageDraftModel, FinalModel: cfg.ImageFinalModel, GPT2Model: cfg.ImageGPT2Model, DirectorModel: cfg.DirectorModel, Base: cfg.OpenAIBaseURL},
 		ImageCapUSD:    cfg.ImageMonthlyCapUSD,
 		ImageDaily:     cfg.ImageDailyLimit,

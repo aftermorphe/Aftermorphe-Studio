@@ -844,3 +844,37 @@ h2.psec{font:700 30px/1.1 var(--hd);margin:0}
 button.sktag{all:unset;cursor:pointer;display:inline-block;padding:3px 11px;margin:0 6px 6px 0;border-radius:999px;background:rgba(255,255,255,.45);color:var(--on);font-size:13px;font-weight:600}
 button.sktag:hover{background:rgba(255,255,255,.8)}
 .idea.skcard[hidden]{display:none}
+/* post assistant (Gemini) in the Instagram composer */
+.asst{border:1px solid var(--line);border-radius:16px;padding:12px 14px;margin-top:6px}
+.asst>summary{cursor:pointer;font-weight:700;font-size:15px;list-style:none}
+.asst>summary::-webkit-details-marker{display:none}
+.asst>summary::before{content:'▸ ';color:var(--mute)}
+.asst[open]>summary::before{content:'▾ '}
+.asgrid{display:grid;gap:16px;margin-top:12px}
+.asgrid section{display:grid;gap:8px;align-content:start;border-top:1px solid var(--line);padding-top:12px}
+.asgrid h4{margin:0;font-size:14px}
+.asgrid .note{margin:0}
+.asres p{margin:4px 0}
+.asissues{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}
+.asissues li{display:grid;gap:2px;padding:8px 10px;border-radius:10px;background:rgba(127,127,127,.12);font-size:14px}
+.asissues li span{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
+.asissues li.sev-must{box-shadow:inset 3px 0 0 #E5484D}
+.asissues li.sev-should{box-shadow:inset 3px 0 0 #F5A524}
+.asissues li.sev-nice{box-shadow:inset 3px 0 0 #8E8E8E}
+.ascaps{display:grid;gap:10px}
+.ascap{border:1px solid var(--line);border-radius:12px;padding:10px 12px;display:grid;gap:6px}
+.ascap small{font-size:12px;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.04em}
+.ascap p{margin:0;font-size:14px;line-height:1.45}
+.astags{color:var(--mute)}
+.asrow{display:flex;gap:10px;flex-wrap:wrap}
+.asrow label{display:grid;gap:4px;font-size:13px;font-weight:600}
+.asrow .grow{flex:1;min-width:200px}
+.asvo{display:grid;gap:8px}
+.asvo textarea{min-height:90px}
+.asaudio{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.asaudio audio{max-width:100%;height:40px}
+.asfind{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:8px 0 0}
+.asfind input{flex:1;min-width:220px}
+.igpk.hit{border-color:#FFD84D}
+.asprivacy{margin-top:10px!important;font-size:12px}
+.asgrid section>.sbtn{justify-self:start}
