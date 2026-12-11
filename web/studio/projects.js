@@ -142,7 +142,8 @@ function keyDetail(p) {
 }
 function keyItems() {
   if (!KY.data) return null;
-  return KY.data.providers.map((p, i) => ({ id: p.id, name: p.name, on: p.ready, icon: keyIcon(p, i), sub: keySub(p),
+  // API keys get their own ids: the Gemini key is "google", same as the Google account app.
+  return KY.data.providers.map((p, i) => ({ id: 'key:' + p.id, name: p.name, on: p.ready, icon: keyIcon(p, i), sub: keySub(p),
     meta: p.caps.map(c => esc(c.label) + (c.live ? '' : ' (coming)')).join(' · '), pill: p.ready ? ['Ready', 'sage'] : ['No key', ''], q: p.blurb + ' api key', detail: () => keyDetail(p) }));
 }
 async function keyAct(a, id) {
