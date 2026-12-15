@@ -61,3 +61,25 @@ jobs:
         with:
           name: findings
           path: out/
+      - name: print findings
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import json,glob
+          for f in sorted(glob.glob('out/**/*.sarif',recursive=True)):
+              d=json.load(open(f))
+              for run in d['runs']:
+                  tool=run['tool']['driver']['name']
+                  rules={r['id']:r for r in run['tool']['driver'].get('rules',[])}
+                  for r in run.get('results',[]):
+                      loc=r.get('locations',[{}])[0].get('physicalLocation',{})
+                      p=loc.get('artifactLocation',{}).get('uri','');l=loc.get('region',{}).get('startLine','')
+                      sev=r.get('level','') or rules.get(r['ruleId'],{}).get('defaultConfiguration',{}).get('level','')
+                      print(f"FINDING|{tool}|{r['ruleId']}|{sev}|{p}:{l}|{r['message']['text'][:220].replace(chr(10),' ')}")
+          try:
+              s=json.load(open('out/scorecard.json'))
+              for c in s['checks']:
+                  print(f"SCORE|{c['name']}|{c['score']}|{c['reason']}")
+                  for d in (c.get('details') or [])[:12]: print(f"SCORED|{c['name']}|{d[:220]}")
+          except Exception as e: print('SCORE|error',e)
+          PY
