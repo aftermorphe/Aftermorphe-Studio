@@ -176,7 +176,7 @@ function genView() {
   const tiles = shown.map(x => {
     const on = S.approved.has(x.id), b = S.busy[x.id], ed = S.edit[x.id];
     return `<article class="tile${on ? ' on' : ''}" aria-label="Image ${x.n}">
-      <div class="ph" data-a="zoom" data-id="${esc(x.id)}">${x.label ? `<span class="pill tag">${esc(x.label)}</span>` : ''}${on ? '<span class="ok" aria-label="Approved">✓</span>' : ''}<img src="${esc(x.thumb)}" alt="Generated image ${x.n}" loading="lazy" data-img="${esc(x.id)}">${b ? `<div class="busy"><div><div class="spin"></div>${esc(b)}</div></div>` : ''}</div>
+      <div class="ph" data-a="zoom" data-id="${esc(x.id)}">${x.label ? `<span class="pill tag">${esc(x.label)}</span>` : ''}${on ? '<span class="ok" aria-label="Approved">✓</span>' : ''}<img src="${esc(x.data || x.thumb)}" alt="Generated image ${x.n}" loading="lazy" data-img="${esc(x.id)}">${b ? `<div class="busy"><div><div class="spin"></div>${esc(b)}</div></div>` : ''}</div>
       <div class="acts"><button class="${on ? 'dark' : 'pri'} sm" data-a="approve" data-id="${esc(x.id)}" aria-pressed="${on}">${on ? '✓ Approved' : 'Approve'}</button>
         <button class="sm" data-a="editopen" data-id="${esc(x.id)}" ${b ? 'disabled' : ''}>Edit</button>
         <button class="sm" data-a="final" data-id="${esc(x.id)}" ${b ? 'disabled' : ''} title="Re-render this one at final quality (Sunburst). Costs more.">Make final</button>
@@ -248,10 +248,11 @@ function render() {
   else if (S.kind === 'post') html = postView();
   else if (S.kind === 'queue') html = queueView();
   else html = '<div class="wait"><div class="spin" style="margin:0"></div>Waiting for Studio…</div>';
-  if (S.lb) html += `<div class="lb" data-a="lbclose" role="dialog" aria-label="Image"><img src="${esc(S.lb)}" alt=""><button class="x" data-a="lbclose" aria-label="Close">✕</button></div>`;
+  if (S.lb) html += `<div class="lb" data-a="lbclose" role="dialog" aria-label="Image"><img src="${esc(S.lb)}" alt="" data-lbalt="${esc(S.lbAlt || '')}"><button class="x" data-a="lbclose" aria-label="Close">✕</button></div>`;
   el.innerHTML = html;
   if (scroll) { const f = el.querySelector(`[data-f="${scroll}"]`); if (f) { f.focus(); if (f.setSelectionRange && f.value) try { f.setSelectionRange(f.value.length, f.value.length); } catch (_) { } } }
-  el.querySelectorAll('img[data-img]').forEach(img => img.addEventListener('error', () => refreshPics(), { once: true }));
+  el.querySelectorAll('img[data-img]').forEach(img => img.addEventListener('error', () => { const p = pic(img.dataset.img); if (p && p.data && img.src !== p.data) img.src = p.data; else refreshPics(); }, { once: true }));
+  const lbi = el.querySelector('.lb img[data-lbalt]'); if (lbi && lbi.dataset.lbalt) lbi.addEventListener('error', () => { lbi.src = lbi.dataset.lbalt; }, { once: true });
 }
 
 // Picture links last a day; when one fails, fetch fresh links once.
@@ -288,7 +289,7 @@ document.addEventListener('click', e => {
   const a = b.dataset.a, id = b.dataset.id;
   if (a !== 'publish' && a !== 'qpublish' && S.arm) S.arm = '';
   switch (a) {
-    case 'zoom': { const p = pic(id); if (p) { S.lb = p.src || p.thumb; render(); } return; }
+    case 'zoom': { const p = pic(id); if (p) { S.lb = p.src || p.thumb; S.lbAlt = p.data || ''; render(); } return; }
     case 'lbclose': if (e.target === b || b.classList.contains('x')) { S.lb = ''; render(); } return;
     case 'approve': S.approved.has(id) ? S.approved.delete(id) : S.approved.add(id); render(); return;
     case 'discard': S.gone.add(id); S.approved.delete(id); render(); return;

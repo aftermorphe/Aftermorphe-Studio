@@ -1163,7 +1163,7 @@ func (s *server) toolGenerateImages(ctx context.Context, a map[string]any) (any,
 	if err != nil {
 		return nil, err
 	}
-	return cardResult{Data: s.imageToolResult(out), Images: s.modelPictures(out), Card: s.genCard(out, in.Client, in.Campaign)}, nil
+	return s.genResult(out, s.imageToolResult(out), in.Client, in.Campaign), nil
 }
 
 func (s *server) toolEditImage(ctx context.Context, a map[string]any) (any, error) {
@@ -1187,5 +1187,5 @@ func (s *server) toolEditImage(ctx context.Context, a map[string]any) (any, erro
 	if err != nil {
 		return nil, err
 	}
-	return cardResult{Data: s.imageToolResult(out), Images: s.modelPictures(out), Card: s.genCard(out, in.Client, in.Campaign)}, nil
+	return s.genResult(out, s.imageToolResult(out), in.Client, in.Campaign), nil
 }

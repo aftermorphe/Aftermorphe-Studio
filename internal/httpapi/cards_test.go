@@ -170,4 +170,9 @@ func TestGenCardAndModelPictures(t *testing.T) {
 	if _, ok := s.thumbs.get("1AbCdEfGhIjKlMnOp:640"); !ok {
 		t.Fatal("thumbnail cache not warmed")
 	}
+	res := s.genResult(out, map[string]any{"ok": true}, "", "Nike")
+	ci := res.Card["images"].([]cardPic)
+	if len(res.Images) != 1 || ci[0].Data != "data:image/jpeg;base64,"+res.Images[0] || ci[0].Thumb == "" {
+		t.Fatalf("inline picture missing: %+v", ci)
+	}
 }
