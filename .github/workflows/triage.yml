@@ -24,6 +24,7 @@ jobs:
         with:
           args: "-no-fail -fmt sarif -out out/gosec.sarif -exclude-generated ./..."
       - name: trivy repo
+        continue-on-error: true
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           scan-type: fs
@@ -31,11 +32,12 @@ jobs:
           scanners: vuln,secret,misconfig
           format: sarif
           output: out/trivy-repo.sarif
-      - run: docker build -t s:scan .
+      - run: docker build -t studio-scan:latest .
       - name: trivy image
+        continue-on-error: true
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: s:scan
+          image-ref: studio-scan:latest
           format: sarif
           output: out/trivy-image.sarif
           skip-setup-trivy: true
@@ -54,7 +56,8 @@ jobs:
           results_file: out/scorecard.json
           results_format: json
           repo_token: ${{ github.token }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: findings
           path: out/
