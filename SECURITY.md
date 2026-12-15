@@ -2,7 +2,12 @@
 
 ## Reporting a vulnerability
 
-Please report vulnerabilities privately through **GitHub → Security → Report a vulnerability** on this repository. Do not open a public issue.
+Please report vulnerabilities privately at
+**https://github.com/aftermorphe/Aftermorphe-Studio/security/advisories/new** (GitHub private vulnerability reporting). Do not open a public issue.
+
+## Disclosure
+
+We follow coordinated disclosure: we confirm the issue, fix it and release the fix before any details are made public, and credit the reporter if they wish. Advisories are published at https://github.com/aftermorphe/Aftermorphe-Studio/security/advisories.
 
 Include what you found, how to reproduce it and the impact you expect. You will get an acknowledgement within 3 working days and a fix or mitigation plan within 14 days for confirmed issues.
 
