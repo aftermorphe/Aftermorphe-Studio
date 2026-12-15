@@ -7,7 +7,9 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"mime"
 	"net"
+	"net/mail"
 	"net/smtp"
 	"strings"
 	"time"
@@ -57,7 +59,7 @@ func (m SMTP) Send(ctx context.Context, to, subject, body string) error {
 	_ = conn.SetDeadline(deadline)
 	c, err := smtp.NewClient(conn, m.Host)
 	if err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return err
 	}
 	defer c.Close()
@@ -82,9 +84,18 @@ func (m SMTP) Send(ctx context.Context, to, subject, body string) error {
 	if err != nil {
 		return err
 	}
-	msg := "From: Aftermorphe Studio <" + clean(from) + ">\r\n" +
-		"To: " + clean(to) + "\r\n" +
-		"Subject: " + clean(subject) + "\r\n" +
+	fromA, err := mail.ParseAddress(clean(from))
+	if err != nil {
+		return fmt.Errorf("sender address: %w", err)
+	}
+	toA, err := mail.ParseAddress(clean(to))
+	if err != nil {
+		return fmt.Errorf("recipient address: %w", err)
+	}
+	fromA.Name = "Aftermorphe Studio"
+	msg := "From: " + fromA.String() + "\r\n" +
+		"To: " + toA.String() + "\r\n" +
+		"Subject: " + mime.QEncoding.Encode("utf-8", clean(subject)) + "\r\n" +
 		"Date: " + time.Now().Format(time.RFC1123Z) + "\r\n" +
 		"MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" +
 		strings.ReplaceAll(body, "\n", "\r\n") + "\r\n"

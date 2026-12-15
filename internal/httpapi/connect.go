@@ -413,7 +413,7 @@ func (s *server) assignOrNotify(ctx context.Context, rec coll.Rec, a meta.Client
 		"Select it → Assign people → System users → your Studio system user.\n\n" +
 		"Studio checks again every minute while the client's page is open, and pulls the data as soon as it can read it. You can also press Check access on the audit.\n"
 	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 45*time.Second)
 		defer cancel()
 		if err := s.Mailer.Send(ctx, s.AdminEmail, "Assign "+what+" to Studio", body); err != nil {
 			s.Log.Error("assign email", "err", err)

@@ -414,7 +414,7 @@ func probe(ctx context.Context, c *http.Client, u string, hdr map[string]string)
 		return fmt.Errorf("couldn't reach the provider: %w", err)
 	}
 	defer res.Body.Close()
-	io.Copy(io.Discard, io.LimitReader(res.Body, 1<<16))
+	_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 1<<16))
 	switch {
 	case res.StatusCode/100 == 2:
 		return nil

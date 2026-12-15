@@ -161,9 +161,9 @@ function composer() {
   const m = modelInfo(GN.model), u = GN.usage && GN.usage.usage;
   const isSun = GN.model === 'sunburst';
   const prod = GN.product
-    ? `<button type="button" class="gref2" data-ga="pop" data-p="product" aria-label="Product photo options"><img src="${GN.product.url}" alt=""><span class="gtag">Product</span></button>`
+    ? `<button type="button" class="gref2" data-ga="pop" data-p="product" aria-label="Product photo options"><img src="${esc(GN.product.url)}" alt=""><span class="gtag">Product</span></button>`
     : `<label class="gadd2"><input type="file" accept="image/png,image/jpeg,image/webp" hidden data-ga="up-product">${ICON.plus}<span>Product</span></label>`;
-  const refs = GN.refs.map((r, i) => `<button type="button" class="gref2" data-ga="pop" data-p="ref${i}" aria-label="Reference @${esc(r.tag || '')} options" title="@${esc(r.tag || '')} · ${esc(r.role)}"><img src="${r.url}" alt=""><span class="gtag">@${esc(r.tag || 'ref')}</span></button>`).join('');
+  const refs = GN.refs.map((r, i) => `<button type="button" class="gref2" data-ga="pop" data-p="ref${i}" aria-label="Reference @${esc(r.tag || '')} options" title="@${esc(r.tag || '')} · ${esc(r.role)}"><img src="${esc(r.url)}" alt=""><span class="gtag">@${esc(r.tag || 'ref')}</span></button>`).join('');
   const addRef = GN.refs.length < MAXREF ? `<label class="gadd2"><input type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/*" multiple hidden data-ga="up-ref">${ICON.img}<span>Refs · or paste</span></label>` : '';
   const go = GN.busy ? `<span class="ggo2 busy" id="gpBusy" title="Generating">${progPct()}%</span>`
     : `<button type="button" class="ggo2" id="gpGo" data-ga="generate" aria-label="${isSun ? 'Review and approve Sunburst run' : 'Generate'}" title="${isSun ? 'Sunburst runs ask for approval first' : 'Generate'}">${ICON.up}</button>`;
@@ -331,7 +331,7 @@ function historyEntry(x) {
   const local = GN.local[x._id] || [];
   const n = Math.max(files.length, local.length);
   const src = j => (files[j] && files[j].id) ? `/api/images/thumb/${esc(files[j].id)}` : local[j] ? `data:image/jpeg;base64,${local[j]}` : '';
-  const imgs = n ? Array.from({ length: n }, (_, j) => `<button type="button" class="gthumb" data-ga="view" data-id="${esc(x._id)}" data-i="${j}" aria-label="Open V${j + 1}">${src(j) ? `<img loading="lazy" src="${src(j)}" alt="V${j + 1}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'gthumb-x',textContent:'V${j + 1}'}))">` : `<span class="gthumb-x">V${j + 1}</span>`}</button>`).join('') : '<span class="gthumb gthumb-x">No files</span>';
+  const imgs = n ? Array.from({ length: n }, (_, j) => `<button type="button" class="gthumb" data-ga="view" data-id="${esc(x._id)}" data-i="${j}" aria-label="Open V${j + 1}">${src(j) ? `<img loading="lazy" src="${esc(src(j))}" alt="V${j + 1}" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'gthumb-x',textContent:'V${j + 1}'}))">` : `<span class="gthumb-x">V${j + 1}</span>`}</button>`).join('') : '<span class="gthumb gthumb-x">No files</span>';
   const chips = [
     `<span class="gchip2">${logo(m.maker)}${esc(m.name)}</span>`,
     x.kind ? `<span class="gchip2">${esc(x.kind)}</span>` : '',
@@ -502,7 +502,7 @@ function viewer() {
     </div>
     ${!can ? '<p class="note">This image isn’t in Drive, so it can only be viewed.</p>' : ''}
   </aside>
-  <div class="gv-stage">${src ? `<img src="${src}" alt="V${i + 1}">` : '<p class="sempty">No image file for this run.</p>'}
+  <div class="gv-stage">${src ? `<img src="${esc(src)}" alt="V${i + 1}">` : '<p class="sempty">No image file for this run.</p>'}
     <button type="button" class="gvnav l" data-ga="v-nav" data-v="${k - 1}" aria-label="Previous image"${k === 0 ? ' disabled' : ''}>${ICON.left}</button>
     <button type="button" class="gvnav r" data-ga="v-nav" data-v="${k + 1}" aria-label="Next image"${k === items.length - 1 ? ' disabled' : ''}>${ICON.right}</button>
     <button type="button" class="gvclose" data-ga="v-close" aria-label="Close">${ICON.x}</button></div></div>`;

@@ -113,7 +113,7 @@ func (s *server) imagesThumb(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("Cache-Control", "private, max-age=604800")
-	w.Write(b)
+	_, _ = w.Write(b)
 }
 
 // shrinkJPEG scales an image down so its longest side is at most max, by
@@ -157,7 +157,8 @@ func shrinkJPEG(data []byte, max int) []byte {
 				}
 			}
 			i := dst.PixOffset(x, y)
-			dst.Pix[i], dst.Pix[i+1], dst.Pix[i+2], dst.Pix[i+3] = uint8(rs/n>>8), uint8(gs/n>>8), uint8(bs/n>>8), 255
+			// RGBA() channels are 0–65535, so an average >>8 always fits in a byte.
+			dst.Pix[i], dst.Pix[i+1], dst.Pix[i+2], dst.Pix[i+3] = uint8(min(rs/n>>8, 255)), uint8(min(gs/n>>8, 255)), uint8(min(bs/n>>8, 255)), 255 // #nosec G115 -- clamped to 255 above
 		}
 	}
 	var out bytes.Buffer

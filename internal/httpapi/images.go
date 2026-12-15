@@ -348,10 +348,10 @@ func (s *server) imagesErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, errImagesOff):
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
 	case errors.As(err, &oe):
-		s.Log.Warn("openai images", "status", oe.Status, "err", oe.Message)
+		s.Log.Warn("openai images", "status", oe.Status, "err", logStr(oe.Message))
 		writeErr(w, http.StatusBadGateway, err.Error())
 	case strings.HasPrefix(err.Error(), "openai:") || strings.Contains(err.Error(), "OpenAI"):
-		s.Log.Warn("openai images", "err", err)
+		s.Log.Warn("openai images", "err", logErr(err))
 		writeErr(w, http.StatusBadGateway, "Couldn't reach OpenAI: "+strings.TrimPrefix(err.Error(), "openai: "))
 	default:
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -626,10 +626,10 @@ func (e *ndjson) send(v map[string]any) {
 		e.w.WriteHeader(http.StatusOK)
 		e.started = true
 		b, _ := json.Marshal(map[string]any{"type": "begin", "images": e.n, "steps": imagegen.PartialSteps})
-		e.w.Write(append(b, '\n'))
+		_, _ = e.w.Write(append(b, '\n'))
 	}
 	b, _ := json.Marshal(v)
-	e.w.Write(append(b, '\n'))
+	_, _ = e.w.Write(append(b, '\n'))
 	_ = e.rc.Flush()
 }
 

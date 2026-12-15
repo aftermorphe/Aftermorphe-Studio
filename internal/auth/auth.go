@@ -92,6 +92,7 @@ func (s Sessions) sign(payload string) string {
 func (s Sessions) Issue(w http.ResponseWriter, user, fp string) {
 	b, _ := json.Marshal(claims{Sub: user, FP: fp, Exp: time.Now().Add(sessionTTL).Unix()})
 	payload := base64.RawURLEncoding.EncodeToString(b)
+	// #nosec G124 -- HttpOnly and SameSite=Lax always; Secure comes from config and is on in production (HTTPS)
 	http.SetCookie(w, &http.Cookie{
 		Name: CookieName, Value: payload + "." + s.sign(payload), Path: "/",
 		HttpOnly: true, Secure: s.Secure, SameSite: http.SameSiteLaxMode, MaxAge: int(sessionTTL.Seconds()),
@@ -100,6 +101,7 @@ func (s Sessions) Issue(w http.ResponseWriter, user, fp string) {
 
 // Clear removes the session cookie.
 func (s Sessions) Clear(w http.ResponseWriter) {
+	// #nosec G124 -- HttpOnly and SameSite=Lax always; Secure comes from config and is on in production (HTTPS)
 	http.SetCookie(w, &http.Cookie{Name: CookieName, Value: "", Path: "/", HttpOnly: true, Secure: s.Secure, SameSite: http.SameSiteLaxMode, MaxAge: -1})
 }
 

@@ -158,7 +158,7 @@ func FromZip(data []byte) ([]File, error) {
 			return nil, fmt.Errorf("couldn't read %s in the zip", f.Name)
 		}
 		b, err := io.ReadAll(io.LimitReader(rc, maxFileBytes+1))
-		rc.Close()
+		_ = rc.Close()
 		if err != nil {
 			return nil, fmt.Errorf("couldn't read %s in the zip", f.Name)
 		}

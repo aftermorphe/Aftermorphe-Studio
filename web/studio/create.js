@@ -227,7 +227,7 @@ function slideHTML(pv, pg, big) {
     const jc = b.anchor === 'ctr' ? 'center' : b.anchor === 'b' ? 'flex-end' : 'flex-start';
     const paras = (b.paras || []).map(p => {
       const pt = (p.runs && p.runs[0] && p.runs[0].pt) || 18, al = p.align === 'ctr' ? 'center' : p.align === 'r' ? 'right' : 'left';
-      const runs = (p.runs || []).map(r => `<span style="font-family:${fam(r.f)};font-size:${u(r.pt)};font-weight:${r.b ? 700 : 400};color:#${esc(r.c)};${r.spc ? `letter-spacing:${u(r.spc)};` : ''}">${esc(r.t)}</span>`).join('');
+      const runs = (p.runs || []).map(r => `<span style="font-family:${esc(fam(r.f))};font-size:${u(r.pt)};font-weight:${r.b ? 700 : 400};color:#${esc(r.c)};${r.spc ? `letter-spacing:${u(r.spc)};` : ''}">${esc(r.t)}</span>`).join('');
       return `<p style="margin:0 0 ${u(p.after || 0)};text-align:${al};line-height:${p.bullet ? 1.05 : 0.95};${p.bullet ? `padding-left:${u(pt * 1.15)};text-indent:-${u(pt * 1.15)};` : ''}">${p.bullet ? `<span style="color:#${esc(p.bullet)};display:inline-block;width:${u(pt * 1.15)};text-indent:0;font-size:${u(pt)}">•</span>` : ''}${runs}</p>`;
     }).join('');
     return `<div style="position:absolute;left:${x * 100}%;top:${y * 100}%;width:${w * 100}%;height:${h * 100}%;${b.fill ? `background:#${esc(b.fill)};` : ''}${rad}padding:${u(b.inset || 0)};box-sizing:border-box;display:flex;flex-direction:column;justify-content:${jc};overflow:${b.paras && b.paras.length ? "visible" : "hidden"}">${paras}</div>`;

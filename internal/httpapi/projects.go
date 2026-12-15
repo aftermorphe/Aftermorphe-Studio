@@ -252,7 +252,7 @@ func (s *server) afterCreate(key string, rec coll.Rec) {
 			return
 		}
 		if _, err := s.setUpClient(ctx, rec); err != nil {
-			s.Log.Warn("setting up client folders", "client", recStr(rec, "name"), "err", err)
+			s.Log.Warn("setting up client folders", "client", logStr(recStr(rec, "name")), "err", logErr(err))
 		}
 	}()
 }
@@ -420,7 +420,7 @@ func (s *server) projectUpload(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxUpload+1<<20)
-	if err := r.ParseMultipartForm(8 << 20); err != nil {
+	if err := r.ParseMultipartForm(8 << 20); err != nil { // #nosec G120 -- body capped by MaxBytesReader on the line above
 		writeErr(w, http.StatusRequestEntityTooLarge, "Files can be up to 25 MB each.")
 		return
 	}
@@ -441,7 +441,7 @@ func (s *server) projectUpload(w http.ResponseWriter, r *http.Request) {
 			name = "Untitled"
 		}
 		up, err := s.saveMedia(r.Context(), recStr(rec, "name"), key, clipStr(name, 200), fh.Header.Get("Content-Type"), f)
-		f.Close()
+		_ = f.Close()
 		if err != nil {
 			s.googleErr(w, err)
 			return

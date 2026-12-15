@@ -253,7 +253,7 @@ func (t *webTracker) lastFlush() time.Time {
 
 func webDayOf(r coll.Rec) webDay {
 	var d webDay
-	json.Unmarshal([]byte(str(r["data"])), &d)
+	_ = json.Unmarshal([]byte(str(r["data"])), &d)
 	n := func(k string) float64 { v, _ := r[k].(float64); return v }
 	d.Views, d.Visitors, d.New, d.Sessions = n("views"), n("visitors"), n("newVisitors"), n("sessions")
 	return d

@@ -78,7 +78,7 @@ func (s *server) publicMedia(w http.ResponseWriter, r *http.Request) {
 		if size > 0 {
 			w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		}
-		io.Copy(w, body)
+		_, _ = io.Copy(w, body)
 		return
 	}
 	data, ctype, err := s.Google.Download(r.Context(), id)
@@ -95,7 +95,7 @@ func (s *server) publicMedia(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
-	w.Write(data)
+	_, _ = w.Write(data) // #nosec G705 -- JPEG bytes served as image/jpeg with nosniff
 }
 
 func toJPEG(data []byte) ([]byte, error) {

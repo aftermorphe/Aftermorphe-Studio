@@ -41,7 +41,7 @@ func (s SecretStore) Load(ctx context.Context) (Token, error) {
 func (s SecretStore) Save(ctx context.Context, t Token) error {
 	val := "none"
 	if t.Refresh != "" {
-		b, _ := json.Marshal(t)
+		b, _ := json.Marshal(t) // #nosec G117 -- the refresh token is meant to be stored: this writes it to Secret Manager
 		val = string(b)
 	}
 	v, err := s.API.AddVersion(ctx, s.Name, val)

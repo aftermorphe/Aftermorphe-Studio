@@ -333,10 +333,14 @@ func toWAV(b []byte, mime, model string) (Speech, error) {
 			rate = r
 		}
 	}
+	if len(b) > math.MaxUint32-44 {
+		return Speech{}, errors.New("speech too long")
+	}
+	n := uint32(len(b)) // #nosec G115 -- checked against MaxUint32 above
 	var h bytes.Buffer
 	w := func(v any) { _ = binary.Write(&h, binary.LittleEndian, v) }
 	h.WriteString("RIFF")
-	w(uint32(36 + len(b)))
+	w(36 + n)
 	h.WriteString("WAVEfmt ")
 	w(uint32(16))
 	w(uint16(1)) // PCM
@@ -346,7 +350,7 @@ func toWAV(b []byte, mime, model string) (Speech, error) {
 	w(uint16(2))
 	w(uint16(16))
 	h.WriteString("data")
-	w(uint32(len(b)))
+	w(n)
 	h.Write(b)
 	return Speech{WAV: h.Bytes(), Seconds: math.Round(float64(len(b))/float64(rate*2)*10) / 10, Model: model}, nil
 }

@@ -219,7 +219,7 @@ func (s *server) invPublicData(w http.ResponseWriter, r *http.Request) {
 	// First open by the client: note it (not for the agency's own preview).
 	if str(rec["viewed"]) == "" && s.user(r) == "" && status != "Draft" {
 		go func(id string) {
-			ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 20*time.Second)
 			defer cancel()
 			cur, ok := s.invByID(id)
 			if !ok {
@@ -287,7 +287,7 @@ func invNextNumber(list []coll.Rec, kind string, now time.Time) string {
 		num := str(r["number"])
 		if strings.HasPrefix(num, p) {
 			var k int
-			fmt.Sscanf(num[len(p):], "%d", &k)
+			_, _ = fmt.Sscanf(num[len(p):], "%d", &k)
 			n = max(n, k)
 		}
 	}
