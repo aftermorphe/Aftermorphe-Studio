@@ -143,6 +143,7 @@ type cardPic struct {
 	Link  string `json:"link,omitempty"` // Drive
 	Thumb string `json:"thumb"`
 	Src   string `json:"src"`
+	Data  string `json:"data,omitempty"` // small inline copy, so the card never depends on a picture link
 }
 
 func (s *server) cardPics(ids []string, names map[string]string) []cardPic {
@@ -171,6 +172,34 @@ func (s *server) genCard(out imgOut, client, campaign string) map[string]any {
 	return map[string]any{"kind": "gen", "generation_id": out.Generation["_id"], "model": out.Generation["model"], "quality": out.Generation["quality"],
 		"size": out.Generation["size"], "cost_usd": out.CostUSD, "month_spend_usd": out.Usage.MonthUSD, "cap_usd": out.Usage.CapUSD,
 		"client": client, "campaign": campaign, "warning": out.Warning, "images": s.cardPics(ids, names), "gemini": s.Gemini.Enabled()}
+}
+
+// genResult is a finished run as a card result: the model gets small copies
+// to look at, and the card gets the same copies inline (data: URLs), so the
+// pictures show even where the host blocks or can't reach Studio's links.
+func (s *server) genResult(out imgOut, data any, client, campaign string) cardResult {
+	pics := s.modelPictures(out)
+	card := s.genCard(out, client, campaign)
+	byID := map[string]string{}
+	k := 0
+	for i, d := range out.Data {
+		raw, err := base64.StdEncoding.DecodeString(d)
+		if err != nil || !isJPEG(shrinkJPEG(raw, 512)) {
+			continue
+		}
+		if i < len(out.Images) && out.Images[i].ID != "" && k < len(pics) {
+			byID[out.Images[i].ID] = pics[k]
+		}
+		k++
+	}
+	if imgs, ok := card["images"].([]cardPic); ok {
+		for i := range imgs {
+			if b := byID[imgs[i].ID]; b != "" {
+				imgs[i].Data = "data:image/jpeg;base64," + b
+			}
+		}
+	}
+	return cardResult{Data: data, Images: pics, Card: card}
 }
 
 // modelPictures are small JPEGs of a run's images for the model to look at.
@@ -359,9 +388,9 @@ func (s *server) toolStudioCard(ctx context.Context, a map[string]any) (any, err
 		if err != nil {
 			return nil, err
 		}
-		card := s.genCard(out, client, campaign)
-		card["op"] = op
-		return cardResult{Data: map[string]any{"ok": true, "op": op, "cost_usd": out.CostUSD, "images": out.Images}, Images: s.modelPictures(out), Card: card}, nil
+		res := s.genResult(out, map[string]any{"ok": true, "op": op, "cost_usd": out.CostUSD, "images": out.Images}, client, campaign)
+		res.Card["op"] = op
+		return res, nil
 	case "make_post":
 		ids := argList(a, "file_ids")
 		if len(ids) == 0 {
