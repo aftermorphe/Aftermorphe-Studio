@@ -116,6 +116,8 @@ const ICON = {
   at: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>',
   sliders: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg>',
   up: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg>',
+  mic: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>',
+  stop: '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>',
   plus: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>',
   check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 5 5 9-10"/></svg>',
   dl: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14"/></svg>',
@@ -170,7 +172,82 @@ function composer() {
   <div class="gbar-tr">${pill('skill', ICON.at, esc(skillName() || 'Studio template'))}<button type="button" class="gpill gsq${GN.pop === 'settings' ? ' on' : ''}" data-ga="pop" data-p="settings" aria-label="Client and campaign" title="${esc(GN.client || 'Aftermorphe')}${GN.campaign ? ' · ' + esc(GN.campaign) : ''}">${ICON.sliders}</button></div></div>
   <textarea class="gbar-in" data-ga="field" data-k="brief" maxlength="20000" rows="2" aria-label="Creative brief" placeholder="Describe your image: scene, light, background, mood. e.g. Bottle on dark travertine, warm window light from the left…">${esc(GN.brief)}</textarea>
   <div class="gbar-bot">${pill('model', logo(m.maker), esc(m.name))}${pill('aspect', ICON.rect, GN.aspect)}${pill('quality', ICON.tag, GN.quality[0].toUpperCase() + GN.quality.slice(1))}${pill('n', ICON.layers, GN.n)}${GN.skill ? '' : pill('direction', ICON.wand, esc(GN.direction))}
-  <span class="gsp"></span>${u ? `<span class="gspend" title="Spend this month · images today: ${u.todayImages}${u.dailyLimit ? ' of ' + u.dailyLimit : ''}">${ICON.img}<span>${usd(u.monthUSD)}${u.capUSD ? ' of ' + usd(u.capUSD) : ''}</span></span>` : ''}${go}</div></div>`;
+  <span class="gsp"></span>${micBtn()}${u ? `<span class="gspend" title="Spend this month · images today: ${u.todayImages}${u.dailyLimit ? ' of ' + u.dailyLimit : ''}">${ICON.img}<span>${usd(u.monthUSD)}${u.capUSD ? ' of ' + usd(u.capUSD) : ''}</span></span>` : ''}${go}</div></div>`;
+}
+
+// ---------- dictation ----------
+// The mic records in the browser, turns it into a small 16 kHz WAV and sends
+// it to Gemini (free tier), which writes the brief in clear English, even
+// from Hindi, Bengali or a mix. Without a Gemini key it uses the browser's
+// own speech recognition where there is one (Chrome, Edge, Safari).
+const DT = { st: '', t0: 0, rec: null, stream: null, chunks: [], timer: 0, sr: null, gem: null };
+const DMAX = 170; // seconds
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+function micBtn() {
+  if (DT.gem === null) { DT.gem = false; api('GET', '/api/assist/voices').then(r => { DT.gem = !!r.enabled; }).catch(() => { }); }
+  if (!navigator.mediaDevices && !SR) return '';
+  if (DT.st === 'rec') { const s = Math.floor((Date.now() - DT.t0) / 1000); return `<button type="button" class="gmic rec" data-ga="dictate" aria-label="Stop dictating" title="Stop and write the brief">${ICON.stop}<span id="gmicT">${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}</span></button>`; }
+  if (DT.st === 'busy') return `<span class="gmic busy" title="Writing your brief"><span class="spin"></span><span>Writing…</span></span>`;
+  return `<button type="button" class="gmic" data-ga="dictate" aria-label="Dictate the brief" title="Dictate: speak your brief (English, Hindi or Bengali)">${ICON.mic}</button>`;
+}
+function addBrief(text) {
+  text = String(text || '').trim(); if (!text) return toast('Didn’t catch anything. Try again a little closer to the mic.');
+  GN.brief = (GN.brief.trim() ? GN.brief.trim() + ' ' : '') + text; render();
+  const t = document.querySelector('.gbar-in'); if (t) { t.focus(); t.setSelectionRange(t.value.length, t.value.length); }
+}
+async function dictate() {
+  if (DT.st === 'busy') return;
+  if (DT.st === 'rec') return stopDictate();
+  if (!DT.gem && SR) return browserDictate();
+  try { DT.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true } }); }
+  catch (e) { return toast('Studio needs the microphone. Allow it in the browser’s site settings.'); }
+  DT.chunks = []; DT.rec = new MediaRecorder(DT.stream);
+  DT.rec.ondataavailable = e => { if (e.data && e.data.size) DT.chunks.push(e.data); };
+  DT.rec.onstop = sendDictate;
+  DT.rec.start(); DT.st = 'rec'; DT.t0 = Date.now(); render();
+  DT.timer = setInterval(() => { const s = (Date.now() - DT.t0) / 1000; if (s >= DMAX) return stopDictate(); const el = document.getElementById('gmicT'); if (el) { const k = Math.floor(s); el.textContent = Math.floor(k / 60) + ':' + String(k % 60).padStart(2, '0'); } }, 250);
+}
+function stopDictate() {
+  clearInterval(DT.timer);
+  if (DT.sr) { try { DT.sr.stop(); } catch (_) { } return; }
+  if (DT.rec && DT.rec.state !== 'inactive') DT.rec.stop();
+  if (DT.stream) DT.stream.getTracks().forEach(t => t.stop());
+  DT.st = 'busy'; render();
+}
+async function sendDictate() {
+  try {
+    const blob = new Blob(DT.chunks, { type: DT.rec.mimeType || 'audio/webm' });
+    if (Date.now() - DT.t0 < 700 || !blob.size) throw new Error('That was too short. Hold the mic a little longer.');
+    const wav = await toWav(blob);
+    const r = await fetch('/api/assist/dictate', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'audio/wav', 'X-Studio': '1' }, body: wav });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(d.error || 'Dictation failed');
+    DT.st = ''; addBrief(d.text); return;
+  } catch (e) { toast(e.message); }
+  DT.st = ''; render();
+}
+// toWav decodes the recording and writes it as 16 kHz mono 16-bit PCM.
+async function toWav(blob) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  const ac = new AC(), buf = await ac.decodeAudioData(await blob.arrayBuffer()); ac.close && ac.close();
+  const rate = 16000, len = Math.max(1, Math.ceil(buf.duration * rate));
+  const off = new OfflineAudioContext(1, len, rate), src = off.createBufferSource();
+  src.buffer = buf; src.connect(off.destination); src.start();
+  const pcm = (await off.startRendering()).getChannelData(0);
+  const out = new DataView(new ArrayBuffer(44 + pcm.length * 2)), str = (o, s) => { for (let i = 0; i < s.length; i++) out.setUint8(o + i, s.charCodeAt(i)); };
+  str(0, 'RIFF'); out.setUint32(4, 36 + pcm.length * 2, true); str(8, 'WAVEfmt '); out.setUint32(16, 16, true); out.setUint16(20, 1, true); out.setUint16(22, 1, true);
+  out.setUint32(24, rate, true); out.setUint32(28, rate * 2, true); out.setUint16(32, 2, true); out.setUint16(34, 16, true); str(36, 'data'); out.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) { const v = Math.max(-1, Math.min(1, pcm[i])); out.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true); }
+  return new Blob([out.buffer], { type: 'audio/wav' });
+}
+function browserDictate() {
+  const r = new SR(); let said = '';
+  r.lang = 'en-IN'; r.continuous = true; r.interimResults = false;
+  r.onresult = e => { for (let i = e.resultIndex; i < e.results.length; i++) if (e.results[i].isFinal) said += e.results[i][0].transcript + ' '; };
+  r.onerror = e => { if (e.error === 'not-allowed') toast('Studio needs the microphone. Allow it in the browser’s site settings.'); };
+  r.onend = () => { clearInterval(DT.timer); DT.sr = null; DT.st = ''; said.trim() ? addBrief(said) : render(); };
+  DT.sr = r; r.start(); DT.st = 'rec'; DT.t0 = Date.now(); render();
+  DT.timer = setInterval(() => { const s = (Date.now() - DT.t0) / 1000; if (s >= DMAX) return stopDictate(); const el = document.getElementById('gmicT'); if (el) { const k = Math.floor(s); el.textContent = Math.floor(k / 60) + ':' + String(k % 60).padStart(2, '0'); } }, 250);
 }
 
 // ---------- live progress (like ChatGPT: blurry previews that sharpen) ----------
@@ -482,6 +559,7 @@ document.addEventListener('click', e => {
   if (a === 'prod-rm') { GN.product = null; GN.pop = null; return render(); }
   if (a === 'page') { GN.page = +b.dataset.v; render(); const h = document.getElementById('ghist'); if (h) h.scrollIntoView({ block: 'start' }); return; }
   if (a === 'copy-hprompt') { const x = (P.D().gens || []).find(g => g._id === b.dataset.id); if (x && x.prompt && navigator.clipboard) navigator.clipboard.writeText(x.prompt).then(() => toast('Prompt copied.')); return; }
+  if (a === 'dictate') return dictate();
   if (a === 'generate') {
     if (!GN.product && !GN.brief.trim()) return toast('Add a product photo or describe the image first.');
     return run('/api/images/generate', genBody(), 'gen');

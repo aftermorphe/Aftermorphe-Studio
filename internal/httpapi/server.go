@@ -256,6 +256,7 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("POST /api/assist/voiceover", s.assistVoiceover)
 	api.HandleFunc("POST /api/assist/search", s.assistSearch)
 	api.HandleFunc("POST /api/assist/check", s.assistCheck)
+	api.HandleFunc("POST /api/assist/dictate", s.assistDictate)
 	api.HandleFunc("GET /api/analytics/adaccounts", s.analyticsAdAccounts)
 	api.HandleFunc("GET /api/ig/thumb/{id}", s.igThumbGet)
 	api.HandleFunc("GET /api/inv/summary", s.invSummary)

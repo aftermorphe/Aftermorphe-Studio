@@ -882,3 +882,11 @@ button.sktag:hover{background:rgba(255,255,255,.8)}
 .anig{display:grid;gap:4px;font-size:12px;font-weight:600;color:var(--mute)}
 .anig select{color:var(--ink)}
 .sbtn.igdel{color:light-dark(#a3282d,#ffb1b1)}
+.gmic{height:38px;min-width:38px;border-radius:999px;border:1px solid var(--line);background:none;color:inherit;display:inline-flex;align-items:center;justify-content:center;gap:6px;cursor:pointer;flex:none;margin-right:6px;padding:0 9px;font:600 13px var(--tx);font-variant-numeric:tabular-nums}
+.gmic svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}
+.gmic.rec{background:#C0392B;border-color:#C0392B;color:#fff;animation:gmicp 1.4s ease-in-out infinite}.gmic.rec svg{fill:#fff;stroke:none}
+.gmic.busy{cursor:default;opacity:.85}.gmic .spin{width:14px;height:14px}
+@keyframes gmicp{50%{box-shadow:0 0 0 6px rgba(192,57,43,.25)}}
+@media (prefers-reduced-motion:reduce){.gmic.rec{animation:none}}
+.gmic .spin{display:inline-block;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:gmics .8s linear infinite}
+@keyframes gmics{to{transform:rotate(360deg)}}
