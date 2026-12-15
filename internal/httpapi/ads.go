@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -22,10 +23,14 @@ func (s *server) adAccountParam(r *http.Request) string {
 	if act == "" {
 		act = s.Keys.Get("meta", "adAccount")
 	}
-	if act != "" && !strings.HasPrefix(act, "act_") {
-		act = "act_" + act
+	if act == "" {
+		return ""
 	}
-	return act
+	n, err := strconv.ParseInt(strings.TrimPrefix(act, "act_"), 10, 64)
+	if err != nil || n <= 0 {
+		return ""
+	}
+	return "act_" + strconv.FormatInt(n, 10)
 }
 
 // adsManage returns the ad account's campaigns, ad sets and ads with their
@@ -88,16 +93,11 @@ func (s *server) adsChange(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "Meta isn't connected.")
 		return
 	}
-	act := strings.TrimSpace(in.Act)
-	if act == "" {
-		act = s.Keys.Get("meta", "adAccount")
-	}
+	r.URL.RawQuery = url.Values{"act": {strings.TrimSpace(in.Act)}}.Encode()
+	act := s.adAccountParam(r)
 	if act == "" {
 		writeErr(w, http.StatusBadRequest, "Choose an ad account.")
 		return
-	}
-	if !strings.HasPrefix(act, "act_") {
-		act = "act_" + act
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()

@@ -92,3 +92,18 @@ func TestManageTreeAndChanges(t *testing.T) {
 		t.Fatalf("posts: %v", posts)
 	}
 }
+
+func TestAccountAndIDPaths(t *testing.T) {
+	for in, want := range map[string]string{"act_123": "act_123", "123": "act_123", " act_0042 ": "act_42", "act_1/../me": "", "me": "", "act_-5": "", "": ""} {
+		if got := actPath(in); got != want {
+			t.Errorf("actPath(%q) = %q, want %q", in, got, want)
+		}
+	}
+	if idPath("120330000123") != "120330000123" || idPath("12/insights") != "" || idPath("") != "" {
+		t.Fatal("idPath")
+	}
+	c := &Client{Base: "http://127.0.0.1:1", Token: "t"}
+	if _, err := c.Manage(context.Background(), "me/accounts", "7"); err == nil || !strings.Contains(err.Error(), "ad account") {
+		t.Fatalf("bad account accepted: %v", err)
+	}
+}

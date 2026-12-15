@@ -123,8 +123,8 @@ func (r rawNode) node(level, cur string) Node {
 // Manage reads an ad account's campaigns, ad sets and ads with their numbers
 // for a period (a key of Presets).
 func (c *Client) Manage(ctx context.Context, act, period string) (Tree, error) {
-	if !strings.HasPrefix(act, "act_") {
-		act = "act_" + act
+	if act = actPath(act); act == "" {
+		return Tree{}, errors.New("that isn't an ad account ID")
 	}
 	preset, ok := Presets[period]
 	if !ok {
@@ -178,16 +178,24 @@ func (c *Client) owner(ctx context.Context, id string) (act string, daily int64,
 	return "act_" + strings.TrimPrefix(out.Account, "act_"), d, nil
 }
 
-func validID(id string) bool {
-	if id == "" || len(id) > 30 {
-		return false
+// actPath turns "act_123" or "123" into a clean ad account path, or ""
+// when it isn't a numeric account. Rebuilding it from the number means
+// nothing else can reach the request path.
+func actPath(act string) string {
+	n, err := strconv.ParseInt(strings.TrimPrefix(strings.TrimSpace(act), "act_"), 10, 64)
+	if err != nil || n <= 0 {
+		return ""
 	}
-	for _, r := range id {
-		if r < '0' || r > '9' {
-			return false
-		}
+	return "act_" + strconv.FormatInt(n, 10)
+}
+
+// idPath is actPath for a campaign, ad set or ad ID.
+func idPath(id string) string {
+	n, err := strconv.ParseInt(strings.TrimSpace(id), 10, 64)
+	if err != nil || n <= 0 {
+		return ""
 	}
-	return true
+	return strconv.FormatInt(n, 10)
 }
 
 // ErrNotInAccount means the item isn't in the ad account the change was
@@ -197,14 +205,14 @@ var ErrNotInAccount = errors.New("that item isn't in this ad account")
 // SetStatus turns a campaign, ad set or ad on (ACTIVE) or off (PAUSED). It
 // checks the item belongs to act first.
 func (c *Client) SetStatus(ctx context.Context, act, id, status string) error {
-	if !validID(id) || (status != "ACTIVE" && status != "PAUSED") {
+	if id = idPath(id); id == "" || (status != "ACTIVE" && status != "PAUSED") {
 		return errors.New("bad item or status")
 	}
 	own, _, err := c.owner(ctx, id)
 	if err != nil {
 		return err
 	}
-	if own != "act_"+strings.TrimPrefix(act, "act_") {
+	if own != actPath(act) {
 		return ErrNotInAccount
 	}
 	var ok struct {
@@ -227,14 +235,14 @@ const MaxBudgetStep = 5
 // account currency, e.g. rupees). It must already run on a daily budget, and
 // the new one may be at most MaxBudgetStep times the current one.
 func (c *Client) SetDailyBudget(ctx context.Context, act, id, currency string, amount float64) error {
-	if !validID(id) || amount <= 0 {
+	if id = idPath(id); id == "" || amount <= 0 {
 		return errors.New("bad item or budget")
 	}
 	own, cur, err := c.owner(ctx, id)
 	if err != nil {
 		return err
 	}
-	if own != "act_"+strings.TrimPrefix(act, "act_") {
+	if own != actPath(act) {
 		return ErrNotInAccount
 	}
 	if cur <= 0 {
@@ -258,8 +266,8 @@ func (c *Client) SetDailyBudget(ctx context.Context, act, id, currency string, a
 
 // Currency is an ad account's currency code (INR, USD, …).
 func (c *Client) Currency(ctx context.Context, act string) (string, error) {
-	if !strings.HasPrefix(act, "act_") {
-		act = "act_" + act
+	if act = actPath(act); act == "" {
+		return "", errors.New("that isn't an ad account ID")
 	}
 	var out struct {
 		Currency string `json:"currency"`
