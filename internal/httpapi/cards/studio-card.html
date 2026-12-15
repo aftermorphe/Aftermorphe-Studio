@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aftermorphe Studio</title>
+<style>
+:root{--bg:#FAF8F4;--card:#FFFFFF;--ink:#171614;--mute:#6E6A63;--line:#E6E1D8;--soft:#F2EEE6;--yel:#FFD84D;--yel-ink:#171614;--ok:#2F8F5B;--bad:#C2413A;--warn:#B7791F;
+  --r:14px;--font:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Inter,sans-serif;--head:"Barlow Condensed","Arial Narrow",var(--font)}
+:root[data-theme=dark]{--bg:#141312;--card:#1C1B19;--ink:#F3EFE7;--mute:#A39E95;--line:#2E2C29;--soft:#252320}
+*{box-sizing:border-box}
+html,body{margin:0;background:transparent;color:var(--ink);font:15px/1.45 var(--font)}
+.wrap{background:var(--bg);border:1px solid var(--line);border-radius:18px;padding:16px;overflow:hidden}
+.top{display:flex;align-items:center;gap:10px;margin-bottom:12px;flex-wrap:wrap}
+.mark{width:28px;height:28px;border-radius:8px;background:#141312;display:grid;place-items:center;flex:none;border:1px solid var(--line)}
+.mark svg{width:16px;height:16px}
+.title{font-family:var(--head);font-weight:700;font-size:20px;letter-spacing:.01em;line-height:1.1}
+.sub{color:var(--mute);font-size:13px}
+.grow{flex:1;min-width:0}
+.pill{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;font-size:12px;font-weight:600;background:var(--soft);color:var(--ink);white-space:nowrap}
+.pill.Scheduled{background:#FFE98A;color:#3D3200}.pill.Ready{background:#CDE6FF;color:#0B3A66}.pill.Drafting{background:var(--soft)}
+.pill.Posted{background:#CFF0DC;color:#0E4D2A}.pill.Failed{background:#FFD6D3;color:#6B140F}.pill.Publishing{background:#E9D8FF;color:#3B1670}
+button{font:inherit;cursor:pointer;border-radius:999px;border:1px solid var(--line);background:var(--card);color:var(--ink);padding:8px 14px;font-weight:600;font-size:14px;line-height:1.2}
+button:hover:not(:disabled){border-color:var(--mute)}
+button:disabled{opacity:.45;cursor:default}
+button.pri{background:var(--yel);border-color:var(--yel);color:var(--yel-ink)}
+button.dark{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+button.danger{border-color:var(--bad);color:var(--bad)}
+button.danger.armed{background:var(--bad);color:#fff}
+button.sm{padding:5px 10px;font-size:13px}
+button.icon{padding:6px 9px}
+button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:12px}
+.tile{background:var(--card);border:1px solid var(--line);border-radius:var(--r);overflow:hidden;display:grid;position:relative}
+.tile.on{border-color:var(--yel);box-shadow:0 0 0 2px var(--yel)}
+.tile .ph{position:relative;aspect-ratio:4/5;background:var(--soft);cursor:zoom-in}
+.tile img,.slide img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.tile .tag{position:absolute;left:8px;top:8px;z-index:1}
+.tile .ok{position:absolute;right:8px;top:8px;z-index:1;background:var(--yel);color:#171614;border-radius:999px;width:26px;height:26px;display:grid;place-items:center;font-weight:800}
+.tile .acts{display:grid;grid-template-columns:1fr 1fr;gap:6px;padding:8px}
+.tile .acts button{min-width:0;padding-left:6px;padding-right:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tile .edit{padding:0 8px 8px;display:grid;gap:6px}
+.busy{position:absolute;inset:0;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 70%,transparent);z-index:2;font-weight:600;font-size:13px;text-align:center;padding:10px}
+.spin{width:22px;height:22px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--ink);animation:sp 0.8s linear infinite;margin:0 auto 6px}
+@keyframes sp{to{transform:rotate(360deg)}}
+textarea,input,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 11px;width:100%}
+textarea{min-height:120px;resize:vertical;line-height:1.45}
+label.f{display:grid;gap:4px;font-size:12px;font-weight:600;color:var(--mute)}
+label.f>span{display:flex;justify-content:space-between}
+.foot{display:flex;gap:8px;align-items:center;justify-content:space-between;margin-top:14px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:12px}
+.note{font-size:13px;color:var(--mute)}
+.msg{margin-top:10px;padding:9px 12px;border-radius:10px;font-size:14px;background:var(--soft)}
+.msg.err{background:#FFE3E0;color:#6B140F}.msg.good{background:#D9F2E3;color:#0E4D2A}
+.post{display:grid;grid-template-columns:minmax(0,300px) minmax(0,1fr);gap:16px}
+@media (max-width:620px){.post{grid-template-columns:1fr}}
+.phone{background:var(--card);border:1px solid var(--line);border-radius:16px;overflow:hidden;align-self:start}
+.phone .hd{display:flex;align-items:center;gap:8px;padding:8px 10px;font-size:13px;font-weight:600}
+.phone .av{width:24px;height:24px;border-radius:50%;background:#141312;display:grid;place-items:center}
+.phone .av svg{width:12px;height:12px}
+.slides{position:relative;aspect-ratio:4/5;background:var(--soft);overflow:hidden}
+.slide{position:absolute;inset:0;transition:transform .3s ease}
+.nav{position:absolute;top:50%;transform:translateY(-50%);z-index:2;border-radius:50%;width:30px;height:30px;padding:0;display:grid;place-items:center;background:rgba(255,255,255,.88);color:#171614;border:0}
+.nav.l{left:8px}.nav.r{right:8px}
+.dots{display:flex;gap:4px;justify-content:center;padding:8px}
+.dots i{width:6px;height:6px;border-radius:50%;background:var(--line)}
+.dots i.on{background:#3897F0}
+.phone .cap{padding:0 10px 10px;font-size:13px;white-space:pre-wrap;max-height:120px;overflow:auto}
+.fields{display:grid;gap:10px;align-content:start}
+.two{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
+@media (max-width:420px){.two{grid-template-columns:1fr 1fr}}
+.opts{display:grid;gap:8px}
+.opt{border:1px solid var(--line);border-radius:12px;padding:10px;background:var(--card);font-size:13px;white-space:pre-wrap}
+.opt small{display:block;font-weight:700;color:var(--mute);text-transform:uppercase;letter-spacing:.04em;margin-bottom:4px}
+.issues{list-style:none;margin:6px 0 0;padding:0;display:grid;gap:6px}
+.issues li{padding:7px 10px;border-radius:10px;background:var(--soft);font-size:13px}
+.issues li b{display:block;font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute)}
+.issues li.must{box-shadow:inset 3px 0 0 var(--bad)}.issues li.should{box-shadow:inset 3px 0 0 var(--warn)}
+.q{display:grid;gap:8px}
+.qr{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:10px;align-items:center;background:var(--card);border:1px solid var(--line);border-radius:12px;padding:8px}
+.qr .th{width:56px;height:70px;border-radius:8px;background:var(--soft);position:relative;overflow:hidden;cursor:pointer}
+.qr .th img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.qr .t{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.qr .acts{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+@media (max-width:520px){.qr{grid-template-columns:56px minmax(0,1fr)}.qr .acts{grid-column:1/-1;justify-content:flex-start}}
+.lb{position:fixed;inset:0;background:rgba(10,10,10,.9);z-index:20;display:grid;place-items:center;padding:16px}
+.lb img{max-width:100%;max-height:calc(100vh - 80px);border-radius:10px}
+.lb .x{position:absolute;top:10px;right:10px}
+.empty{padding:22px;text-align:center;color:var(--mute)}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.wait{display:flex;gap:10px;align-items:center;color:var(--mute);padding:20px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app"><div class="wait"><div class="spin" style="margin:0"></div>Loading Studio…</div></div>
+<script>
+(() => {
+'use strict';
+// ---------- MCP Apps bridge (JSON-RPC over postMessage) ----------
+const PV = '2026-01-26';
+let seq = 1; const pending = new Map(); let hostCaps = {}; let ready = false;
+const send = m => window.parent.postMessage(Object.assign({ jsonrpc: '2.0' }, m), '*');
+const request = (method, params, ms = 240000) => new Promise((res, rej) => {
+  const id = seq++; pending.set(id, { res, rej });
+  send({ id, method, params: params || {} });
+  setTimeout(() => { if (pending.has(id)) { pending.delete(id); rej(new Error('Studio took too long to answer. Try again.')); } }, ms);
+});
+const notify = (method, params) => send({ method, params: params || {} });
+window.addEventListener('message', e => {
+  if (e.source !== window.parent) return;
+  const m = e.data; if (!m || m.jsonrpc !== '2.0') return;
+  if (m.id != null && !m.method) { const p = pending.get(m.id); if (!p) return; pending.delete(m.id); m.error ? p.rej(new Error(m.error.message || 'Error')) : p.res(m.result); return; }
+  if (m.method === 'ping' || m.method === 'ui/resource-teardown') { send({ id: m.id, result: {} }); return; }
+  if (m.method === 'ui/notifications/tool-input') { S.args = (m.params && m.params.arguments) || {}; S.toolName = S.toolName || ''; return; }
+  if (m.method === 'ui/notifications/tool-result') { onResult(m.params || {}); return; }
+  if (m.method === 'ui/notifications/tool-cancelled') { if (!S.kind) { S.err = 'Cancelled.'; render(); } return; }
+  if (m.method === 'ui/notifications/host-context-changed') { applyHost(m.params || {}); return; }
+  if (m.id != null && m.method) send({ id: m.id, error: { code: -32601, message: 'Method not found' } });
+});
+function applyHost(ctx) {
+  if (ctx.theme) document.documentElement.dataset.theme = ctx.theme;
+  const v = ctx.styles && ctx.styles.variables;
+  if (v) for (const k in v) if (k.startsWith('--font') && v[k]) document.documentElement.style.setProperty(k === '--font-sans' ? '--font' : k, v[k]);
+}
+async function init() {
+  try {
+    const r = await request('ui/initialize', { appInfo: { name: 'aftermorphe-studio-card', version: '1.0.0' }, appCapabilities: {}, protocolVersion: PV }, 15000);
+    hostCaps = r.hostCapabilities || {}; applyHost(r.hostContext || {});
+    notify('ui/notifications/initialized'); ready = true;
+  } catch (e) { /* host may still send the result */ }
+  const ro = new ResizeObserver(() => { const h = Math.ceil(document.documentElement.getBoundingClientRect().height); notify('ui/notifications/size-changed', { height: h }); });
+  ro.observe(document.body);
+}
+async function call(args) {
+  const r = await request('tools/call', { name: 'studio_card', arguments: args });
+  if (r && r.isError) { const t = (r.content || []).map(c => c.text || '').join(' ').trim(); throw new Error(t || 'Studio said no.'); }
+  return (r && r.structuredContent) || {};
+}
+function tellClaude(text) { if (hostCaps.updateModelContext) request('ui/update-model-context', { content: [{ type: 'text', text }] }, 10000).catch(() => {}); }
+function openLink(url) { if (hostCaps.openLinks) request('ui/open-link', { url }, 10000).catch(() => window.open(url, '_blank', 'noopener')); else window.open(url, '_blank', 'noopener'); }
+
+// ---------- state ----------
+const S = { kind: '', args: {}, gen: null, imgs: [], approved: new Set(), gone: new Set(), busy: {}, edit: {}, post: null, draft: null, queue: null,
+  from: '', opts: null, review: null, msg: '', msgKind: '', err: '', slide: 0, lb: '', arm: '', refreshed: false, gemini: false };
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const $ = s => document.querySelector(s);
+const usd = n => '$' + (Math.round((+n || 0) * 100) / 100).toFixed(2);
+const MARK = '<svg viewBox="0 0 24 24" fill="none"><path d="M12 3 3.5 20h4l4.5-9.2L16.5 20h4z" fill="#F3EFE7"/><circle cx="12" cy="17" r="1.8" fill="#FFD84D"/></svg>';
+const fdate = (d, t) => { if (!d) return 'No date'; const x = new Date(d + 'T00:00:00'); return x.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) + (t ? ' · ' + t : ''); };
+
+function onResult(res) {
+  const c = res.structuredContent;
+  if (res.isError || !c) { S.err = (res.content || []).map(x => x.text || '').join(' ').trim() || 'Nothing to show.'; render(); return; }
+  load(c);
+}
+function load(c) {
+  S.err = ''; S.gemini = !!c.gemini;
+  if (c.kind === 'gen') { S.kind = 'gen'; S.gen = c; S.imgs = (c.images || []).map((x, i) => Object.assign({ n: i + 1, label: '' }, x)); }
+  else if (c.kind === 'post') { S.kind = 'post'; setPost(c.post); if (c.note) flash(c.note, 'good'); }
+  else if (c.kind === 'queue') { S.kind = 'queue'; S.queue = c; }
+  render();
+}
+function setPost(p) { S.post = p; S.draft = { title: p.title || '', caption: p.caption || '', date: p.date || '', time: p.time || '19:00', format: p.format || 'Static' }; S.slide = 0; S.opts = null; S.review = null; }
+function flash(text, kind) { S.msg = text; S.msgKind = kind || ''; }
+
+// ---------- views ----------
+function head(title, sub, right) {
+  return `<div class="top"><div class="mark" aria-hidden="true">${MARK}</div><div class="grow"><div class="title">${esc(title)}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>${right || ''}</div>`;
+}
+function msgBox() { return (S.msg ? `<div class="msg ${S.msgKind === 'err' ? 'err' : S.msgKind === 'good' ? 'good' : ''}" role="status">${esc(S.msg)}</div>` : ''); }
+
+function genView() {
+  const g = S.gen || {};
+  const shown = S.imgs.filter(x => !S.gone.has(x.id));
+  const sub = [g.campaign || g.client || '', (g.model || '') + (g.quality ? ' · ' + g.quality : ''), usd(g.cost_usd) + ' this run', g.cap_usd ? usd(g.month_spend_usd) + ' of ' + usd(g.cap_usd) + ' this month' : ''].filter(Boolean).map(esc).join(' · ');
+  const tiles = shown.map(x => {
+    const on = S.approved.has(x.id), b = S.busy[x.id], ed = S.edit[x.id];
+    return `<article class="tile${on ? ' on' : ''}" aria-label="Image ${x.n}">
+      <div class="ph" data-a="zoom" data-id="${esc(x.id)}">${x.label ? `<span class="pill tag">${esc(x.label)}</span>` : ''}${on ? '<span class="ok" aria-label="Approved">✓</span>' : ''}<img src="${esc(x.thumb)}" alt="Generated image ${x.n}" loading="lazy" data-img="${esc(x.id)}">${b ? `<div class="busy"><div><div class="spin"></div>${esc(b)}</div></div>` : ''}</div>
+      <div class="acts"><button class="${on ? 'dark' : 'pri'} sm" data-a="approve" data-id="${esc(x.id)}" aria-pressed="${on}">${on ? '✓ Approved' : 'Approve'}</button>
+        <button class="sm" data-a="editopen" data-id="${esc(x.id)}" ${b ? 'disabled' : ''}>Edit</button>
+        <button class="sm" data-a="final" data-id="${esc(x.id)}" ${b ? 'disabled' : ''} title="Re-render this one at final quality (Sunburst). Costs more.">Make final</button>
+        <button class="sm" data-a="discard" data-id="${esc(x.id)}" aria-label="Discard image ${x.n}" title="Hide from this card (the file stays in Drive)">Discard</button></div>
+      ${ed !== undefined ? `<div class="edit"><textarea data-f="edit" data-id="${esc(x.id)}" placeholder="What should change? e.g. make the sky darker, remove the text" style="min-height:64px">${esc(ed)}</textarea><div class="row"><button class="pri sm" data-a="edit" data-id="${esc(x.id)}" ${b ? 'disabled' : ''}>Apply edit · draft</button><button class="sm" data-a="editclose" data-id="${esc(x.id)}">Cancel</button></div></div>` : ''}
+    </article>`;
+  }).join('');
+  const n = [...S.approved].filter(id => !S.gone.has(id)).length;
+  return head('Generated images', sub) + (g.warning ? `<div class="msg">${esc(g.warning)}</div>` : '') +
+    (shown.length ? `<div class="grid">${tiles}</div>` : `<div class="empty">No images left in this card.</div>`) + msgBox() +
+    `<div class="foot"><div class="row"><button data-a="more" ${S.busy.more || !S.args || !S.args.brief && !S.args.product_file_id ? 'disabled' : ''} title="Another draft run with the same brief">${S.busy.more ? 'Generating…' : 'More like this'}</button><span class="note">Edits and more drafts cost about $0.05–0.10; Make final costs more.</span></div>
+      <button class="pri" data-a="makepost" ${n && !S.busy.post ? '' : 'disabled'}>${S.busy.post ? 'Making the post…' : n ? `Make post with ${n} image${n === 1 ? '' : 's'} →` : 'Approve images to make a post'}</button></div>`;
+}
+
+function postView() {
+  const p = S.post, d = S.draft, med = p.media || [], st = p.status || 'Drafting', locked = st === 'Posted' || st === 'Publishing';
+  const slides = med.map((m, i) => `<div class="slide" style="transform:translateX(${(i - S.slide) * 100}%)"><img src="${esc(m.thumb)}" data-img="${esc(m.id)}" alt="Slide ${i + 1}" data-a="zoom" data-id="${esc(m.id)}" style="cursor:zoom-in"></div>`).join('');
+  const back = S.from === 'queue' ? '<button class="sm" data-a="back">← Queue</button>' : '';
+  const sub = `<span class="pill ${esc(st)}">${esc(st)}</span> ${esc(p.brand || '')} · ${esc(fdate(p.date, p.time))}`;
+  const opts = S.opts ? `<div class="opts">${S.opts.map((o, i) => `<div class="opt"><small>${esc(o.angle || 'Option ' + (i + 1))}</small>${esc(o.caption)}${o.hashtags && o.hashtags.length ? '\n\n' + esc(o.hashtags.map(t => '#' + t).join(' ')) : ''}<div class="row" style="margin-top:6px"><button class="sm pri" data-a="useopt" data-i="${i}">Use this</button></div></div>`).join('')}</div>` : '';
+  const rv = S.review ? `<div class="msg ${S.review.verdict === 'ready' ? 'good' : ''}"><b>${S.review.verdict === 'ready' ? '✓ Ready to post' : 'Needs a fix'}</b> · ${esc(S.review.summary || '')}${(S.review.issues || []).length ? `<ul class="issues">${S.review.issues.map(i => `<li class="${esc(i.severity)}"><b>${esc(i.severity)}${i.slide ? ' · slide ' + esc(i.slide) : ''}</b>${esc(i.note)}</li>`).join('')}</ul>` : ''}</div>` : '';
+  const sch = st === 'Scheduled';
+  return head(p.title || 'Post', sub, back) + `<div class="post">
+    <div class="phone"><div class="hd"><span class="av">${MARK}</span>aftermorphe</div>
+      <div class="slides">${slides || '<div class="empty">No images yet</div>'}${med.length > 1 ? `<button class="nav l" data-a="prev" aria-label="Previous slide" ${S.slide ? '' : 'disabled'}>‹</button><button class="nav r" data-a="next" aria-label="Next slide" ${S.slide < med.length - 1 ? '' : 'disabled'}>›</button>` : ''}</div>
+      ${med.length > 1 ? `<div class="dots">${med.map((_, i) => `<i class="${i === S.slide ? 'on' : ''}"></i>`).join('')}</div>` : '<div style="height:8px"></div>'}
+      <div class="cap"><b>aftermorphe</b> ${esc(d.caption.slice(0, 400))}${d.caption.length > 400 ? '…' : ''}</div>
+      ${p.endCard && med.length > 1 ? '<div class="note" style="padding:0 10px 10px">+ your end card as the last slide</div>' : ''}</div>
+    <div class="fields">
+      <label class="f"><span>Title <em class="note">(Studio only)</em></span><input data-f="title" value="${esc(d.title)}" ${locked ? 'disabled' : ''}></label>
+      <label class="f"><span>Caption <em class="note" id="cc">${d.caption.length}/2200</em></span><textarea data-f="caption" ${locked ? 'disabled' : ''} maxlength="2200">${esc(d.caption)}</textarea></label>
+      <div class="two"><label class="f"><span>Date</span><input type="date" data-f="date" value="${esc(d.date)}" ${locked ? 'disabled' : ''}></label>
+        <label class="f"><span>Time (IST)</span><input type="time" data-f="time" value="${esc(d.time)}" ${locked ? 'disabled' : ''}></label>
+        <label class="f"><span>Format</span><select data-f="format" ${locked ? 'disabled' : ''}>${['Static', 'Carousel', 'Reel', 'Story'].map(f => `<option${f === d.format ? ' selected' : ''}>${f}</option>`).join('')}</select></label></div>
+      ${locked ? (p.link ? `<div class="row"><button class="dark" data-a="link" data-url="${esc(p.link)}">Open on Instagram ↗</button></div>` : '<div class="note">Going out now…</div>') : `
+      ${S.gemini ? `<div class="row"><button class="sm" data-a="check" ${S.busy.check ? 'disabled' : ''}>${S.busy.check ? 'Checking…' : 'Check images'}</button><button class="sm" data-a="captions" ${S.busy.captions ? 'disabled' : ''}>${S.busy.captions ? 'Writing…' : S.opts ? 'Write 3 more captions' : 'Write captions'}</button><span class="note">Gemini</span></div>` : ''}
+      ${rv}${opts}`}
+      ${p.error && st === 'Failed' ? `<div class="msg err">Last try failed: ${esc(p.error)}</div>` : ''}
+    </div></div>` + msgBox() +
+    (locked ? '' : `<div class="foot"><div class="row"><button data-a="save" ${S.busy.save ? 'disabled' : ''}>${S.busy.save ? 'Saving…' : 'Save'}</button>${sch ? `<button data-a="unschedule" ${S.busy.unschedule ? 'disabled' : ''}>Unschedule</button>` : ''}</div>
+      <div class="row"><button class="pri" data-a="schedule" ${S.busy.schedule || !med.length ? 'disabled' : ''}>${S.busy.schedule ? 'Scheduling…' : sch ? 'Reschedule' : 'Schedule'} for ${esc(fdate(d.date, d.time))}</button>
+      <button class="danger${S.arm === 'publish' ? ' armed' : ''}" data-a="publish" ${S.busy.publish || !med.length ? 'disabled' : ''}>${S.busy.publish ? 'Publishing…' : S.arm === 'publish' ? 'Tap again to publish now' : 'Publish now'}</button></div></div>`);
+}
+
+function queueView() {
+  const q = S.queue || {}, posts = q.posts || [];
+  const rows = posts.map(p => {
+    const st = p.status, th = (p.media || [])[0];
+    const acts = st === 'Posted' || st === 'Publishing' ? (p.link ? `<button class="sm" data-a="link" data-url="${esc(p.link)}">View ↗</button>` : '') :
+      `${st === 'Scheduled' ? `<button class="sm" data-a="qunschedule" data-id="${esc(p.id)}">Unschedule</button>` : `<button class="sm pri" data-a="qschedule" data-id="${esc(p.id)}" ${p.media && p.media.length ? '' : 'disabled'}>Schedule</button>`}
+       <button class="sm danger${S.arm === 'pub:' + p.id ? ' armed' : ''}" data-a="qpublish" data-id="${esc(p.id)}" ${p.media && p.media.length ? '' : 'disabled'}>${S.arm === 'pub:' + p.id ? 'Tap again' : 'Publish now'}</button>
+       <button class="sm" data-a="open" data-id="${esc(p.id)}">Open</button>`;
+    return `<div class="qr"><div class="th" data-a="open" data-id="${esc(p.id)}">${th ? `<img src="${esc(th.thumb)}" data-img="${esc(th.id)}" alt="">` : ''}</div>
+      <div style="min-width:0"><div class="t">${esc(p.title || 'Untitled')}</div><div class="sub"><span class="pill ${esc(st)}">${esc(st)}</span> ${esc(fdate(p.date, p.time))}${S.busy['q:' + p.id] ? ' · ' + esc(S.busy['q:' + p.id]) : ''}</div></div>
+      <div class="acts">${acts}</div></div>`;
+  }).join('');
+  const sched = posts.filter(p => p.status === 'Scheduled').length;
+  return head('Instagram queue', `${sched} scheduled · ${posts.length} upcoming`, '<button class="sm" data-a="qrefresh">Refresh</button>') +
+    (posts.length ? `<div class="q">${rows}</div>` : '<div class="empty">Nothing planned. Ask Claude to make the next post.</div>') + msgBox() +
+    '<p class="note" style="margin:10px 0 0">Schedule uses the date and time already on the post. Open a post to change them.</p>';
+}
+
+function render() {
+  const el = $('#app');
+  const scroll = document.activeElement && document.activeElement.dataset ? document.activeElement.dataset.f : '';
+  let html = '';
+  if (S.err && !S.kind) html = head('Aftermorphe Studio') + `<div class="msg err">${esc(S.err)}</div>`;
+  else if (S.kind === 'gen') html = genView();
+  else if (S.kind === 'post') html = postView();
+  else if (S.kind === 'queue') html = queueView();
+  else html = '<div class="wait"><div class="spin" style="margin:0"></div>Waiting for Studio…</div>';
+  if (S.lb) html += `<div class="lb" data-a="lbclose" role="dialog" aria-label="Image"><img src="${esc(S.lb)}" alt=""><button class="x" data-a="lbclose" aria-label="Close">✕</button></div>`;
+  el.innerHTML = html;
+  if (scroll) { const f = el.querySelector(`[data-f="${scroll}"]`); if (f) { f.focus(); if (f.setSelectionRange && f.value) try { f.setSelectionRange(f.value.length, f.value.length); } catch (_) { } } }
+  el.querySelectorAll('img[data-img]').forEach(img => img.addEventListener('error', () => refreshPics(), { once: true }));
+}
+
+// Picture links last a day; when one fails, fetch fresh links once.
+async function refreshPics() {
+  if (S.refreshed) return; S.refreshed = true;
+  try {
+    if (S.kind === 'gen') { const r = await call({ op: 'refresh', file_ids: S.imgs.map(x => x.id) }); const by = {}; (r.images || []).forEach(x => by[x.id] = x); S.imgs = S.imgs.map(x => by[x.id] ? Object.assign(x, { thumb: by[x.id].thumb, src: by[x.id].src }) : x); }
+    else if (S.kind === 'post' && S.post) { const r = await call({ op: 'refresh', post_id: S.post.id }); if (r.post) { S.post.media = r.post.media; } }
+    else if (S.kind === 'queue') { const r = await call({ op: 'queue' }); S.queue = r; }
+    render();
+  } catch (_) { }
+}
+
+// ---------- actions ----------
+async function run(key, fn) {
+  if (S.busy[key]) return; S.busy[key] = key === 'more' ? 'Generating…' : 'Working…'; S.msg = ''; render();
+  try { await fn(); } catch (e) { flash(e.message, 'err'); }
+  delete S.busy[key]; render();
+}
+function pic(id) { return S.imgs.find(x => x.id === id) || ((S.post && S.post.media) || []).find(x => x.id === id); }
+function addImages(r, label) {
+  const start = S.imgs.length; (r.images || []).forEach((x, i) => S.imgs.push(Object.assign({ n: start + i + 1, label }, x)));
+  if (r.cost_usd != null && S.gen) { S.gen.cost_usd = (+S.gen.cost_usd || 0) + (+r.cost_usd || 0); S.gen.month_spend_usd = r.month_spend_usd; }
+}
+document.addEventListener('input', e => {
+  const t = e.target, f = t.dataset && t.dataset.f; if (!f) return;
+  if (f === 'edit') { S.edit[t.dataset.id] = t.value; return; }
+  if (S.draft && f in S.draft) { S.draft[f] = t.value; if (f === 'caption') { const c = $('#cc'); if (c) c.textContent = t.value.length + '/2200'; const cap = document.querySelector('.phone .cap'); if (cap) cap.innerHTML = '<b>aftermorphe</b> ' + esc(t.value.slice(0, 400)) + (t.value.length > 400 ? '…' : ''); } }
+});
+document.addEventListener('change', e => { const t = e.target; if (t.dataset && (t.dataset.f === 'date' || t.dataset.f === 'time' || t.dataset.f === 'format')) render(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && S.lb) { S.lb = ''; render(); } if (S.kind === 'post' && S.post && (S.post.media || []).length > 1 && !(e.target.matches && e.target.matches('input,textarea,select'))) { if (e.key === 'ArrowRight' && S.slide < S.post.media.length - 1) { S.slide++; render(); } if (e.key === 'ArrowLeft' && S.slide > 0) { S.slide--; render(); } } });
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-a]'); if (!b || b.disabled) return;
+  const a = b.dataset.a, id = b.dataset.id;
+  if (a !== 'publish' && a !== 'qpublish' && S.arm) S.arm = '';
+  switch (a) {
+    case 'zoom': { const p = pic(id); if (p) { S.lb = p.src || p.thumb; render(); } return; }
+    case 'lbclose': if (e.target === b || b.classList.contains('x')) { S.lb = ''; render(); } return;
+    case 'approve': S.approved.has(id) ? S.approved.delete(id) : S.approved.add(id); render(); return;
+    case 'discard': S.gone.add(id); S.approved.delete(id); render(); return;
+    case 'editopen': S.edit[id] = S.edit[id] || ''; render(); setTimeout(() => { const t = document.querySelector(`[data-f="edit"][data-id="${CSS.escape(id)}"]`); if (t) t.focus(); }); return;
+    case 'editclose': delete S.edit[id]; render(); return;
+    case 'edit': {
+      const ins = (S.edit[id] || '').trim(); if (!ins) { flash('Say what to change first.', 'err'); render(); return; }
+      S.busy[id] = 'Editing…'; render();
+      call({ op: 'edit', file_id: id, instruction: ins, client: (S.gen && S.gen.client) || '', campaign: (S.gen && S.gen.campaign) || '', aspect: S.args.aspect || '' })
+        .then(r => { delete S.edit[id]; addImages(r, 'Edit of #' + (pic(id) || {}).n); flash('Edit ready, added at the end.', 'good'); tellClaude(`In the Studio card Sagnik edited image ${id} ("${ins}"); new image(s): ${(r.images || []).map(x => x.id).join(', ')}.`); })
+        .catch(err => flash(err.message, 'err')).finally(() => { delete S.busy[id]; render(); });
+      return;
+    }
+    case 'final': {
+      S.busy[id] = 'Making the final (Sunburst)…'; render();
+      call({ op: 'final', file_id: id, client: (S.gen && S.gen.client) || '', campaign: (S.gen && S.gen.campaign) || '', aspect: S.args.aspect || '', product_file_id: S.args.product_file_id || '', protect: S.args.protect || '' })
+        .then(r => { addImages(r, 'Final of #' + (pic(id) || {}).n); flash('Final quality image added at the end.', 'good'); tellClaude(`In the Studio card Sagnik made a final (Sunburst) of image ${id}; new: ${(r.images || []).map(x => x.id).join(', ')}.`); })
+        .catch(err => flash(err.message, 'err')).finally(() => { delete S.busy[id]; render(); });
+      return;
+    }
+    case 'more': return run('more', async () => { const r = await call({ op: 'more', args: S.args }); addImages(r, 'More'); flash('More drafts added at the end.', 'good'); });
+    case 'makepost': return run('post', async () => {
+      const ids = S.imgs.filter(x => S.approved.has(x.id) && !S.gone.has(x.id)).map(x => x.id);
+      const r = await call({ op: 'make_post', file_ids: ids, client: (S.gen && S.gen.client) || '', campaign: (S.gen && S.gen.campaign) || '' });
+      S.kind = 'post'; setPost(r.post); flash(r.note || 'Draft post made. Check the caption, then schedule or publish.', r.note ? '' : 'good');
+      tellClaude(`In the Studio card Sagnik approved ${ids.length} image(s) and made a draft Instagram post "${r.post.title}" (id ${r.post.id}) for ${r.post.date} ${r.post.time}.`);
+    });
+    case 'prev': if (S.slide > 0) { S.slide--; render(); } return;
+    case 'next': S.slide++; render(); return;
+    case 'link': openLink(b.dataset.url); return;
+    case 'back': return run('back', async () => { const r = await call({ op: 'queue' }); S.queue = r; S.kind = 'queue'; S.from = ''; });
+    case 'save': return run('save', async () => { const r = await call(Object.assign({ op: 'save_post', post_id: S.post.id }, S.draft)); setPost(r.post); flash('Saved.', 'good'); });
+    case 'schedule': return run('schedule', async () => {
+      const r = await call(Object.assign({ op: 'schedule', post_id: S.post.id }, S.draft)); setPost(r.post); flash(r.note || 'Scheduled.', 'good');
+      tellClaude(`Sagnik scheduled the post "${r.post.title}" (id ${r.post.id}) for ${r.post.date} ${r.post.time} IST in the Studio card.`);
+    });
+    case 'unschedule': return run('unschedule', async () => { const r = await call({ op: 'unschedule', post_id: S.post.id }); setPost(r.post); flash(r.note || 'Unscheduled.', ''); });
+    case 'publish':
+      if (S.arm !== 'publish') { S.arm = 'publish'; render(); setTimeout(() => { if (S.arm === 'publish') { S.arm = ''; render(); } }, 5000); return; }
+      S.arm = '';
+      return run('publish', async () => {
+        await call(Object.assign({ op: 'save_post', post_id: S.post.id }, S.draft));
+        const r = await call({ op: 'publish', post_id: S.post.id }); setPost(r.post); flash('Published on Instagram.', 'good');
+        tellClaude(`Sagnik published "${r.post.title}" (id ${r.post.id}) on Instagram from the Studio card. Link: ${r.post.link || 'pending'}.`);
+      });
+    case 'check': return run('check', async () => { const r = await call({ op: 'check', post_id: S.post.id, caption: S.draft.caption }); S.review = r.review; if (r.notes && r.notes.length) flash(r.notes.join(' '), ''); });
+    case 'captions': return run('captions', async () => { const r = await call({ op: 'captions', post_id: S.post.id, caption: S.draft.caption }); S.opts = r.options || []; });
+    case 'useopt': { const o = S.opts[+b.dataset.i]; if (o) { S.draft.caption = o.caption.trim() + (o.hashtags && o.hashtags.length ? '\n\n#' + o.hashtags.join(' #') : ''); flash('Caption updated. Save or schedule to keep it.', ''); render(); } return; }
+    case 'open': return run('open', async () => { const r = await call({ op: 'post', post_id: id }); S.kind = 'post'; S.from = 'queue'; setPost(r.post); });
+    case 'qrefresh': return run('queue', async () => { S.queue = await call({ op: 'queue' }); });
+    case 'qschedule': case 'qunschedule': {
+      const p = (S.queue.posts || []).find(x => x.id === id); if (!p) return;
+      S.busy['q:' + id] = a === 'qschedule' ? 'scheduling…' : 'unscheduling…'; render();
+      const args = a === 'qschedule' ? { op: 'schedule', post_id: id, date: p.date, time: p.time || '19:00' } : { op: 'unschedule', post_id: id };
+      call(args).then(async r => { flash(r.note || 'Done.', 'good'); S.queue = await call({ op: 'queue' }); if (a === 'qschedule') tellClaude(`Sagnik scheduled "${p.title}" (id ${id}) for ${p.date} ${p.time} IST from the queue card.`); })
+        .catch(err => flash(err.message, 'err')).finally(() => { delete S.busy['q:' + id]; render(); });
+      return;
+    }
+    case 'qpublish': {
+      if (S.arm !== 'pub:' + id) { S.arm = 'pub:' + id; render(); setTimeout(() => { if (S.arm === 'pub:' + id) { S.arm = ''; render(); } }, 5000); return; }
+      S.arm = ''; const p = (S.queue.posts || []).find(x => x.id === id) || {};
+      S.busy['q:' + id] = 'publishing…'; render();
+      call({ op: 'publish', post_id: id }).then(async r => { flash('Published “' + (p.title || '') + '” on Instagram.', 'good'); S.queue = await call({ op: 'queue' }); tellClaude(`Sagnik published "${p.title}" (id ${id}) on Instagram from the queue card.`); })
+        .catch(err => flash(err.message, 'err')).finally(() => { delete S.busy['q:' + id]; render(); });
+      return;
+    }
+  }
+});
+window.__studioCard = { load, S, render }; // for local previews and tests
+init();
+})();
+</script>
+</body>
+</html>
