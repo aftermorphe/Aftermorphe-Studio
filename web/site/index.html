@@ -522,7 +522,7 @@ function plan(){
  if(sv.includes('New website'))t.push('Website: live in 3–6 weeks');
  if(!t.length)t.push('Kick-off audit within 72 hours');
  $('#pkName').textContent=pk;$('#pkWhy').textContent=why;
- $('#pkList').innerHTML=[`Goal: ${goal}`,`Services: ${sv.length?sv.join(', '):'not chosen yet'}`,...t].map(x=>`<li>${x}</li>`).join('');
+ $('#pkList').replaceChildren(...[`Goal: ${goal}`,`Services: ${sv.length?sv.join(', '):'not chosen yet'}`,...t].map(x=>Object.assign(document.createElement('li'),{textContent:x})));
  brief=`Goal: ${goal}\nServices: ${sv.join(', ')||'Not sure'}\nMonthly budget: ${fmt(b)}\nSuggested package: ${pk}`;
 }
 document.querySelector('.pform').addEventListener('input',plan);plan();

@@ -386,7 +386,7 @@ func (s *Store) logActivity(ctx context.Context, leadID, typ, text string) {
 	if saved, err := s.repo.CreateActivity(ctx, a); err == nil {
 		s.prependAct(leadID, saved)
 	} else {
-		s.log.Warn("could not log activity", "lead", leadID, "err", err)
+		s.log.Warn("could not log activity", "lead", strings.ReplaceAll(strings.ReplaceAll(leadID, "\n", " "), "\r", " "), "err", strings.ReplaceAll(strings.ReplaceAll(err.Error(), "\n", " "), "\r", " "))
 	}
 }
 

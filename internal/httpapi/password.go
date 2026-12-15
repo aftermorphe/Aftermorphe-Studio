@@ -38,7 +38,7 @@ func (s *server) forgotPassword(w http.ResponseWriter, r *http.Request) {
 			// The token goes after # so it never reaches server logs or Referer headers.
 			link := s.PublicURL + "/studio/reset#t=" + auth.ResetToken(s.Sessions.Secret, s.AdminEmail, cur.FP, resetTTL)
 			go func() { // send in the background: response time doesn't depend on the email
-				ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+				ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 45*time.Second)
 				defer cancel()
 				body := "Someone asked to reset the password for Aftermorphe Studio.\n\n" +
 					"To choose a new password, open this link within 30 minutes:\n" + link + "\n\n" +

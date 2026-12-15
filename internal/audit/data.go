@@ -4,6 +4,7 @@
 package audit
 
 import (
+	"net/url"
 	"regexp"
 	"sort"
 	"strings"
@@ -198,7 +199,7 @@ func contains(l []string, s string) bool {
 	return false
 }
 
-var permalinkRe = regexp.MustCompile(`instagram\.com/(?:[\w.]+/)?(?:p|reels?|tv)/([A-Za-z0-9_-]+)`)
+var permalinkRe = regexp.MustCompile(`^/(?:[\w.]+/)?(?:p|reels?|tv)/([A-Za-z0-9_-]+)`)
 
 // NormPermalink gives one key per Instagram post whatever shape its link has
 // (www or not, /p/ /reel/ /reels/ /tv/, a username prefix, tracking query).
@@ -206,8 +207,17 @@ func NormPermalink(u string) string {
 	if u == "" {
 		return ""
 	}
-	if m := permalinkRe.FindStringSubmatch(u); m != nil {
-		return "ig:" + m[1]
+	raw := u
+	if !strings.Contains(raw, "://") {
+		raw = "https://" + strings.TrimPrefix(raw, "//")
+	}
+	if pu, err := url.Parse(raw); err == nil {
+		h := strings.ToLower(pu.Hostname())
+		if h == "instagram.com" || strings.HasSuffix(h, ".instagram.com") {
+			if m := permalinkRe.FindStringSubmatch(pu.EscapedPath()); m != nil {
+				return "ig:" + m[1]
+			}
+		}
 	}
 	if i := strings.IndexAny(u, "?#"); i >= 0 {
 		u = u[:i]

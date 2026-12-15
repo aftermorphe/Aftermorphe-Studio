@@ -173,7 +173,7 @@ func (s *server) deckPPTX(w http.ResponseWriter, r *http.Request) {
 		return r
 	}, name), url.PathEscape(name)))
 	w.Header().Set("Cache-Control", "no-store")
-	w.Write(b)
+	_, _ = w.Write(b)
 }
 
 func (s *server) saveDesign(ctx context.Context, in deckIn, dt deckType, slides int, designID, file string) coll.Rec {

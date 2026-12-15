@@ -166,7 +166,7 @@ func (s *server) invPayDone(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := s.recordPayment(r.Context(), p, in.Order, "Razorpay Checkout"); err != nil {
-		s.Log.Warn("razorpay payment not recorded", "invoice", str(rec["_id"]), "payment", p.ID, "err", err)
+		s.Log.Warn("razorpay payment not recorded", "invoice", logStr(str(rec["_id"])), "payment", logStr(p.ID), "err", logErr(err))
 		writeErr(w, http.StatusBadGateway, "Payment received. We'll confirm it on the invoice shortly.")
 		return
 	}
@@ -299,9 +299,12 @@ func (s *server) invQRImage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "QR image unavailable", http.StatusBadGateway)
 		return
 	}
+	if !strings.HasPrefix(ctype, "image/") || strings.Contains(ctype, "svg") {
+		ctype = "image/png" // only ever serve it as a raster image
+	}
 	w.Header().Set("Content-Type", ctype)
 	w.Header().Set("Cache-Control", "private, max-age=3600")
-	w.Write(img)
+	_, _ = w.Write(img) // #nosec G705 -- raster image bytes with an image/* type and nosniff
 }
 
 // qrCache keeps QR images (and the Razorpay image link) for a while.
@@ -426,12 +429,12 @@ func (s *server) razorpayWebhook(w http.ResponseWriter, r *http.Request) {
 	}
 	res, err := s.webhookPayment(r.Context(), ev.Event, ev.Payload.Payment.Entity, ev.Payload.QR.Entity.ID)
 	if err != nil {
-		s.Ledger.WebhookDone(r.Context(), eid, err.Error())
-		s.Log.Warn("razorpay webhook: payment not recorded", "event", ev.Event, "payment", ev.Payload.Payment.Entity.ID, "err", err)
+		_ = s.Ledger.WebhookDone(r.Context(), eid, err.Error())
+		s.Log.Warn("razorpay webhook: payment not recorded", "event", logStr(ev.Event), "payment", logStr(ev.Payload.Payment.Entity.ID), "err", logErr(err))
 		writeErr(w, http.StatusInternalServerError, "not recorded") // Razorpay retries
 		return
 	}
-	s.Ledger.WebhookDone(r.Context(), eid, "")
+	_ = s.Ledger.WebhookDone(r.Context(), eid, "")
 	writeJSON(w, http.StatusOK, map[string]string{"result": res})
 }
 

@@ -295,7 +295,7 @@ func (s *server) calendarSlots(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	mins := 30
-	fmt.Sscan(q.Get("minutes"), &mins)
+	_, _ = fmt.Sscan(q.Get("minutes"), &mins)
 	mins = clampMinutes(mins)
 	evs, err := s.Google.Events(r.Context(), day, day.AddDate(0, 0, 1))
 	if err != nil {

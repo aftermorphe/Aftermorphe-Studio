@@ -56,7 +56,7 @@ func (s *Postgres) tx(ctx context.Context, f func(*sql.Tx) error) error {
 		return err
 	}
 	if err := f(tx); err != nil {
-		tx.Rollback()
+		_ = tx.Rollback()
 		return err
 	}
 	return tx.Commit()
@@ -208,10 +208,10 @@ func (s *Postgres) openJSON(b []byte) *Payee {
 	var w struct {
 		Sealed string `json:"sealed"`
 	}
-	json.Unmarshal(b, &w)
+	_ = json.Unmarshal(b, &w)
 	p := &Payee{}
 	if w.Sealed == "" {
-		json.Unmarshal(b, p)
+		_ = json.Unmarshal(b, p)
 		return p
 	}
 	if s.Seal == nil || s.Seal.open(aadChange, w.Sealed, p) != nil {

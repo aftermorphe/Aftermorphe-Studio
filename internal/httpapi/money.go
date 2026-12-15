@@ -90,7 +90,7 @@ func (s *server) freeze(ctx context.Context, rec coll.Rec, by string) {
 		_, err = s.Ledger.Freeze(ctx, v)
 	}
 	if err != nil {
-		s.Log.Error("invoice version not saved", "invoice", str(rec["number"]), "err", err)
+		s.Log.Error("invoice version not saved", "invoice", logStr(str(rec["number"])), "err", logErr(err))
 	}
 }
 
@@ -275,8 +275,12 @@ func (s *server) saveInvoice(ctx context.Context, id string, in coll.Rec, by str
 		pending := d.Payments
 		if len(pending) > 0 { // saved to the ledger once the invoice has an ID
 			d.Payments = nil
-			setDoc()
-			s.prepInvoice(in)
+			if err := setDoc(); err != nil {
+				return nil, err
+			}
+			if err := s.prepInvoice(in); err != nil {
+				return nil, fmt.Errorf("%w: %v", coll.ErrInvalid, err)
+			}
 		}
 		if rec, err = s.Coll.Create(ctx, "inv", in); err != nil {
 			return nil, err
@@ -288,9 +292,13 @@ func (s *server) saveInvoice(ctx context.Context, id string, in coll.Rec, by str
 			}
 			d.Payments = got
 			up := plain(rec)
-			setDoc()
+			if err := setDoc(); err != nil {
+				return rec, err
+			}
 			up["doc"] = in["doc"]
-			s.prepInvoice(up)
+			if err := s.prepInvoice(up); err != nil {
+				return rec, fmt.Errorf("%w: %v", coll.ErrInvalid, err)
+			}
 			if rec, err = s.Coll.Update(ctx, "inv", str(rec["_id"]), up); err != nil {
 				return nil, err
 			}
@@ -476,7 +484,7 @@ func (s *server) payeeSet(w http.ResponseWriter, r *http.Request) {
 	}
 	after, _ := s.Ledger.Payee(r.Context())
 	if changed {
-		s.Log.Warn("payment details changed", "by", who, "ip", s.clientIP(r))
+		s.Log.Warn("payment details changed", "by", logStr(who)) // the IP goes in the alert email, not the log
 		s.alert("Payment details changed in Studio",
 			fmt.Sprintf("The details clients pay to were changed in Aftermorphe Studio.\n\nBy: %s\nFrom IP: %s\nAt: %s\n\nBefore:\n%s\nAfter:\n%s\nIf this wasn't you, change your Studio password now and put the right details back in Studio → Invoices → Payment details.",
 				who, s.clientIP(r), time.Now().In(ist).Format("2 Jan 2006, 3:04 pm IST"), payeeLines(before), payeeLines(after)))

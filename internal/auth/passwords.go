@@ -3,6 +3,7 @@ package auth
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/pbkdf2"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
@@ -27,9 +28,15 @@ type PasswordStore interface {
 // IsHash reports whether s is a stored PBKDF2 hash rather than a plain password.
 func IsHash(s string) bool { return strings.HasPrefix(s, "pbkdf2-sha256$") }
 
+// fingerprint identifies the stored value without revealing it: a slow,
+// salted key derivation (PBKDF2), so it can't be used to guess the password.
+// It runs once per password change, not per login.
 func fingerprint(raw string) string {
-	sum := sha256.Sum256([]byte("am-password:" + raw))
-	return base64.RawURLEncoding.EncodeToString(sum[:9])
+	sum, err := pbkdf2.Key(sha256.New, raw, []byte("am-password-fingerprint"), 210000, 9)
+	if err != nil {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString(sum)
 }
 
 // fromRaw turns a stored value (plain password or hash) into a Current.

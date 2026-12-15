@@ -19,12 +19,13 @@ func (s *server) googleErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, google.ErrNotConnected):
 		writeErr(w, http.StatusConflict, err.Error())
 	case errors.As(err, &api):
-		s.Log.Warn("google api", "status", api.Status, "err", api.Message)
+		msg := strings.ReplaceAll(strings.ReplaceAll(api.Message, "\n", " "), "\r", " ")
+		s.Log.Warn("google api", "status", api.Status, "err", msg)
 		writeErr(w, http.StatusBadGateway, err.Error())
 	default:
 		msg := err.Error()
 		if strings.HasPrefix(msg, "google") || strings.Contains(msg, "Reconnect") || strings.Contains(msg, "saving the Google") {
-			s.Log.Error("google", "err", err)
+			s.Log.Error("google", "err", logErr(err))
 			writeErr(w, http.StatusBadGateway, msg)
 			return
 		}
@@ -61,6 +62,7 @@ func (s *server) googleStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	state := google.NewState()
+	// #nosec G124 -- HttpOnly and SameSite=Lax always; Secure comes from config and is on in production (HTTPS)
 	http.SetCookie(w, &http.Cookie{Name: gStateCookie, Value: state, Path: "/api/google/", MaxAge: 600, HttpOnly: true, Secure: s.Sessions.Secure, SameSite: http.SameSiteLaxMode})
 	http.Redirect(w, r, s.Google.AuthCodeURL(state), http.StatusFound)
 }
@@ -75,6 +77,7 @@ func (s *server) googleCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c, err := r.Cookie(gStateCookie)
+	// #nosec G124 -- HttpOnly and SameSite=Lax always; Secure comes from config and is on in production (HTTPS)
 	http.SetCookie(w, &http.Cookie{Name: gStateCookie, Value: "", Path: "/api/google/", MaxAge: -1, HttpOnly: true, Secure: s.Sessions.Secure, SameSite: http.SameSiteLaxMode})
 	st := r.URL.Query().Get("state")
 	if err != nil || st == "" || subtle.ConstantTimeCompare([]byte(c.Value), []byte(st)) != 1 {
@@ -154,7 +157,7 @@ func (s *server) googleUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxUpload+1<<20)
-	if err := r.ParseMultipartForm(8 << 20); err != nil {
+	if err := r.ParseMultipartForm(8 << 20); err != nil { // #nosec G120 -- body capped by MaxBytesReader on the line above
 		writeErr(w, http.StatusRequestEntityTooLarge, "Files can be up to 25 MB each.")
 		return
 	}
@@ -193,7 +196,7 @@ func (s *server) googleUpload(w http.ResponseWriter, r *http.Request) {
 		} else {
 			up, err = s.saveMedia(r.Context(), "", "", name, fh.Header.Get("Content-Type"), f)
 		}
-		f.Close()
+		_ = f.Close()
 		if err != nil {
 			s.googleErr(w, err)
 			return

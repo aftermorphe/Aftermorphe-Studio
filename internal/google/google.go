@@ -211,7 +211,7 @@ func (c *Client) Disconnect(ctx context.Context) error {
 		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, c.RevokeURL, strings.NewReader(url.Values{"token": {tok.Refresh}}.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		if res, err := c.HTTP.Do(req); err == nil {
-			res.Body.Close()
+			_ = res.Body.Close()
 		}
 	}
 	if err := c.Store.Save(ctx, Token{}); err != nil {
@@ -739,7 +739,7 @@ func (c *Client) UploadTo(ctx context.Context, folder, name, mimeType string, da
 	meta, _ := json.Marshal(map[string]any{"name": name, "parents": []string{folder}})
 	h := textproto.MIMEHeader{"Content-Type": {"application/json; charset=UTF-8"}}
 	p, _ := w.CreatePart(h)
-	p.Write(meta)
+	_, _ = p.Write(meta)
 	if mimeType == "" {
 		mimeType = "application/octet-stream"
 	}
@@ -747,7 +747,7 @@ func (c *Client) UploadTo(ctx context.Context, folder, name, mimeType string, da
 	if _, err := io.Copy(p, data); err != nil {
 		return File{}, err
 	}
-	w.Close()
+	_ = w.Close()
 	var f File
 	err := c.call(ctx, http.MethodPost, c.UploadURL+"/files?uploadType=multipart&fields="+fileFields, &buf, "multipart/related; boundary="+w.Boundary(), &f)
 	return f, err
@@ -927,7 +927,7 @@ func (c *Client) Open(ctx context.Context, id string) (io.ReadCloser, string, in
 		return nil, "", 0, fmt.Errorf("google: %w", err)
 	}
 	if res.StatusCode/100 != 2 {
-		res.Body.Close()
+		_ = res.Body.Close()
 		return nil, "", 0, &APIError{Status: res.StatusCode, Message: res.Status}
 	}
 	return res.Body, res.Header.Get("Content-Type"), res.ContentLength, nil

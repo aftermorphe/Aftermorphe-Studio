@@ -720,7 +720,7 @@ func (s *server) auditPublic(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.WriteHeader(http.StatusNotFound)
-		auditTmpl.ExecuteTemplate(w, "missing", nil)
+		_ = auditTmpl.ExecuteTemplate(w, "missing", nil)
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -734,7 +734,7 @@ func (s *server) auditPublic(w http.ResponseWriter, r *http.Request) {
 				v.Report.Top = proxiedThumbs(v.Report.Top, r.PathValue("token"))
 				v.Report.Bottom = proxiedThumbs(v.Report.Bottom, r.PathValue("token"))
 			}
-			auditTmpl.ExecuteTemplate(w, "report", reportPage(rec, v))
+			_ = auditTmpl.ExecuteTemplate(w, "report", reportPage(rec, v))
 			return
 		}
 	}
@@ -748,7 +748,7 @@ func (s *server) auditPublic(w http.ResponseWriter, r *http.Request) {
 	if p := s.preview(r.Context(), str(rec["handle"])); p != nil && p.Err == "" {
 		data["Preview"] = p
 	}
-	auditTmpl.ExecuteTemplate(w, "intake", data)
+	_ = auditTmpl.ExecuteTemplate(w, "intake", data)
 }
 
 // proxiedThumbs points the pictures of posts read from the Instagram API
@@ -852,7 +852,7 @@ func (s *server) auditPublicUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 6*audit.MaxCSVBytes+1<<20)
-	if err := r.ParseMultipartForm(8 << 20); err != nil {
+	if err := r.ParseMultipartForm(8 << 20); err != nil { // #nosec G120 -- body capped by MaxBytesReader on the line above
 		writeErr(w, http.StatusBadRequest, "The files were too large or couldn't be read.")
 		return
 	}
@@ -863,7 +863,7 @@ func (s *server) auditPublicUpload(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		b, _ := io.ReadAll(io.LimitReader(f, audit.MaxCSVBytes+1))
-		f.Close()
+		_ = f.Close()
 		files = append(files, uploadFile{Name: fh.Filename, Data: base64.StdEncoding.EncodeToString(b)})
 	}
 	nd, got, err := s.parseUploads(files)
@@ -893,7 +893,7 @@ func (s *server) auditPublicShared(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Note string `json:"note"`
 	}
-	readJSON(w, r, &in, 4<<10)
+	_ = readJSON(w, r, &in, 4<<10) // the note is optional: a missing or bad body just means no note
 	ch := map[string]any{}
 	if st := str(rec["status"]); st == "" || st == "Waiting for data" || st == "Access requested" {
 		ch["status"] = "Access given"

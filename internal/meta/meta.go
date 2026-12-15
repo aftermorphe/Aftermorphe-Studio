@@ -87,7 +87,15 @@ func (c *Client) do(ctx context.Context, method, path string, params url.Values,
 	}
 	u := path
 	var body io.Reader
-	if !strings.HasPrefix(path, "http") {
+	if strings.HasPrefix(path, "http") {
+		// Absolute URLs are Graph paging links; never send the token elsewhere.
+		pu, err := url.Parse(path)
+		bu, _ := url.Parse(c.base())
+		if err != nil || bu == nil || pu.Scheme != bu.Scheme || pu.Host != bu.Host {
+			return errors.New("refusing a Meta request to another host")
+		}
+		u = pu.String()
+	} else {
 		u = c.base() + "/" + strings.TrimLeft(path, "/")
 		if method == http.MethodGet {
 			u += "?" + params.Encode()
@@ -121,7 +129,7 @@ func (c *Client) do(ctx context.Context, method, path string, params url.Values,
 				Sub     int    `json:"error_subcode"`
 			} `json:"error"`
 		}
-		json.Unmarshal(raw, &e)
+		_ = json.Unmarshal(raw, &e)
 		return &Error{Code: e.Error.Code, Subcode: e.Error.Sub, Msg: friendly(e.Error.Code, e.Error.Message, resp.StatusCode)}
 	}
 	if out == nil {
@@ -531,7 +539,7 @@ func pick(as []action, types ...string) float64 {
 		for _, a := range as {
 			if a.Type == t {
 				var f float64
-				fmt.Sscan(a.Value, &f)
+				_, _ = fmt.Sscan(a.Value, &f)
 				return f
 			}
 		}
@@ -639,7 +647,7 @@ func sum(as []action, types ...string) float64 {
 		for _, want := range types {
 			if a.Type == want {
 				var v float64
-				fmt.Sscan(a.Value, &v)
+				_, _ = fmt.Sscan(a.Value, &v)
 				t += v
 			}
 		}

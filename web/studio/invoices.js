@@ -225,8 +225,16 @@ function payments(t) {
 // ---------------- saving ----------------
 function setPath(obj, path, val) {
   const ks = path.split('.'); let o = obj;
-  for (let i = 0; i < ks.length - 1; i++) { const k = /^\d+$/.test(ks[i]) ? +ks[i] : ks[i]; if (o[k] == null) o[k] = {}; o = o[k]; }
-  o[ks[ks.length - 1]] = val;
+  const bad = k => k === '__proto__' || k === 'constructor' || k === 'prototype'; // no prototype pollution
+  for (let i = 0; i < ks.length - 1; i++) {
+    const k = /^\d+$/.test(ks[i]) ? +ks[i] : ks[i];
+    if (bad(k)) return;
+    if (!Object.prototype.hasOwnProperty.call(o, k) || o[k] == null) o[k] = {};
+    o = o[k];
+  }
+  const last = ks[ks.length - 1];
+  if (bad(last)) return;
+  o[last] = val;
 }
 function payload(status) {
   const r = B.rec, d = B.doc;

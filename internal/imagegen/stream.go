@@ -164,9 +164,13 @@ func (c *Client) streamReq(ctx context.Context, r Request, idx int, p Progress) 
 			if err != nil {
 				return Image{}, Usage{}, err
 			}
-			part.Write(in.Data)
+			if _, err := part.Write(in.Data); err != nil {
+				return Image{}, Usage{}, err
+			}
 		}
-		w.Close()
+		if err := w.Close(); err != nil {
+			return Image{}, Usage{}, err
+		}
 		ctype = w.FormDataContentType()
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, &body)

@@ -422,7 +422,7 @@ func (s *server) recoverer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		defer func() {
 			if v := recover(); v != nil {
-				s.Log.Error("panic", "err", v, "path", r.URL.Path)
+				s.Log.Error("panic", "err", logAny(v), "path", logStr(r.URL.Path))
 				writeErr(w, http.StatusInternalServerError, "Something went wrong.")
 			}
 		}()
@@ -450,7 +450,7 @@ func (s *server) logger(next http.Handler) http.Handler {
 			if strings.HasPrefix(path, "/mcp/") {
 				path = "/mcp/[token]" // never log the connector token
 			}
-			s.Log.Info("req", "method", r.Method, "path", path, "status", sw.code, "ms", time.Since(start).Milliseconds())
+			s.Log.Info("req", "method", logStr(r.Method), "path", logStr(path), "status", sw.code, "ms", time.Since(start).Milliseconds())
 		}
 	})
 }

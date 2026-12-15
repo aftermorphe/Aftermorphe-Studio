@@ -263,11 +263,11 @@ func (s *server) mcp(w http.ResponseWriter, r *http.Request) {
 		}
 		out, err := fn(s, ctx, args)
 		if err != nil {
-			s.Log.Info("connector tool error", "tool", c.Name, "err", err)
+			s.Log.Info("connector tool error", "tool", logStr(c.Name), "err", logErr(err))
 			rpcWrite(w, http.StatusOK, req.ID, toolErr(err.Error()), nil)
 			return
 		}
-		s.Log.Info("connector tool", "tool", c.Name)
+		s.Log.Info("connector tool", "tool", logStr(c.Name))
 		if cr, ok := out.(cardResult); ok {
 			b, _ := json.Marshal(cr.Data)
 			content := []map[string]string{{"type": "text", "text": string(b)}}
