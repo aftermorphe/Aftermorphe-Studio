@@ -132,7 +132,7 @@ function acctPicker(ad) {
   const name = (opts.find(x => x.id === cur) || {}).name;
   const IG = ad.igAccounts || [], m = v => money(v, ad.currency), cur2 = ad.ig || 'all';
   const igName = x => x.name || 'Instagram account ' + x.id;
-  const igSel = IG.length > 1 || (IG.length === 1 && cur2 !== 'all') ? `<label class="anig"><span>Instagram account</span><select data-an="ig" aria-label="Instagram account"><option value="all"${cur2 === 'all' ? ' selected' : ''}>All accounts in this ad account</option>${IG.map(x => `<option value="${esc(x.id)}"${cur2 === x.id ? ' selected' : ''}>${esc(igName(x))} · ${esc(m(x.spend))} · ${x.ads} ad${x.ads === 1 ? '' : 's'}</option>`).join('')}</select></label>` : '';
+  const igSel = IG.length ? `<label class="anig"><span>Instagram account</span><select data-an="ig" aria-label="Instagram account"><option value="all"${cur2 === 'all' ? ' selected' : ''}>All accounts in this ad account</option>${IG.map(x => `<option value="${esc(x.id)}"${cur2 === x.id ? ' selected' : ''}>${esc(igName(x))} · ${esc(m(x.spend))} · ${x.ads} ad${x.ads === 1 ? '' : 's'}</option>`).join('')}</select></label>` : '';
   const shownIG = cur2 === 'all' ? 'all Instagram accounts' : igName(IG.find(x => x.id === cur2) || { id: cur2 });
   return `<div class="spanel anacct"><div><h2>Ad account</h2><p class="note" style="margin:0">Showing <b>${esc(name || cur.replace('act_', '') || 'none')}</b>${cur ? ' · ' + esc(cur.replace('act_', '')) : ''}. Numbers below are for <b>${esc(shownIG)}</b> in this ad account.${AN.accts && AN.accts.error ? ' ' + esc(AN.accts.error) : ''}</p></div><div class="anpick">${igSel}<label class="anig"><span>Ad account</span>${sel}</label></div></div>`;
 }
@@ -144,6 +144,11 @@ function anAds(d) {
 function anAdsBody(ad) {
   if (!ad.configured) return `<div class="spanel"><h2>Connect Aftermorphe’s ad account</h2><ol class="ansteps"><li>In Meta Business Settings → <b>Ad accounts</b>, open Aftermorphe’s ad account and choose <b>Assign people / partners</b>; give the <b>AuditReader</b> system user <b>View performance</b>.</li><li>Make sure the system user’s token includes <b>ads_read</b>.</li><li>In Studio → <b>Connections → API keys → Meta</b>, paste the ad account’s number (without “act_”) into <b>Aftermorphe’s own ad account ID</b> and save.</li></ol><button type="button" class="sbtn" data-cat-go="keys:meta">Open Meta settings</button></div>`;
   if (ad.error) return `<p class="adminnote">Meta Ads: ${esc(ad.error)}</p>`;
+  const own = (ad.igAccounts || []).find(x => x.id === ad.ig);
+  if (ad.ig && ad.ig === ad.own && own && !own.ads) {
+    const others = (ad.igAccounts || []).filter(x => x.id !== ad.ig && x.ads);
+    return `<div class="spanel"><h2>No ads for ${esc(own.name || 'this account')} yet</h2><p style="margin:0;max-width:70ch">${esc(own.name || 'This Instagram account')} has no ads in this ad account in the last ${AN.days} days.${others.length ? ` The ads here run as other Instagram accounts (${esc(others.map(x => x.name || x.id).join(', '))}); pick one in <b>Instagram account</b> above to see them.` : ''}</p></div>`;
+  }
   const t = ad.totals || {}, p = ad.prev || {}, c = ad.currency, m = v => money(v, c), rt = ad.resultType || 'Results';
   let h = `<div class="stiles six">
     ${tile('Amount spent', m(t.spend), delta(t.spend, p.spend, true), 'peach')}
@@ -151,7 +156,7 @@ function anAdsBody(ad) {
     ${tile('Reach', nK(t.reach), 'summed across ads · frequency ' + (+t.frequency || 0).toFixed(2), 'butter')}
     ${tile('Link clicks', nK(t.clicks), 'CTR ' + pct(t.ctr, 2) + ' · ' + delta(t.clicks, p.clicks), 'sky')}
     ${tile(esc(rt), n0(t.results), (t.results ? m(t.costPerResult) + ' each · ' : '') + delta(t.results, p.results), 'sage')}
-    ${tile(t.revenue ? 'ROAS' : 'CPM', t.revenue ? (+t.roas).toFixed(2) + 'x' : m(t.cpm), t.revenue ? m(t.revenue) + ' revenue' : 'cost per 1,000 impressions · CPC ' + m(t.cpc), 'pink')}</div>`;
+    ${tile(t.revenue > 0 ? 'ROAS' : 'CPM', t.revenue > 0 ? (+t.roas).toFixed(2) + 'x' : m(t.cpm), t.revenue > 0 ? m(t.revenue) + ' revenue' : 'cost per 1,000 impressions · CPC ' + m(t.cpc), 'pink')}</div>`;
   h += panel('Spend per day', dbars(ad.daily, 'spend', m, 'peach', 'Spend'));
   const C = ad.campaigns || [];
   h += panel('Campaigns', C.length ? `<table class="stbl stack"><thead><tr><th>Campaign</th><th class="n">Spend</th><th class="n">Impressions</th><th class="n">Clicks</th><th class="n">CTR</th><th class="n">${esc(rt)}</th><th class="n">Cost each</th></tr></thead><tbody>${C.map(x => `<tr><td data-l="Campaign"><b>${esc(x.name)}</b></td><td class="n" data-l="Spend">${m(x.spend)}</td><td class="n" data-l="Impressions">${n0(x.impressions)}</td><td class="n" data-l="Clicks">${n0(x.clicks)}</td><td class="n" data-l="CTR">${pct(x.ctr, 2)}</td><td class="n" data-l="${esc(rt)}">${n0(x.results)}</td><td class="n" data-l="Cost each">${x.results ? m(x.costPerResult) : '—'}</td></tr>`).join('')}</tbody></table>` : '<p class="sempty">No ad spend in this period.</p>');

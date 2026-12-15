@@ -319,16 +319,33 @@ func (s *server) anAds(ctx context.Context, act, ig string, from, to, prevFrom, 
 	res["currency"] = cur.Currency
 	// Split by the Instagram account each ad runs as: one ad account can
 	// carry ads for several brands.
-	res["igAccounts"] = s.adIGAccounts(ctx, cur)
-	pick := ig
-	if pick == "" { // default: Studio's own Instagram account, when it ran ads here
-		pick = "all"
-		own := s.Keys.Get("meta", "account")
-		for _, a := range cur.Ads {
-			if own != "" && a.IGUser == own {
-				pick = own
-				break
+	own := s.Keys.Get("meta", "account")
+	accts := s.adIGAccounts(ctx, cur)
+	if own != "" {
+		found := false
+		for _, a := range accts {
+			if a["id"] == own {
+				found = true
 			}
+		}
+		if !found { // listed even with no ads, so it can be the default
+			name := ""
+			if v, ok := s.igNames.Load(own); ok {
+				name = v.(string)
+			} else if u, err := s.Meta.Username(ctx, own); err == nil && u != "" {
+				name = "@" + u
+				s.igNames.Store(own, name)
+			}
+			accts = append([]map[string]any{{"id": own, "name": name, "spend": 0.0, "ads": 0}}, accts...)
+		}
+		res["own"] = own
+	}
+	res["igAccounts"] = accts
+	pick := ig
+	if pick == "" { // default: only Studio's own Instagram account (@aftermorphe)
+		pick = "all"
+		if own != "" {
+			pick = own
 		}
 	}
 	res["ig"] = pick
