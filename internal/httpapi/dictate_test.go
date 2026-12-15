@@ -64,3 +64,16 @@ func TestDictateBrief(t *testing.T) {
 		t.Fatalf("too long accepted: %d", resp.StatusCode)
 	}
 }
+
+// Studio's own pages may use the microphone (dictation); nothing else may.
+func TestMicrophoneAllowedForStudioOnly(t *testing.T) {
+	e := setup(t)
+	resp, err := e.c.Get(e.srv.URL + "/studio/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	resp.Body.Close()
+	if pp := resp.Header.Get("Permissions-Policy"); !strings.Contains(pp, "microphone=(self)") || !strings.Contains(pp, "camera=()") {
+		t.Fatalf("Permissions-Policy %q", pp)
+	}
+}
