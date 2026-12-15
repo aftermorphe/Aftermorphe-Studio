@@ -194,6 +194,24 @@ var Specs = []Spec{
 		// Removed from Generate's history; the run (and its cost) still counts.
 		{Key: "hidden", Prop: "Removed from history", Kind: Checkbox},
 	}},
+	{Key: "prospects", Title: "Prospects", Fields: []Field{
+		{Key: "name", Prop: "Brand", Kind: Title, Max: 160}, {Key: "handle", Prop: "Instagram", Kind: Text, Max: 60},
+		{Key: "status", Prop: "Status", Kind: Select, Options: ProspectStatuses},
+		{Key: "category", Prop: "Category", Kind: Text, Max: 80}, {Key: "website", Prop: "Website", Kind: URL},
+		{Key: "followers", Prop: "Followers", Kind: Number}, {Key: "engagement", Prop: "Engagement %", Kind: Number},
+		{Key: "perWeek", Prop: "Posts per week", Kind: Number}, {Key: "lastPost", Prop: "Last post", Kind: Date},
+		{Key: "runsAds", Prop: "Runs ads", Kind: Select, Options: []string{"Not checked", "Yes", "No"}},
+		{Key: "checked", Prop: "Checked", Kind: Date}, {Key: "lead", Prop: "Lead ID", Kind: Text, Max: 60},
+		{Key: "notes", Prop: "Notes", Kind: Text, Max: 4000},
+	}},
+	{Key: "swipes", Title: "Ad inspiration", Fields: []Field{
+		{Key: "brand", Prop: "Brand", Kind: Title, Max: 160}, {Key: "link", Prop: "Link", Kind: URL},
+		{Key: "img", Prop: "Picture (Drive file)", Kind: Text, Max: 80},
+		{Key: "format", Prop: "Format", Kind: Select, Options: []string{"Image", "Carousel", "Video", "Reel", "Story", "Other"}},
+		{Key: "platform", Prop: "Platform", Kind: Select, Options: []string{"Instagram", "Facebook", "YouTube", "Google", "TikTok", "Other"}},
+		{Key: "tags", Prop: "Tags", Kind: Text, Max: 300}, {Key: "notes", Prop: "Why it works", Kind: Text, Max: 4000},
+		{Key: "added", Prop: "Saved", Kind: Date},
+	}},
 	{Key: "audits", Title: "Audits", Fields: []Field{
 		{Key: "title", Prop: "Audit", Kind: Title, Max: 160}, {Key: "client", Prop: "Client", Kind: Text, Max: 120},
 		{Key: "handle", Prop: "Instagram", Kind: Text, Max: 60},
@@ -277,6 +295,10 @@ func seedPrices() []Rec {
 	}
 	return out
 }
+
+// ProspectStatuses are the steps a prospect brand goes through before it
+// becomes a lead.
+var ProspectStatuses = []string{"New", "Researching", "Good fit", "Not a fit", "In pipeline"}
 
 // InvoiceKinds are the documents the Invoices page makes.
 var InvoiceKinds = []string{"Invoice", "Quotation", "Proforma"}

@@ -890,3 +890,35 @@ button.sktag:hover{background:rgba(255,255,255,.8)}
 @media (prefers-reduced-motion:reduce){.gmic.rec{animation:none}}
 .gmic .spin{display:inline-block;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;animation:gmics .8s linear infinite}
 @keyframes gmics{to{transform:rotate(360deg)}}
+/* Ads page */
+.adbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin:0 0 14px}
+.adbar input[type=search]{flex:1;min-width:220px}
+.adsel{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mute)}.adsel select{max-width:320px}
+.adtbl td{vertical-align:middle}.adtbl small{color:var(--mute)}
+.adname{display:inline-flex;align-items:center;gap:8px;background:none;border:0;padding:0;font:inherit;font-weight:600;color:inherit;text-align:left;cursor:pointer}
+span.adname{cursor:default}.adname small{font-weight:400;margin-left:4px}
+.adname img{width:34px;height:34px;object-fit:cover;border-radius:8px;flex:none}
+.adcaret{width:12px;color:var(--mute)}
+.adlv1>td:first-child{padding-left:28px}.adlv2>td:first-child{padding-left:52px}
+.adlv1,.adlv2{background:color-mix(in srgb,var(--bg) 55%,transparent)}
+.adbud{display:inline-flex;gap:6px;align-items:center}.adbud input{width:96px}
+.adsearch{display:flex;gap:10px;flex-wrap:wrap}.adsearch input{flex:1;min-width:220px}
+.adpro{margin-top:16px;border-top:1px solid var(--line);padding-top:16px}
+.adprohd{display:flex;gap:14px;align-items:flex-start;margin-bottom:14px}
+.adprohd img{width:64px;height:64px;border-radius:50%;object-fit:cover;flex:none}
+.adprohd b{font-size:18px;display:block}.adprohd small{color:var(--mute)}.adprohd p{margin:6px 0 0;max-width:70ch;white-space:pre-line}
+.adrecent{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;margin-bottom:14px}
+.adrecent a{display:block;color:inherit;text-decoration:none}.adrecent img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;display:block}
+.adrecent small{color:var(--mute);font-size:12px}
+.adacts{white-space:nowrap}.adacts .sbtn{margin-left:4px}
+.adswgrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.adswgrid label{display:flex;flex-direction:column;gap:6px;font-size:13px}.adswgrid .full{grid-column:1/-1}
+.adboard{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.adcard{background:var(--paper);border:1px solid var(--line);border-radius:18px;overflow:hidden;display:flex;flex-direction:column}
+.adcard img,.adnoimg{width:100%;aspect-ratio:4/5;object-fit:cover;display:block;background:var(--bg)}
+.adnoimg{display:grid;place-items:center;color:var(--mute);font-size:13px}
+.adcardb{padding:12px 14px 14px;display:flex;flex-direction:column;gap:8px}.adcardb p{margin:0;font-size:14px;white-space:pre-line}
+@media(max-width:900px){.adrecent{grid-template-columns:repeat(3,minmax(0,1fr))}.adswgrid{grid-template-columns:minmax(0,1fr)}}
+.adbar select,.adbar input,.adsearch input,.adbud input,.adtbl select,.adswgrid input,.adswgrid select,.adswgrid textarea{font:15px var(--tx);color:var(--ink);background:var(--paper);border:1.5px solid var(--line);border-radius:12px;padding:8px 12px;min-height:44px}
+.adtbl select,.adbud input{min-height:36px;padding:4px 10px;font-size:14px}
+.adswgrid input[type=file]{padding:8px;min-height:0}
+.adbar input:focus-visible,.adsearch input:focus-visible,.adswgrid :is(input,select,textarea):focus-visible,.adtbl select:focus-visible{outline:2px solid var(--yel);outline-offset:1px}
