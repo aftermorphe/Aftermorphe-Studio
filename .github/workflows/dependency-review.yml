@@ -1,0 +1,36 @@
+name: Dependency review
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    steps:
+      # The review needs the repository's Dependency graph
+      # (Settings → Advanced Security). Until it is on, skip with a notice
+      # instead of failing; govulncheck and Trivy still cover dependencies.
+      - name: Check the dependency graph is on
+        id: graph
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh api "repos/${{ github.repository }}/dependency-graph/sbom" --silent 2>/dev/null; then
+            echo "on=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "on=false" >> "$GITHUB_OUTPUT"
+            echo "::notice title=Dependency review skipped::Turn on Dependency graph in Settings → Advanced Security to review new dependencies on pull requests."
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.graph.outputs.on == 'true'
+        with:
+          persist-credentials: false
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        if: steps.graph.outputs.on == 'true'
+        with:
+          fail-on-severity: high
+          comment-summary-in-pr: on-failure
