@@ -105,6 +105,9 @@ type server struct {
 }
 
 // New returns the root handler.
+// newHook lets tests reach the server behind New.
+var newHook func(*server)
+
 func New(d Deps) (http.Handler, error) {
 	if d.Log == nil {
 		d.Log = slog.Default()
@@ -149,6 +152,9 @@ func New(d Deps) (http.Handler, error) {
 		return nil, err
 	}
 
+	if newHook != nil {
+		newHook(s)
+	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", s.health)
 	mux.HandleFunc("GET /health", s.health) // Cloud Run reserves /healthz
@@ -171,6 +177,7 @@ func New(d Deps) (http.Handler, error) {
 	mux.HandleFunc("POST /a/{token}/upload", s.auditPublicUpload)
 	mux.HandleFunc("POST /a/{token}/shared", s.auditPublicShared)
 	mux.HandleFunc("GET /m/{exp}/{id}/{sig}/{name}", s.publicMedia) // signed media links for Instagram
+	mux.HandleFunc("GET /c/{exp}/{id}/{sig}/{w}", s.cardPicture)    // signed pictures for Studio cards in Claude
 	mux.HandleFunc("HEAD /m/{exp}/{id}/{sig}/{name}", s.publicMedia)
 	mux.HandleFunc("POST /cron/publish/{key}", s.cronPublish) // Cloud Scheduler: publish due posts
 	mux.HandleFunc("GET /cron/publish/{key}", s.cronPublish)

@@ -122,6 +122,42 @@ Check: the product and logo look right (no misspelt brand names, warped logos or
 Be specific and short: name the slide and what to fix. Don't praise filler. If it's ready to post, say so.
 Answer in JSON only: {"verdict":"ready"|"fix","summary":"one or two sentences","issues":[{"slide":1,"severity":"must"|"should"|"nice","note":"…"}],"strengths":["…"]}`
 
+// errBadInput marks assistant errors caused by the request (no images…).
+type errBadInput struct{ error }
+
+// reviewPost asks Gemini to check a post's images (and caption).
+func (s *server) reviewPost(ctx context.Context, in assistIn) (reviewOut, []string, string, error) {
+	media, notes, err := s.assistMedia(ctx, in.Media, 10)
+	if err != nil {
+		return reviewOut{}, nil, "", errBadInput{err}
+	}
+	ask := fmt.Sprintf("Brand: %s. Format: %s.", brandOf(in.Brand), clipStr(in.Format, 20))
+	if c := strings.TrimSpace(in.Caption); c != "" {
+		ask += "\nCaption it will go out with (check it matches the images):\n" + clipStr(c, 2200)
+	}
+	ans, err := s.Gemini.Generate(ctx, gemini.Ask{System: reviewSystem, Parts: append([]gemini.Part{gemini.Text(ask)}, media...), JSON: true, MaxOut: 2000})
+	if err != nil {
+		return reviewOut{}, notes, "", err
+	}
+	var out reviewOut
+	if err := gemini.JSONOut(ans.Text, &out); err != nil {
+		return reviewOut{}, notes, "", err
+	}
+	if out.Verdict != "ready" {
+		out.Verdict = "fix"
+	}
+	return out, notes, ans.Model, nil
+}
+
+func assistFail(w http.ResponseWriter, err error) {
+	var bad errBadInput
+	if errors.As(err, &bad) {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	assistErr(w, err)
+}
+
 func (s *server) assistReview(w http.ResponseWriter, r *http.Request) {
 	if !s.assistReady(w) {
 		return
@@ -133,29 +169,12 @@ func (s *server) assistReview(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
-	media, notes, err := s.assistMedia(ctx, in.Media, 10)
+	out, notes, model, err := s.reviewPost(ctx, in)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+		assistFail(w, err)
 		return
 	}
-	ask := fmt.Sprintf("Brand: %s. Format: %s.", brandOf(in.Brand), clipStr(in.Format, 20))
-	if c := strings.TrimSpace(in.Caption); c != "" {
-		ask += "\nCaption it will go out with (check it matches the images):\n" + clipStr(c, 2200)
-	}
-	ans, err := s.Gemini.Generate(ctx, gemini.Ask{System: reviewSystem, Parts: append([]gemini.Part{gemini.Text(ask)}, media...), JSON: true, MaxOut: 2000})
-	if err != nil {
-		assistErr(w, err)
-		return
-	}
-	var out reviewOut
-	if err := gemini.JSONOut(ans.Text, &out); err != nil {
-		writeErr(w, http.StatusBadGateway, err.Error())
-		return
-	}
-	if out.Verdict != "ready" {
-		out.Verdict = "fix"
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"review": out, "notes": notes, "model": ans.Model, "privacy": freeTierNote})
+	writeJSON(w, http.StatusOK, map[string]any{"review": out, "notes": notes, "model": model, "privacy": freeTierNote})
 }
 
 // ---- captions ----
@@ -191,21 +210,11 @@ func (s *server) captionStyle(ctx context.Context, brand string) string {
 	return b.String()
 }
 
-func (s *server) assistCaption(w http.ResponseWriter, r *http.Request) {
-	if !s.assistReady(w) {
-		return
-	}
-	var in assistIn
-	if err := readJSON(w, r, &in, 64<<10); err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
-	defer cancel()
+// captionOptions asks Gemini for three caption options for a post.
+func (s *server) captionOptions(ctx context.Context, in assistIn) (captionOut, []gemini.Source, []string, string, error) {
 	media, notes, err := s.assistMedia(ctx, in.Media, 6)
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
+		return captionOut{}, nil, nil, "", errBadInput{err}
 	}
 	ask := fmt.Sprintf("Posting as: %s. Format: %s. Post title in our plan: %s.", brandOf(in.Brand), clipStr(in.Format, 20), clipStr(strings.TrimSpace(in.Title), 120))
 	if a := strings.TrimSpace(in.Angle); a != "" {
@@ -219,13 +228,11 @@ func (s *server) assistCaption(w http.ResponseWriter, r *http.Request) {
 	}
 	ans, err := s.Gemini.Generate(ctx, gemini.Ask{System: captionSystem + s.captionStyle(ctx, in.Brand), Parts: append([]gemini.Part{gemini.Text(ask)}, media...), JSON: true, Search: in.Search, MaxOut: 3000})
 	if err != nil {
-		assistErr(w, err)
-		return
+		return captionOut{}, nil, notes, "", err
 	}
 	var out captionOut
 	if err := gemini.JSONOut(ans.Text, &out); err != nil {
-		writeErr(w, http.StatusBadGateway, err.Error())
-		return
+		return captionOut{}, nil, notes, "", err
 	}
 	for i := range out.Options {
 		var tags []string
@@ -236,7 +243,26 @@ func (s *server) assistCaption(w http.ResponseWriter, r *http.Request) {
 		}
 		out.Options[i].Hashtags = tags
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"options": out.Options, "sources": ans.Sources, "notes": notes, "model": ans.Model, "privacy": freeTierNote})
+	return out, ans.Sources, notes, ans.Model, nil
+}
+
+func (s *server) assistCaption(w http.ResponseWriter, r *http.Request) {
+	if !s.assistReady(w) {
+		return
+	}
+	var in assistIn
+	if err := readJSON(w, r, &in, 64<<10); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	out, sources, notes, model, err := s.captionOptions(ctx, in)
+	if err != nil {
+		assistFail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"options": out.Options, "sources": sources, "notes": notes, "model": model, "privacy": freeTierNote})
 }
 
 // ---- voiceover ----
