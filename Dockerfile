@@ -1,5 +1,5 @@
 # Build a static Go binary, then ship it on a minimal distroless image (~12 MB, no shell).
-FROM golang:1.26-alpine AS build
+FROM golang:1.27-alpine AS build
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
