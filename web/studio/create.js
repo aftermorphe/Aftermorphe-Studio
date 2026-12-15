@@ -241,7 +241,7 @@ function previewPanel() {
     <div class="dgrid${pv.heightPt > pv.widthPt ? ' tall' : ''}">${pv.pages.map((pg, i) => `<button type="button" class="dthumb" data-ca="d-pvopen" data-i="${i}" aria-label="Slide ${i + 1}">${slideHTML(pv, pg)}<small>${i + 1}</small></button>`).join('')}</div></div>`;
 }
 function openSlide(i) {
-  const pv = DK.pv; if (!pv) return; i = Math.max(0, Math.min(pv.pages.length - 1, i)); DK.pvOpen = i;
+  const pv = DK.pv; if (!pv) return; i = Math.max(0, Math.min(pv.pages.length - 1, parseInt(i, 10) || 0)); DK.pvOpen = i;
   $('#sform').innerHTML = `<h3>Slide ${i + 1} of ${pv.pages.length}</h3><div class="full">${slideHTML(pv, pv.pages[i], true)}</div><div class="row"><button type="button" class="sbtn ghost" data-ca="d-pvnav" data-d="-1"${i ? '' : ' disabled'}>← Previous</button><button type="button" class="sbtn ghost" data-ca="d-pvnav" data-d="1"${i < pv.pages.length - 1 ? '' : ' disabled'}>Next →</button><button type="button" class="sbtn" data-pa="mclose">Close</button></div>`;
   $('#smodal').hidden = false; const f = $('#sform'); if (f) f.classList.add('wide');
 }

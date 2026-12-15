@@ -19,7 +19,8 @@ func (s *server) googleErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, google.ErrNotConnected):
 		writeErr(w, http.StatusConflict, err.Error())
 	case errors.As(err, &api):
-		s.Log.Warn("google api", "status", api.Status, "err", logStr(api.Message))
+		msg := strings.ReplaceAll(strings.ReplaceAll(api.Message, "\n", " "), "\r", " ")
+		s.Log.Warn("google api", "status", api.Status, "err", msg)
 		writeErr(w, http.StatusBadGateway, err.Error())
 	default:
 		msg := err.Error()

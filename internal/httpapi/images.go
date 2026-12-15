@@ -348,7 +348,8 @@ func (s *server) imagesErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, errImagesOff):
 		writeErr(w, http.StatusServiceUnavailable, err.Error())
 	case errors.As(err, &oe):
-		s.Log.Warn("openai images", "status", oe.Status, "err", logStr(oe.Message))
+		msg := strings.ReplaceAll(strings.ReplaceAll(oe.Message, "\n", " "), "\r", " ")
+		s.Log.Warn("openai images", "status", oe.Status, "err", msg)
 		writeErr(w, http.StatusBadGateway, err.Error())
 	case strings.HasPrefix(err.Error(), "openai:") || strings.Contains(err.Error(), "OpenAI"):
 		s.Log.Warn("openai images", "err", logErr(err))

@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -185,12 +186,12 @@ func main() {
 // healthcheck asks the running server for /health; the container's
 // HEALTHCHECK uses it, since the distroless image has no shell or curl.
 func healthcheck() int {
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "8080"
+	port := 8080
+	if p, err := strconv.Atoi(os.Getenv("PORT")); err == nil && p > 0 && p < 65536 {
+		port = p
 	}
 	c := &http.Client{Timeout: 3 * time.Second}
-	res, err := c.Get("http://127.0.0.1:" + port + "/health")
+	res, err := c.Get("http://127.0.0.1:" + strconv.Itoa(port) + "/health") // #nosec G704 -- loopback only, numeric port
 	if err != nil {
 		return 1
 	}
