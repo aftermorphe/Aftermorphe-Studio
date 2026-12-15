@@ -7,7 +7,7 @@ const P = window.AMP;
 const { esc, hd, api, toast, pill, fdt, clientNames } = P;
 const $ = s => document.querySelector(s);
 const render = () => P.render();
-const IG = { info: null, err: '', loading: false, confirm: '', busy: '' };
+const IG = { info: null, err: '', loading: false, confirm: '', busy: '', del: '', deleting: '' };
 const CP = { open: false, id: '', v: {}, lib: null, libFor: null, libErr: '', sel: [], busy: '' };
 const EC = { by: {}, media: '', slide: 2, busy: false, msg: '' }; // end card per brand
 const ST = { Idea: 'bg', Drafting: 'sky', Ready: 'lav', Scheduled: 'butter', Publishing: 'peach', Posted: 'sage', Failed: 'pink' };
@@ -48,7 +48,17 @@ function queueRow(p) {
   const conf = IG.confirm === p._id, busy = IG.busy === p._id;
   return `<div class="igrow">${m.length ? `<span class="igthumb">${thumb(m[0])}${m.length > 1 ? `<em>${m.length}</em>` : ''}</span>` : '<span class="igthumb empty">No media</span>'}
     <div class="igmain"><b>${esc(p.title || '(untitled)')}</b><small>${esc([p.format, when(p)].filter(Boolean).join(' · '))}</small>${p.notes ? `<p>${esc(p.notes.slice(0, 160))}${p.notes.length > 160 ? '…' : ''}</p>` : ''}${st === 'Failed' && p.error ? `<p class="igerr">${esc(p.error)}</p>` : ''}</div>
-    <div class="igacts">${pill(st, ST[st])}${p.link ? `<a class="sbtn ghost" href="${esc(p.link)}" target="_blank" rel="noopener">View ↗</a>` : ''}${st !== 'Posted' ? `<button type="button" class="sbtn ghost" data-ig="edit" data-id="${esc(p._id)}">Edit</button>${m.length && p.notes ? `<button type="button" class="sbtn${conf ? ' warn' : ''}${busy ? ' busy' : ''}" data-ig="publish" data-id="${esc(p._id)}"${IG.busy ? ' disabled' : ''}>${busy ? 'Publishing…' : conf ? 'Confirm: post publicly' : 'Publish now'}</button>` : ''}` : ''}</div></div>`;
+    <div class="igacts">${pill(st, ST[st])}${p.link ? `<a class="sbtn ghost" href="${esc(p.link)}" target="_blank" rel="noopener">View ↗</a>` : ''}${st !== 'Posted' ? `<button type="button" class="sbtn ghost" data-ig="edit" data-id="${esc(p._id)}">Edit</button>${m.length && p.notes ? `<button type="button" class="sbtn${conf ? ' warn' : ''}${busy ? ' busy' : ''}" data-ig="publish" data-id="${esc(p._id)}"${IG.busy ? ' disabled' : ''}>${busy ? 'Publishing…' : conf ? 'Confirm: post publicly' : 'Publish now'}</button>` : ''}` : ''}${st !== 'Publishing' ? `<button type="button" class="sbtn ${IG.del === p._id ? 'warn' : 'ghost igdel'}" data-ig="delete" data-id="${esc(p._id)}"${IG.deleting === p._id || IG.busy === p._id ? ' disabled' : ''} title="Delete this post">${IG.deleting === p._id ? 'Deleting…' : IG.del === p._id ? 'Confirm delete' : 'Delete'}</button>` : ''}</div></div>`;
+}
+
+async function delPost(id) {
+  IG.deleting = id; render();
+  try {
+    await api('DELETE', '/api/c/posts/' + encodeURIComponent(id));
+    P.D().posts = P.D().posts.filter(p => p._id !== id);
+    toast('Post deleted.');
+  } catch (e) { toast(e.message); }
+  IG.deleting = ''; IG.del = ''; render();
 }
 
 function pInsta() {
@@ -216,6 +226,10 @@ document.addEventListener('click', e => {
   if (a === 'publish') {
     if (IG.confirm !== b.dataset.id) { IG.confirm = b.dataset.id; render(); setTimeout(() => { if (IG.confirm === b.dataset.id && !IG.busy) { IG.confirm = ''; render(); } }, 5000); return; }
     return publish(b.dataset.id);
+  }
+  if (a === 'delete') {
+    if (IG.del !== b.dataset.id) { IG.del = b.dataset.id; render(); setTimeout(() => { if (IG.del === b.dataset.id && !IG.deleting) { IG.del = ''; render(); } }, 5000); return; }
+    return delPost(b.dataset.id);
   }
   if (a === 'ec-import') {
     EC.busy = true; EC.msg = ''; render();

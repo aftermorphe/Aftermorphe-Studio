@@ -127,6 +127,18 @@ func (s *server) collUpdate(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *server) collDelete(w http.ResponseWriter, r *http.Request) {
+	if r.PathValue("key") == "posts" {
+		// A post Instagram is publishing right now can't be deleted: the
+		// publish would finish with nowhere to record the live link.
+		if recs, err := s.Coll.List("posts"); err == nil {
+			for _, p := range recs {
+				if p["_id"] == r.PathValue("id") && p["status"] == "Publishing" {
+					writeErr(w, http.StatusConflict, "This post is being published right now. Wait a moment, then try again.")
+					return
+				}
+			}
+		}
+	}
 	if err := s.Coll.Delete(r.Context(), r.PathValue("key"), r.PathValue("id")); err != nil {
 		s.collErr(w, err)
 		return
