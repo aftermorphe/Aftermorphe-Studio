@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math"
 	"net/http"
 	"sort"
@@ -14,26 +13,30 @@ import (
 
 	"github.com/aftermorphe/aftermorphe-studio/internal/coll"
 	"github.com/aftermorphe/aftermorphe-studio/internal/flows"
-	"github.com/aftermorphe/aftermorphe-studio/internal/gemini"
-	"github.com/aftermorphe/aftermorphe-studio/internal/google"
+	"github.com/aftermorphe/aftermorphe-studio/internal/leadgen"
 	"github.com/aftermorphe/aftermorphe-studio/internal/leads"
 )
 
 // Workflows: graphs of blocks saved in the "flows" collection, run by hand,
-// on a schedule (checked with the Instagram scheduler) or when a lead
-// arrives. Each run is logged in "flowruns". Blocks only act inside Studio
-// (leads, tasks) or email the admin; nothing is sent to other people.
+// on a schedule (checked with the Instagram scheduler), by a webhook or
+// when a lead arrives. Items flow from block to block; blocks with several
+// outputs (If, Route by value, Check emails…) send each item out of one of
+// them. Each run is logged in "flowruns". Emails to other people go out
+// only through an "Email them" block, as an Outbox draft or a queued send
+// that keeps to the admin's daily limit and skips unsubscribed people.
 
 type flowStep struct {
-	Node   string       `json:"node"`
-	Type   string       `json:"type"`
-	Name   string       `json:"name"`
-	In     int          `json:"in"`
-	Out    int          `json:"out"`
-	Ms     int64        `json:"ms"`
-	Err    string       `json:"err,omitempty"`
-	Note   string       `json:"note,omitempty"`
-	Sample []flows.Item `json:"sample,omitempty"`
+	Node   string         `json:"node"`
+	Type   string         `json:"type"`
+	Name   string         `json:"name"`
+	In     int            `json:"in"`
+	Out    int            `json:"out"`
+	Ports  map[string]int `json:"ports,omitempty"` // items out of each named output
+	Failed int            `json:"failed,omitempty"`
+	Ms     int64          `json:"ms"`
+	Err    string         `json:"err,omitempty"`
+	Note   string         `json:"note,omitempty"`
+	Sample []flows.Item   `json:"sample,omitempty"`
 }
 
 type flowRun struct {
@@ -62,6 +65,146 @@ func parseGraph(rec coll.Rec) (flows.Graph, error) {
 	return g, g.Check()
 }
 
+// outs are a block's results by output name ("" is the main output).
+type outs map[string][]flows.Item
+
+func (o outs) add(port string, its ...flows.Item) { o[port] = append(o[port], its...) }
+
+func (o outs) count() int {
+	n := 0
+	for _, v := range o {
+		n += len(v)
+	}
+	return n
+}
+
+// flowRT is one run's state, shared by its blocks.
+type flowRT struct {
+	s      *server
+	rec    coll.Rec
+	set    flows.Settings
+	val    *leadgen.Validator
+	extra  map[string]any // {{workflow}}, {{run}}
+	ai     int
+	leads  int
+	crawl  int
+	http   int
+	verify int
+	mu     sync.Mutex
+	optout map[string]bool
+	sent   map[string]bool // addresses already in the Outbox
+}
+
+func (rt *flowRT) name() string { return str(rt.rec["name"]) }
+
+// errLimit stops a block early without failing the run.
+type errLimit struct{ what string }
+
+func (e errLimit) Error() string { return e.what }
+
+// itemErr is a failure for one item; failed items follow the block's
+// "If it still fails" choice.
+type itemFn func(ctx context.Context, i int, it flows.Item) (port string, out []flows.Item, err error)
+
+// each runs fn on every item, workers at a time, keeping their order. It
+// retries failures (the block's Retries) and then stops the run, skips the
+// item or sends it out of the error output.
+func (rt *flowRT) each(ctx context.Context, n flows.Node, in []flows.Item, workers int, fn itemFn) (o outs, failed int, note string, err error) {
+	if workers < 1 {
+		workers = 1
+	}
+	type res struct {
+		port string
+		out  []flows.Item
+		err  error
+	}
+	results := make([]res, len(in))
+	retries := int(math.Max(0, math.Min(flows.MaxRetries, flows.Num(n, "retries"))))
+	var stop sync.Once
+	var stopped error
+	sem := make(chan struct{}, workers)
+	var wg sync.WaitGroup
+	cctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	for i, it := range in {
+		if cctx.Err() != nil {
+			break
+		}
+		sem <- struct{}{}
+		wg.Add(1)
+		go func(i int, it flows.Item) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			var r res
+			for try := 0; ; try++ {
+				if cctx.Err() != nil {
+					r.err = cctx.Err()
+					break
+				}
+				r.port, r.out, r.err = fn(cctx, i, it)
+				var lim errLimit
+				if r.err == nil || errors.As(r.err, &lim) || try >= retries || permanent(r.err) {
+					break
+				}
+				select {
+				case <-cctx.Done():
+				case <-time.After(time.Duration(2*(try+1)) * time.Second):
+				}
+			}
+			var lim errLimit
+			if errors.As(r.err, &lim) || (r.err != nil && flows.Str(n, "onError") == flows.ErrStop) {
+				stop.Do(func() { stopped = r.err; cancel() })
+			}
+			results[i] = r
+		}(i, it)
+	}
+	wg.Wait()
+	o = outs{}
+	var lim errLimit
+	if stopped != nil && !errors.As(stopped, &lim) {
+		return o, 0, "", stopped
+	}
+	for i, r := range results {
+		switch {
+		case r.err == nil:
+			o.add(r.port, r.out...)
+		case errors.As(r.err, &lim), errors.Is(r.err, context.Canceled):
+		default:
+			failed++
+			if flows.Str(n, "onError") == flows.ErrRoute {
+				e := flows.Copy(in[i])
+				e["error"] = r.err.Error()
+				o.add("error", e)
+			}
+			if note == "" {
+				note = "first failure: " + r.err.Error()
+			}
+		}
+	}
+	if stopped != nil {
+		note = strings.TrimSpace(stopped.Error() + ". " + note)
+	}
+	if ctx.Err() != nil {
+		return o, failed, note, ctx.Err()
+	}
+	return o, failed, note, nil
+}
+
+// permanent errors aren't worth retrying.
+func permanent(err error) bool {
+	var ns interface{ NotSetUp() bool }
+	if errors.As(err, &ns) {
+		return true
+	}
+	m := err.Error()
+	for _, w := range []string{"not set up", "isn't connected", "reconnect", "Connections", "no way to send", "doesn't look like"} {
+		if strings.Contains(m, w) {
+			return true
+		}
+	}
+	return false
+}
+
 // runFlow runs one workflow with the trigger's items and logs the run.
 func (s *server) runFlow(ctx context.Context, rec coll.Rec, start []flows.Item, why string) flowRun {
 	id := str(rec["_id"])
@@ -80,48 +223,77 @@ func (s *server) runFlow(ctx context.Context, rec coll.Rec, start []flows.Item, 
 		s.saveRun(ctx, rec, &run, t0)
 		return run
 	}
+	set := s.flowSettings(ctx)
+	rt := &flowRT{s: s, rec: rec, set: set, val: &leadgen.Validator{DNS: s.dns(), Rules: set.Rules()},
+		extra: map[string]any{"workflow": str(rec["name"]), "run": run.Started}}
 	order, _ := g.Order()
-	out := map[string][]flows.Item{order[0].ID: start}
-	budget := &flowBudget{}
-	last := 0
+	if t := order[0]; t.Type == "trigger.manual" && len(start) == 1 && len(start[0]) == 0 {
+		if its := flows.ParseItems(flows.Str(t, "items")); len(its) > 0 {
+			start = its
+		}
+	}
+	bufs := map[string]outs{order[0].ID: {"": start}}
+	ends := 0
+	failed := false
 	for _, n := range order[1:] {
 		var in []flows.Item
-		for _, from := range g.Inputs(n.ID) {
-			in = append(in, out[from]...)
+		for _, e := range g.InEdges(n.ID) {
+			in = append(in, bufs[e.From][e.Port]...)
 		}
 		if len(in) > flows.MaxItems {
 			in = in[:flows.MaxItems]
 		}
-		b, _ := flows.Find(n.Type)
-		st := flowStep{Node: n.ID, Type: n.Type, Name: b.Name, In: len(in)}
+		st := flowStep{Node: n.ID, Type: n.Type, Name: flows.Label(n), In: len(in)}
 		t := time.Now()
-		var res []flows.Item
-		if len(in) == 0 {
+		var o outs
+		switch {
+		case failed:
+			st.Note = "not run: an earlier block failed"
+			o = outs{}
+		case len(in) == 0:
 			st.Note = "nothing came in"
-		} else {
-			res, st.Note, err = s.runBlock(ctx, rec, n, in, budget)
+			o = outs{}
+		case n.Off:
+			st.Note = "turned off: items passed straight through"
+			o = outs{flows.Ports(n)[0]: in}
+		default:
+			o, st.Failed, st.Note, err = rt.block(ctx, n, in)
 		}
 		st.Ms = time.Since(t).Milliseconds()
-		st.Out = len(res)
-		for i := 0; i < len(res) && i < 3; i++ {
-			st.Sample = append(st.Sample, trimItem(res[i]))
+		st.Out = o.count()
+		if ps := flows.Ports(n); len(ps) > 1 || (len(ps) == 1 && ps[0] != "") {
+			st.Ports = map[string]int{}
+			for _, p := range ps {
+				st.Ports[p] = len(o[p])
+			}
 		}
-		out[n.ID] = res
-		last = len(res)
-		if err != nil {
+		for _, p := range flows.Ports(n) {
+			for i := 0; i < len(o[p]) && len(st.Sample) < 3; i++ {
+				st.Sample = append(st.Sample, trimItem(o[p][i]))
+			}
+		}
+		bufs[n.ID] = o
+		if !failed && err != nil {
 			st.Err = err.Error()
-			run.Steps = append(run.Steps, st)
-			run.Status, run.Err = "Failed", b.Name+": "+err.Error()
-			break
+			run.Status, run.Err = "Failed", flows.Label(n)+": "+err.Error()
+			failed = true
+		}
+		hasOut := false
+		for _, e := range g.Edges {
+			if e.From == n.ID {
+				hasOut = true
+			}
+		}
+		if !hasOut {
+			ends += st.Out
 		}
 		run.Steps = append(run.Steps, st)
-		if ctx.Err() != nil {
-			run.Status, run.Err = "Failed", "ran out of time"
-			break
+		if ctx.Err() != nil && !failed {
+			run.Status, run.Err, failed = "Failed", "ran out of time", true
 		}
 	}
-	run.Items = last
-	if run.Status == "Done" && last == 0 {
+	run.Items = ends
+	if run.Status == "Done" && ends == 0 {
 		run.Status = "Nothing to do"
 	}
 	s.saveRun(ctx, rec, &run, t0)
@@ -131,8 +303,15 @@ func (s *server) runFlow(ctx context.Context, rec coll.Rec, start []flows.Item, 
 func trimItem(it flows.Item) flows.Item {
 	o := flows.Item{}
 	for k, v := range it {
-		if t, ok := v.(string); ok && len(t) > 300 {
-			v = t[:300] + "…"
+		switch t := v.(type) {
+		case string:
+			if len(t) > 300 {
+				v = t[:300] + "…"
+			}
+		case map[string]any, []any:
+			if b, _ := json.Marshal(t); len(b) > 300 {
+				v = string(b[:300]) + "…"
+			}
 		}
 		o[k] = v
 	}
@@ -143,7 +322,7 @@ func (s *server) saveRun(ctx context.Context, rec coll.Rec, run *flowRun, t0 tim
 	run.Secs = math.Round(time.Since(t0).Seconds()*10) / 10
 	ctx = context.WithoutCancel(ctx)
 	steps, _ := json.Marshal(run.Steps)
-	for len(steps) > 30000 && len(run.Steps) > 0 { // keep the log inside Notion's field
+	if len(steps) > 30000 { // keep the log inside Notion's field
 		for i := range run.Steps {
 			run.Steps[i].Sample = nil
 		}
@@ -174,305 +353,25 @@ func (s *server) saveRun(ctx context.Context, rec coll.Rec, run *flowRun, t0 tim
 	}
 }
 
-type flowBudget struct{ ai, leads int }
-
-// runBlock runs one block on its items. note explains what it did.
-func (s *server) runBlock(ctx context.Context, rec coll.Rec, n flows.Node, in []flows.Item, b *flowBudget) (out []flows.Item, note string, err error) {
-	switch n.Type {
-	case "maps.search":
-		q := flows.Fill(flows.Str(n, "query"), in[0], nil)
-		max := int(flows.Num(n, "max"))
-		if max <= 0 || max > flows.MaxPlaces {
-			max = 20
-		}
-		noWeb, minR, minN := flows.Bool(n, "noWebsite"), flows.Num(n, "minRating"), flows.Num(n, "minReviews")
-		fetch := max
-		if noWeb {
-			fetch = flows.MaxPlaces // most results have a website: look further to find enough without
-		}
-		ps, err := s.Places.Search(ctx, q, fetch)
-		if err != nil {
-			return nil, "", err
-		}
-		for _, p := range ps {
-			if (noWeb && p.Website != "") || p.Rating < minR || p.Reviews < minN {
-				continue
-			}
-			out = append(out, flows.Item{"name": p.Name, "address": p.Address, "phone": p.Phone, "website": p.Website,
-				"rating": p.Rating, "reviews": p.Reviews, "maps": p.MapsURL, "placeId": p.ID})
-			if len(out) >= max {
-				break
-			}
-		}
-		return out, fmt.Sprintf("searched “%s”: %d found, %d kept", q, len(ps), len(out)), nil
-
-	case "filter":
-		f, op, v := flows.Str(n, "field"), flows.Str(n, "op"), flows.Str(n, "value")
-		for _, it := range in {
-			if flows.Keep(it, f, op, v) {
-				out = append(out, it)
-			}
-		}
-		return out, "", nil
-
-	case "limit":
-		k := int(flows.Num(n, "n"))
-		if k <= 0 {
-			k = 10
-		}
-		return in[:min(k, len(in))], "", nil
-
-	case "dedupe":
-		all, _ := s.Store.List()
-		names := map[string]bool{}
-		for _, l := range all {
-			for _, v := range []string{l.Company, l.Name} {
-				if v = normName(v); v != "" {
-					names[v] = true
-				}
-			}
-		}
-		for _, it := range in {
-			if _, dup := s.Store.FindDuplicate(str(it["email"]), str(it["phone"])); dup {
-				continue
-			}
-			if names[normName(str(it["name"]))] {
-				continue
-			}
-			out = append(out, it)
-		}
-		return out, fmt.Sprintf("%d already in Leads", len(in)-len(out)), nil
-
-	case "ai.write":
-		if !s.Gemini.Enabled() {
-			return nil, "", gemini.ErrNoKey
-		}
-		prompt, field := flows.Str(n, "prompt"), strings.TrimSpace(flows.Str(n, "field"))
-		if field == "" {
-			field = "message"
-		}
-		for i, it := range in {
-			if b.ai >= flows.MaxAI {
-				return out, fmt.Sprintf("stopped at %d: the limit per run", flows.MaxAI), nil
-			}
-			if i > 0 { // the free tier allows about 10 requests a minute
-				select {
-				case <-ctx.Done():
-					return out, "", ctx.Err()
-				case <-time.After(6500 * time.Millisecond):
-				}
-			}
-			b.ai++
-			ans, err := s.Gemini.Generate(ctx, gemini.Ask{
-				System: "You write short marketing text for Aftermorphe, a growth agency in Kolkata, India. Answer with only the text asked for: no preamble, no quotes, no notes.",
-				Parts:  []gemini.Part{gemini.Text(flows.Fill(prompt, it, nil))}, MaxOut: 800})
-			if err != nil {
-				return out, "", err
-			}
-			o := flows.Item{}
-			for k, v := range it {
-				o[k] = v
-			}
-			o[field] = strings.TrimSpace(ans.Text)
-			out = append(out, o)
-		}
-		return out, "", nil
-
-	case "lead.add":
-		added := 0
-		for _, it := range in {
-			if b.leads >= flows.MaxLeads {
-				return out, fmt.Sprintf("stopped at %d: the limit per run", flows.MaxLeads), nil
-			}
-			name := strings.TrimSpace(str(it["name"]))
-			if name == "" {
-				continue
-			}
-			if _, dup := s.Store.FindDuplicate(str(it["email"]), str(it["phone"])); dup {
-				continue
-			}
-			l := leads.Lead{Name: name, Company: firstNonEmpty(str(it["company"]), name), Phone: str(it["phone"]), Email: str(it["email"]),
-				Website: str(it["website"]), City: str(it["city"]), Service: flows.Str(n, "service"), Temp: flows.Str(n, "temp"),
-				Source: "Cold outreach", Campaign: str(rec["name"]), Tags: []string{"workflow"}, Notes: flows.Fill(flows.Str(n, "notes"), it, nil)}
-			saved, err := s.Store.Create(ctx, l, "Workflow: "+str(rec["name"]))
-			if err != nil {
-				return out, "", err
-			}
-			b.leads++
-			added++
-			o := flows.Item{}
-			for k, v := range it {
-				o[k] = v
-			}
-			o["leadId"] = saved.ID
-			out = append(out, o)
-		}
-		return out, fmt.Sprintf("%d added", added), nil
-
-	case "task.add":
-		due := time.Now().In(ist).AddDate(0, 0, int(flows.Num(n, "due"))).Format("2006-01-02")
-		for _, it := range in {
-			r, err := s.Coll.Create(ctx, "tasks", coll.Rec{"title": flows.Fill(flows.Str(n, "title"), it, nil), "due": due,
-				"priority": flows.Str(n, "priority"), "notes": flows.Fill(flows.Str(n, "notes"), it, nil)})
-			if err != nil {
-				return out, "", err
-			}
-			o := flows.Item{}
-			for k, v := range it {
-				o[k] = v
-			}
-			o["taskId"] = str(r["_id"])
-			out = append(out, o)
-		}
-		return out, "", nil
-
-	case "report":
-		days := int(flows.Num(n, "days"))
-		if days <= 0 {
-			days = 7
-		}
-		text, subject := s.flowReport(ctx, days)
-		return []flows.Item{{"subject": subject, "report": text}}, "", nil
-
-	case "email.me":
-		if s.AdminEmail == "" {
-			return nil, "", errors.New("Studio has no admin email to send to")
-		}
-		extra := map[string]any{"count": len(in), "workflow": str(rec["name"])}
-		subject := strings.TrimSpace(flows.Fill(flows.Str(n, "subject"), in[0], extra))
-		var body strings.Builder
-		if intro := flows.Fill(flows.Str(n, "intro"), in[0], extra); strings.TrimSpace(intro) != "" {
-			body.WriteString(intro + "\n\n")
-		}
-		for _, it := range in {
-			body.WriteString(strings.TrimSpace(flows.Fill(flows.Str(n, "each"), it, extra)) + "\n\n")
-			if body.Len() > flows.MaxEmailLen {
-				body.WriteString("…and more in Studio.\n")
-				break
-			}
-		}
-		body.WriteString("— Sent by the “" + str(rec["name"]) + "” workflow in Aftermorphe Studio.")
-		if err := s.sendAdmin(ctx, subject, body.String()); err != nil {
-			return nil, "", err
-		}
-		return in, "sent to " + s.AdminEmail, nil
-	}
-	return nil, "", fmt.Errorf("Studio can't run %q blocks", n.Type)
-}
-
 func normName(s string) string {
 	return strings.Join(strings.Fields(strings.ToLower(s)), " ")
-}
-
-// sendAdmin emails the admin and reports whether it went (alert doesn't).
-func (s *server) sendAdmin(ctx context.Context, subject, body string) error {
-	if s.Mailer != nil {
-		return s.Mailer.Send(ctx, s.AdminEmail, subject, body)
-	}
-	if s.Google.Configured() {
-		_, err := s.Google.SendEmail(ctx, google.Email{To: []string{s.AdminEmail}, Subject: subject, Body: body, FromName: "Aftermorphe Studio"})
-		return err
-	}
-	return errors.New("no way to send email: connect Gmail or set up SMTP")
-}
-
-// flowReport writes a plain-text Instagram and ads summary.
-func (s *server) flowReport(ctx context.Context, days int) (text, subject string) {
-	until := time.Now()
-	since := until.AddDate(0, 0, -days)
-	var b strings.Builder
-	period := fmt.Sprintf("%s – %s", since.In(ist).Format("2 Jan"), until.In(ist).Format("2 Jan 2006"))
-	b.WriteString("Aftermorphe · last " + fmt.Sprint(days) + " days (" + period + ")\n\n")
-	if ig := s.Keys.Get("meta", "account"); ig != "" && s.Meta.Configured() {
-		t, err := s.Meta.AccountTotals(ctx, ig, since, until)
-		b.WriteString("INSTAGRAM\n")
-		if err != nil {
-			b.WriteString("Couldn't read Instagram: " + err.Error() + "\n")
-		} else {
-			labels := map[string]string{"reach": "Accounts reached", "views": "Views", "accounts_engaged": "Accounts engaged", "total_interactions": "Interactions",
-				"profile_views": "Profile visits", "website_clicks": "Website taps", "likes": "Likes", "comments": "Comments", "saves": "Saves", "shares": "Shares", "follows_and_unfollows": "Net follows"}
-			keys := make([]string, 0, len(t))
-			for k := range t {
-				keys = append(keys, k)
-			}
-			sort.Strings(keys)
-			for _, k := range keys {
-				l := labels[k]
-				if l == "" {
-					l = k
-				}
-				b.WriteString(fmt.Sprintf("%-18s %s\n", l+":", flows.ValueText(math.Round(t[k]))))
-			}
-		}
-		b.WriteString("\n")
-	}
-	if act := s.Keys.Get("meta", "adAccount"); act != "" && s.Meta.Configured() {
-		preset := map[int]string{7: "7", 14: "14", 30: "30"}[days]
-		if preset == "" {
-			preset = "7"
-		}
-		tr, err := s.Meta.Manage(ctx, act, preset)
-		b.WriteString("ADS\n")
-		if err != nil {
-			b.WriteString("Couldn't read ads: " + err.Error() + "\n")
-		} else {
-			var spend, imp, clk float64
-			res := map[string]float64{}
-			for _, c := range tr.Campaigns {
-				spend, imp, clk = spend+c.Spend, imp+c.Impr, clk+c.Clicks
-				if c.Results > 0 {
-					res[c.ResultType] += c.Results
-				}
-			}
-			b.WriteString(fmt.Sprintf("Spend:             %s %s\nImpressions:       %s\nLink clicks:       %s\n", tr.Currency, flows.ValueText(math.Round(spend)), flows.ValueText(imp), flows.ValueText(clk)))
-			for k, v := range res {
-				b.WriteString(fmt.Sprintf("%-18s %s\n", k+":", flows.ValueText(v)))
-			}
-			type cs struct {
-				name  string
-				spend float64
-			}
-			var top []cs
-			for _, c := range tr.Campaigns {
-				if c.Spend > 0 {
-					top = append(top, cs{c.Name, c.Spend})
-				}
-			}
-			sort.Slice(top, func(i, j int) bool { return top[i].spend > top[j].spend })
-			if len(top) > 0 {
-				b.WriteString("Top campaigns:\n")
-				for _, c := range top[:min(3, len(top))] {
-					b.WriteString(fmt.Sprintf("  • %s — %s %s\n", c.name, tr.Currency, flows.ValueText(math.Round(c.spend))))
-				}
-			}
-		}
-		b.WriteString("\n")
-	}
-	if !s.Meta.Configured() {
-		b.WriteString("Meta isn't connected, so there are no Instagram or ads numbers.\n")
-	}
-	ls, _ := s.Store.List()
-	n := 0
-	for _, l := range ls {
-		if l.CreatedAt.After(since) {
-			n++
-		}
-	}
-	b.WriteString(fmt.Sprintf("LEADS\nNew leads: %d\n", n))
-	return b.String(), "Aftermorphe report · " + period
 }
 
 // ---- HTTP ----
 
 func (s *server) flowBlocks(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"blocks": flows.Blocks, "maps": s.Places.Configured(), "gemini": s.Gemini.Enabled(),
-		"email": s.AdminEmail != "" && (s.Mailer != nil || s.Google.Configured()), "admin": s.AdminEmail})
+	set := s.flowSettings(r.Context())
+	provs := s.LLM.Providers()
+	writeJSON(w, http.StatusOK, map[string]any{"blocks": flows.Blocks, "common": flows.Common, "ops": flows.RuleOps(), "filters": flows.Filters,
+		"providers": provs, "aiDefault": s.defaultProvider(set), "maps": s.Places.Configured(), "gemini": s.Gemini.Enabled(),
+		"email": s.AdminEmail != "" && (s.Mailer != nil || s.Google.Configured()), "gmail": s.Google.Configured(), "admin": s.AdminEmail,
+		"verifier": s.Keys.Get("verifier", "key") != "", "slack": s.Keys.Get("slack", "webhook") != "", "telegram": s.Keys.Get("telegram", "token") != ""})
 }
 
 // flowCheck validates a graph before saving.
 func (s *server) flowCheck(w http.ResponseWriter, r *http.Request) {
 	var g flows.Graph
-	if err := readJSON(w, r, &g, 64<<10); err != nil {
+	if err := readJSON(w, r, &g, 128<<10); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -555,14 +454,15 @@ func (s *server) flowRuns(w http.ResponseWriter, r *http.Request) {
 
 // ---- triggers ----
 
-// runDueFlows runs the scheduled workflows whose time has come. Called with
-// the Instagram scheduler (every minute while an instance runs, and by
-// Cloud Scheduler).
+// runDueFlows sends queued outreach emails, then runs the scheduled
+// workflows whose time has come. Called with the Instagram scheduler
+// (every minute while an instance runs, and by Cloud Scheduler).
 func (s *server) runDueFlows(ctx context.Context) (ran int) {
 	if !s.flowMu.TryLock() {
 		return 0
 	}
 	defer s.flowMu.Unlock()
+	s.sendQueued(ctx)
 	_ = s.Coll.Fresh(ctx, "flows", 30*time.Second)
 	recs, err := s.Coll.List("flows")
 	if err != nil {
@@ -596,9 +496,16 @@ func (s *server) runDueFlows(ctx context.Context) (ran int) {
 
 func leadItem(l leads.Lead) flows.Item {
 	it := flows.Item{"leadId": l.ID, "name": l.Name, "company": l.Company, "email": l.Email, "phone": l.Phone, "instagram": l.Instagram,
-		"website": l.Website, "city": l.City, "country": l.Country, "service": l.Service, "source": l.Source, "notes": l.Notes, "goals": l.Goals}
+		"website": l.Website, "city": l.City, "country": l.Country, "service": l.Service, "source": l.Source, "notes": l.Notes, "goals": l.Goals,
+		"status": l.Stage, "temp": l.Temp, "tags": strings.Join(l.Tags, ", "), "nextAction": l.NextAction, "next": l.Next}
 	if l.Budget != nil {
 		it["budget"] = *l.Budget
+	}
+	if !l.CreatedAt.IsZero() {
+		it["daysOld"] = math.Floor(time.Since(l.CreatedAt).Hours() / 24)
+	}
+	if !l.EditedAt.IsZero() {
+		it["daysQuiet"] = math.Floor(time.Since(l.EditedAt).Hours() / 24)
 	}
 	return it
 }

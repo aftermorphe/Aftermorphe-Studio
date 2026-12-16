@@ -29,8 +29,10 @@ import (
 	"github.com/aftermorphe/aftermorphe-studio/internal/google"
 	"github.com/aftermorphe/aftermorphe-studio/internal/imagegen"
 	"github.com/aftermorphe/aftermorphe-studio/internal/integrations"
+	"github.com/aftermorphe/aftermorphe-studio/internal/leadgen"
 	"github.com/aftermorphe/aftermorphe-studio/internal/leads"
 	"github.com/aftermorphe/aftermorphe-studio/internal/ledger"
+	"github.com/aftermorphe/aftermorphe-studio/internal/llm"
 	"github.com/aftermorphe/aftermorphe-studio/internal/meta"
 	"github.com/aftermorphe/aftermorphe-studio/internal/ratelimit"
 )
@@ -64,7 +66,13 @@ type Deps struct {
 	// that are due (0: never; the cron link still works).
 	SchedulerEvery time.Duration
 	Log            *slog.Logger
-	FXBase         string // exchange-rate API base (tests only)
+	FXBase         string           // exchange-rate API base (tests only)
+	LLM            *llm.Client      // AI for workflow blocks (OpenAI, Gemini, Claude, OpenRouter, custom); nil: built from Keys
+	Fetch          *leadgen.Fetcher // reads websites for workflows; nil: public addresses only
+	DNS            leadgen.Resolver // email checks; nil: the system resolver
+	VerifierBase   string           // tests only
+	TelegramBase   string           // tests only
+	SlackHost      string           // tests only
 }
 
 type server struct {
@@ -105,6 +113,10 @@ type server struct {
 	anCache     sync.Map   // analytics by range
 	embeds      embedCache // search-by-meaning vectors
 	igNames     sync.Map   // Instagram account ID -> @username
+	fetchOnce   sync.Once
+	fetch       *leadgen.Fetcher
+	fastAI      bool       // tests: no spacing between Gemini calls
+	sendMu      sync.Mutex // one Outbox send at a time
 }
 
 // New returns the root handler.
@@ -126,6 +138,9 @@ func New(d Deps) (http.Handler, error) {
 	}
 	if d.Razorpay == nil {
 		d.Razorpay = &razorpay.Client{KeyID: d.Keys.Getter("razorpay", "keyId"), KeySecret: d.Keys.Getter("razorpay", "keySecret"), WebhookSecret: d.Keys.Getter("razorpay", "webhookSecret")}
+	}
+	if d.LLM == nil {
+		d.LLM = &llm.Client{Keys: d.Keys.Get, Gemini: d.Gemini}
 	}
 	if d.Places == nil {
 		d.Places = &places.Client{Key: d.Keys.Getter("maps", "key")}
@@ -176,6 +191,9 @@ func New(d Deps) (http.Handler, error) {
 	mux.HandleFunc("GET /api/public/inv/{id}/{sig}/qr/{qr}", s.invQRImage)
 	mux.HandleFunc("POST /api/public/razorpay/webhook", s.razorpayWebhook)
 	mux.HandleFunc("GET /i/{id}/{sig}", s.invPage)
+	mux.HandleFunc("GET /u/{tok}", s.unsubscribe)  // outreach unsubscribe page
+	mux.HandleFunc("POST /u/{tok}", s.unsubscribe) // its button, and mail apps' one-click unsubscribe
+	mux.HandleFunc("POST /hook/{id}/{sig}", s.flowHook)
 	mux.HandleFunc("GET /a/{token}", s.auditPublic)
 	mux.HandleFunc("GET /a/{token}/thumb/{id}", s.auditThumb)
 	mux.HandleFunc("POST /a/{token}/request", s.auditRequest)
@@ -269,6 +287,12 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("POST /api/flows/check", s.flowCheck)
 	api.HandleFunc("POST /api/flows/{id}/run", s.flowRunNow)
 	api.HandleFunc("GET /api/flows/{id}/runs", s.flowRuns)
+	api.HandleFunc("GET /api/flows/{id}/hook", s.flowHookLink)
+	api.HandleFunc("GET /api/flows/settings", s.flowSettingsGet)
+	api.HandleFunc("PUT /api/flows/settings", s.flowSettingsPut)
+	api.HandleFunc("GET /api/outbox", s.outboxGet)
+	api.HandleFunc("POST /api/outbox/act", s.outboxAct)
+	api.HandleFunc("POST /api/outbox/optout", s.optoutAdd)
 	api.HandleFunc("POST /api/ads/change", s.adsChange)
 	api.HandleFunc("GET /api/ads/prospect", s.adsProspect)
 	api.HandleFunc("GET /api/ig/thumb/{id}", s.igThumbGet)

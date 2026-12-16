@@ -92,9 +92,21 @@ Studio connects to one Google account (the agency's). In **Connections → Conne
 
 What it does: send email from Gmail (lead drawer, client and invoice forms, with templates), schedule calls with Meet links (invites sent, logged on the lead), list upcoming meetings on Home, keep files in an "Aftermorphe Studio" Drive folder (Files page), and export any table to a new Google Sheet.
 
-Scopes: `gmail.send`, `calendar.events`, `drive.file` (only files Studio created), plus `openid email`.
+Scopes: `gmail.send`, `calendar.events`, `drive.file` (only files Studio created), `spreadsheets` (workflows read and update the admin's own sheets), plus `openid email`. If Google was connected before the Sheets scope was added, reconnect it once in Connections.
 
 Setup (Google Cloud project): enable the Gmail, Calendar, Drive and Sheets APIs; configure the OAuth consent screen (External, In production); create an OAuth client of type Web application with redirect URI `<PUBLIC_URL>/api/google/callback`. Then set `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` (secret) and `GOOGLE_TOKEN_SECRET=GOOGLE_TOKEN`, create that secret with any placeholder value, and give the service account Secret Version Manager on it.
+
+## Workflows (Automate → Workflows)
+
+Workflows are graphs of blocks: one start block (by hand, on a schedule, a webhook or a new lead) and steps that pass a list of items along. **If / else**, **Route by value** and **Check emails** have one output per outcome, and any step can send failures to an **Error** output (More settings → If it still fails), retry, or be turned off. Text settings take templates: `{{name}}`, `{{response.data.0.id}}`, with filters such as `{{name | title}}`, `{{email | default: none}}` or `{{siteText | truncate: 400}}`.
+
+- **Lead generation:** Read a Google Sheet → Find local businesses (one Maps search per row) → Remove duplicates → Read their website (homepage plus contact/about pages: emails, phones, social links) → Check emails (syntax, junk, disposable, null MX, MX/A records, role and free addresses; Valid, Review or Invalid) → Verify emails (optional, paid: NeverBounce, ZeroBounce, MillionVerifier or Hunter in Connections) → Score leads with AI (0–100, HOT/WARM/COLD, reason, opening line) → Save to a Google Sheet (update or add by a key column; creates the tab and headers) → Email them → Add to Leads. The **Lead machine** template wires all of it.
+- **AI blocks** use any provider set up in Connections (OpenAI, Gemini, Anthropic, OpenRouter or an OpenAI-compatible service); each block can pick its own provider and model.
+- **Outreach email** never goes straight from a workflow: “Email them” either drafts to the **Outbox** (approve, edit, send or discard there) or queues the email. Queued emails go out one at a time within the sending hours, up to the daily limit, with a Reply-To, a signature and a one-click unsubscribe link (`/u/…`, with `List-Unsubscribe`). Unsubscribed addresses, blocked domains and anyone emailed in the last 30 days are skipped.
+- **Workflow settings** (Workflows → Settings) hold everything blocks share: default AI and model, the business brief and ideal customer, HOT/WARM thresholds, sender name, reply-to, signature, unsubscribe line, daily limit, spacing and sending hours, email-check rules (role/free addresses, blocked domains, extra junk and disposable lists, minimum score) and per-run limits. Only the signed-in admin can change them; Claude's connector can't read or edit workflows, their settings or the Outbox.
+- **HTTP request** blocks call any public API (private and cloud-metadata addresses are refused). Keys go in Connections → Workflow secrets and are used as `{{secret.name}}`; run logs never show them.
+- **Webhook** workflows get a private signed link (shown in the start block after saving); POST a JSON object or list to start a run.
+- Runs are logged (Runs button) with items in and out of each output and a few sample items.
 
 ## Client projects
 

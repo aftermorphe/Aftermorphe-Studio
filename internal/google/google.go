@@ -32,6 +32,7 @@ var Scopes = []string{
 	"https://www.googleapis.com/auth/gmail.send",
 	"https://www.googleapis.com/auth/calendar.events",
 	"https://www.googleapis.com/auth/drive.file",
+	"https://www.googleapis.com/auth/spreadsheets", // workflows read and write the admin's own sheets
 }
 
 // ErrNotConnected means no Google account is connected yet.
@@ -317,6 +318,10 @@ type Email struct {
 	FromName  string `json:"-"`
 	Calendar  string `json:"-"`
 	CalMethod string `json:"-"`
+	// ReplyTo sends replies to another address; Unsubscribe is a one-click
+	// unsubscribe link (List-Unsubscribe) for outreach mail.
+	ReplyTo     string `json:"-"`
+	Unsubscribe string `json:"-"`
 }
 
 func b64lines(s string) string {
@@ -420,6 +425,15 @@ func (c *Client) SendEmail(ctx context.Context, m Email) (string, error) {
 		b.WriteString("Cc: " + strings.Join(cc, ", ") + "\r\n")
 	}
 	b.WriteString("Subject: " + encodeSubject(m.Subject) + "\r\n")
+	if r := strings.TrimSpace(m.ReplyTo); r != "" {
+		if !validAddr(r) {
+			return "", fmt.Errorf("%q doesn't look like an email address", r)
+		}
+		b.WriteString("Reply-To: " + hdr(r) + "\r\n")
+	}
+	if u := strings.TrimSpace(m.Unsubscribe); strings.HasPrefix(u, "https://") || strings.HasPrefix(u, "http://") {
+		b.WriteString("List-Unsubscribe: <" + hdr(u) + ">\r\nList-Unsubscribe-Post: List-Unsubscribe=One-Click\r\n")
+	}
 	m.body(&b)
 	var out struct{ ID string }
 	err = c.callJSON(ctx, http.MethodPost, c.GmailURL+"/users/me/messages/send", map[string]string{"raw": base64.RawURLEncoding.EncodeToString([]byte(b.String()))}, &out)

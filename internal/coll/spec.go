@@ -5,6 +5,9 @@ package coll
 
 import "github.com/aftermorphe/aftermorphe-studio/internal/tz"
 
+// OutboxStatuses are the stages of an outreach email in the Outbox.
+var OutboxStatuses = []string{"Draft", "Queued", "Sent", "Failed", "Skipped", "Discarded"}
+
 // Kind is a field's Notion property type.
 type Kind string
 
@@ -226,6 +229,25 @@ var Specs = []Spec{
 		{Key: "started", Prop: "Started", Kind: Text, Max: 40}, {Key: "why", Prop: "Started by", Kind: Text, Max: 60},
 		{Key: "items", Prop: "Items", Kind: Number}, {Key: "secs", Prop: "Seconds", Kind: Number},
 		{Key: "log", Prop: "Steps (JSON)", Kind: Text, Max: 32000},
+	}},
+	{Key: "flowsettings", Title: "Workflow settings", Fields: []Field{
+		{Key: "title", Prop: "Name", Kind: Title, Max: 60}, {Key: "json", Prop: "Settings (JSON)", Kind: Text, Max: 20000},
+		{Key: "updated", Prop: "Updated", Kind: Text, Max: 40},
+	}},
+	{Key: "outbox", Title: "Outbox", Fields: []Field{
+		{Key: "subject", Prop: "Subject", Kind: Title, Max: 300}, {Key: "to", Prop: "To", Kind: Email},
+		{Key: "name", Prop: "Name", Kind: Text, Max: 160},
+		{Key: "status", Prop: "Status", Kind: Select, Options: OutboxStatuses},
+		{Key: "body", Prop: "Message", Kind: Text, Max: 10000},
+		{Key: "flow", Prop: "Workflow", Kind: Text, Max: 160}, {Key: "flowId", Prop: "Workflow ID", Kind: Text, Max: 60},
+		{Key: "lead", Prop: "Lead ID", Kind: Text, Max: 60},
+		{Key: "check", Prop: "Email check", Kind: Text, Max: 200},
+		{Key: "created", Prop: "Created", Kind: Text, Max: 40}, {Key: "sent", Prop: "Sent", Kind: Text, Max: 40},
+		{Key: "error", Prop: "Error", Kind: Text, Max: 500},
+	}},
+	{Key: "optouts", Title: "Unsubscribed", Fields: []Field{
+		{Key: "email", Prop: "Email", Kind: Title, Max: 200}, {Key: "at", Prop: "When", Kind: Text, Max: 40},
+		{Key: "why", Prop: "How", Kind: Text, Max: 200},
 	}},
 	{Key: "audits", Title: "Audits", Fields: []Field{
 		{Key: "title", Prop: "Audit", Kind: Title, Max: 160}, {Key: "client", Prop: "Client", Kind: Text, Max: 120},

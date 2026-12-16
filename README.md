@@ -21,6 +21,7 @@ The website and back office of **Aftermorphe**, a growth agency for AI ads, SEO,
 | **Audits** | ₹999 Instagram & Meta Ads audits: client link, read-only data pull or CSV upload, computed metrics, written analysis, report and deck |
 | **Money** | Invoices, quotations and proformas with GST (CGST/SGST/IGST, LUT), client pay links (UPI and Razorpay), part payments, ageing |
 | **Workspace** | Gmail, Calendar with Meet, Drive and Sheets; branded PowerPoint decks and carousels; skills library |
+| **Workflows** | Drag-and-drop automations with branches: Google Maps prospecting, website crawling, free email checks (MX, junk, disposable, role), optional paid verification, AI scoring with any provider (OpenAI, Gemini, Claude, OpenRouter, OpenAI-compatible), Google Sheets read and update, an Outbox for outreach drafts with daily limits and one-click unsubscribe, webhooks, Slack and Telegram |
 | **Claude connector** | MCP server with 29 tools; image results, posts and the Instagram queue appear as interactive cards in Claude |
 
 ## Architecture

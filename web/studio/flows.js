@@ -12,7 +12,9 @@ const render = () => {
   const n = at && document.getElementById('flcanvas'); if (n) { n.scrollLeft = at[0]; n.scrollTop = at[1]; }
 };
 const NW = 232, PORT_Y = 30; // node width, port height from the node's top
-const FL = { zoom: 1, list: null, blocks: null, info: {}, view: 'list', rec: null, g: null, sel: '', selEdge: -1, dirty: false, saving: false, running: false, runs: null, showRuns: false, lastRun: null, del: '', check: '', tpl: false, focusKey: '' };
+const FL = { zoom: 1, list: null, blocks: null, info: {}, view: 'list', tab: 'flows', rec: null, g: null, sel: '', selEdge: -1, dirty: false, saving: false, running: false, runs: null, showRuns: false, lastRun: null, del: '', check: '', tpl: false, focusKey: '', hook: '',
+  ob: null, obFilter: 'Draft', obSel: new Set(), obOpen: '', obBusy: false, set: null, setBusy: false };
+const ERR_ROUTE = 'Send to the error output';
 const STATUS = { Done: 'sage', Failed: 'pink', 'Nothing to do': 'bg' };
 const ICON = {
   hand: '<path d="M8 13V5.5a1.5 1.5 0 0 1 3 0V11"/><path d="M11 10.5V4.5a1.5 1.5 0 0 1 3 0V11"/><path d="M14 10.5V6a1.5 1.5 0 0 1 3 0v7a6 6 0 0 1-6 6h-.5a6 6 0 0 1-5-2.7L3 13.5a1.5 1.5 0 0 1 2.4-1.8L8 14"/>',
@@ -27,30 +29,87 @@ const ICON = {
   check: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8 12l3 3 5-6"/>',
   chart: '<path d="M4 20V4M4 20h16"/><path d="M8 16v-4M12 16V8M16 16v-6"/>',
   mail: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M3 7l9 6 9-6"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  table: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M3 15h18M9 4v16"/>',
+  globe: '<circle cx="12" cy="12" r="8.5"/><path d="M3.5 12h17M12 3.5c2.5 2.5 3.5 5.5 3.5 8.5s-1 6-3.5 8.5c-2.5-2.5-3.5-5.5-3.5-8.5s1-6 3.5-8.5z"/>',
+  code: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/>',
+  branch: '<circle cx="6" cy="5" r="2"/><circle cx="6" cy="19" r="2"/><circle cx="18" cy="9" r="2"/><path d="M6 7v10M18 11c0 4-6 3-11.5 6.5"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>',
+  sort: '<path d="M7 4v16M4 17l3 3 3-3M17 20V4M14 7l3-3 3 3"/>',
+  shield: '<path d="M12 3l7 3v5c0 5-3 8.5-7 10-4-1.5-7-5-7-10V6z"/><path d="M9 12l2 2 4-4"/>',
+  phone: '<path d="M6 3h3l2 5-2.5 1.5a11 11 0 0 0 6 6L16 13l5 2v3a3 3 0 0 1-3 3A16 16 0 0 1 3 6a3 3 0 0 1 3-3z"/>',
+  target: '<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.5"/>',
+  image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="2"/><path d="M21 16l-5-5-9 9"/>',
+  chat: '<path d="M4 18l1.5-4A7.5 7.5 0 1 1 9 18.5z"/>',
+  bell: '<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4z"/><path d="M10 20a2 2 0 0 0 4 0"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>',
 };
 const ic = n => `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICON[n] || ''}</svg>`;
 const blk = t => (FL.blocks || []).find(b => b.type === t) || { name: t, fields: [], color: 'bg', icon: '' };
 const uid = () => 'n' + Math.random().toString(36).slice(2, 8);
-const cfgv = (n, k) => { const v = (n.cfg || {})[k]; if (v !== undefined && v !== '' && v !== null) return v; const f = blk(n.type).fields.find(x => x.key === k); return f ? f.default : undefined; };
+const fieldsOf = n => (blk(n.type).fields || []).concat(blk(n.type).trigger ? [] : (FL.info.common || []));
+const cfgv = (n, k) => { const v = (n.cfg || {})[k]; if (v !== undefined && v !== '' && v !== null) return v; const f = fieldsOf(n).find(x => x.key === k); return f ? f.default : undefined; };
+// portsOf mirrors the server: named outputs, Route-by-value's values, and
+// an error output when the block sends failures there.
+function portsOf(n) {
+  const b = blk(n.type); let ps;
+  if (n.type === 'switch') { ps = String(cfgv(n, 'values') || '').split(',').map(x => x.trim()).filter(Boolean); ps.push('other'); }
+  else ps = (b.ports && b.ports.length) ? b.ports.slice() : [''];
+  if (!b.trigger && cfgv(n, 'onError') === ERR_ROUTE) ps.push('error');
+  return ps;
+}
+const PORT_TONE = { valid: 'ok', yes: 'ok', HOT: 'ok', review: 'mid', WARM: 'mid', invalid: 'bad', no: 'bad', error: 'bad', COLD: 'bad' };
+const portLabel = p => p === '' ? '' : p === 'yes' ? 'Yes' : p === 'no' ? 'No' : p === 'other' ? 'Other' : p === 'error' ? 'Error' : p.charAt(0).toUpperCase() + p.slice(1);
 
 // ---------------- templates ----------------
 const TPL = [
+  { name: 'Lead machine', blurb: 'Reads cities and niches from your Google Sheet, finds businesses on Maps, reads their websites, checks every email (format, junk, mail servers), scores each one with AI, saves all of it to your sheet, drafts personal emails for the best in the Outbox and adds them to Leads.', icon: 'target', color: 'mint',
+    g: { nodes: [
+      { id: 'a', type: 'trigger.schedule', x: 40, y: 40, cfg: { mode: 'On days', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], time: '08:00' } },
+      { id: 'b', type: 'sheets.read', x: 310, y: 40, cfg: { sheet: '', tab: 'Searches', rules: 'Done | is empty |', max: 10 } },
+      { id: 'c', type: 'maps.search', x: 580, y: 40, cfg: { query: '{{Niche}} in {{City}}', max: 20, noWebsite: false, minRating: 4, minReviews: 20 } },
+      { id: 'd', type: 'dedupe', x: 850, y: 40, cfg: { key: '{{placeId}}', leads: true } },
+      { id: 'e', type: 'web.crawl', x: 40, y: 270, cfg: { pages: 3 } },
+      { id: 'f', type: 'email.validate', x: 310, y: 270, cfg: {} },
+      { id: 'g', type: 'ai.score', x: 580, y: 270, cfg: { opener: true } },
+      { id: 'h', type: 'sheets.write', x: 850, y: 270, cfg: { sheet: '', tab: 'Leads', mode: 'Update or add', key: 'Key' } },
+      { id: 'i', type: 'if', x: 40, y: 520, cfg: { rules: 'score | at least | 60' } },
+      { id: 'j', type: 'set', x: 310, y: 520, cfg: { fields: 'firstName = {{email | email_name}}' } },
+      { id: 'k', type: 'email.send', x: 580, y: 520, cfg: { mode: 'Draft (Outbox)', subject: 'Quick idea for {{name}}\n{{name}}: more bookings from Google?', body: 'Hi {{firstName | default: there}},\n\n{{opener}}\n\nWe help businesses like yours turn Google reviews into bookings with a fast website and simple ads. I put together two ideas for {{name}} around {{painPoint}}.\n\nWorth a 15-minute call this week?' } },
+      { id: 'l', type: 'lead.add', x: 850, y: 520, cfg: { temp: 'From score', notes: '{{why}}\n\nOpener: {{opener}}\nEmail check: {{emailStatus}} ({{emailReasons}})\nGoogle Maps: {{maps}}' } },
+      { id: 'm', type: 'email.me', x: 850, y: 760, cfg: { subject: '{{count}} new leads drafted in the Outbox', intro: 'Check and approve them in Workflows → Outbox:', each: '{{name}} · {{tier}} {{score}} · {{email}}\n{{why}}' } },
+      { id: 'n', type: 'sheets.write', x: 310, y: 760, cfg: { sheet: '', tab: 'Check by hand', columns: 'Key = {{placeId}}\nBusiness = {{name}}\nEmail = {{email}}\nWhy = {{emailReasons}}\nPhone = {{phone}}\nWebsite = {{website}}\nMaps = {{maps}}' } },
+      { id: 'o', type: 'phone.format', x: 40, y: 760, cfg: {} },
+      { id: 'p', type: 'sheets.write', x: 580, y: 760, cfg: { sheet: '', tab: 'No email', columns: 'Key = {{placeId}}\nBusiness = {{name}}\nPhone = {{phone}}\nWhatsApp = {{whatsapp}}\nRating = {{rating}}\nReviews = {{reviews}}\nMaps = {{maps}}' } }],
+      edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }, { from: 'c', to: 'd' }, { from: 'd', to: 'e' }, { from: 'e', to: 'f' },
+        { from: 'f', port: 'valid', to: 'g' }, { from: 'g', to: 'h' }, { from: 'h', to: 'i' }, { from: 'i', port: 'yes', to: 'j' }, { from: 'j', to: 'k' }, { from: 'k', to: 'l' }, { from: 'l', to: 'm' },
+        { from: 'f', port: 'review', to: 'n' }, { from: 'f', port: 'invalid', to: 'o' }, { from: 'o', to: 'p' }] } },
+  { name: 'Follow up quiet leads', blurb: 'Every weekday at 10: leads you contacted 3+ days ago with no change get a short AI follow-up drafted in the Outbox, and a next step on the lead.', icon: 'mail', color: 'peach',
+    g: { nodes: [
+      { id: 'a', type: 'trigger.schedule', x: 40, y: 40, cfg: { mode: 'On days', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], time: '10:00' } },
+      { id: 'b', type: 'leads.find', x: 310, y: 40, cfg: { rules: 'status | equals | Contacted\ndaysQuiet | at least | 3\nemail | is not empty |', max: 20 } },
+      { id: 'c', type: 'ai.write', x: 580, y: 40, cfg: { prompt: 'Write a two-sentence, friendly follow-up email to {{name}} at {{company}}. We first reached out about {{service}}. Notes: {{notes}}. No pressure, one simple question at the end.', field: 'message' } },
+      { id: 'd', type: 'email.send', x: 40, y: 260, cfg: { mode: 'Draft (Outbox)', subject: 'Re: {{company}}', body: 'Hi {{name | first}},\n\n{{message}}', onlyValid: false } },
+      { id: 'e', type: 'lead.update', x: 310, y: 260, cfg: { next: 'Check for a reply', nextIn: 3, note: 'Follow-up drafted by workflow on {{today}}' } }],
+      edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }, { from: 'c', to: 'd' }, { from: 'd', to: 'e' }] } },
   { name: 'Find local businesses', blurb: 'Every weekday at 8: search Google Maps for businesses without a website, skip ones already in Leads, write an outreach message for each, add them to Leads and email you the list.', icon: 'pin', color: 'sage',
     g: { nodes: [
       { id: 'a', type: 'trigger.schedule', x: 40, y: 40, cfg: { days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], time: '08:00' } },
       { id: 'b', type: 'maps.search', x: 310, y: 40, cfg: { query: 'gyms in Ahmedabad', max: 20, noWebsite: true, minRating: 4 } },
       { id: 'c', type: 'dedupe', x: 580, y: 40, cfg: {} },
       { id: 'd', type: 'ai.write', x: 40, y: 250, cfg: {} },
-      { id: 'e', type: 'lead.add', x: 310, y: 250, cfg: {} },
-      { id: 'f', type: 'email.me', x: 580, y: 250, cfg: {} }],
-      edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }, { from: 'c', to: 'd' }, { from: 'd', to: 'e' }, { from: 'e', to: 'f' }] } },
-  { name: 'New lead follow-up', blurb: 'When a lead arrives: Gemini drafts a reply email, Studio adds a “Reply to …” task with the draft, and emails you the lead and the draft.', icon: 'funnel', color: 'sky',
+      { id: 'w', type: 'whatsapp.link', x: 310, y: 250, cfg: {} },
+      { id: 'e', type: 'lead.add', x: 580, y: 250, cfg: { notes: '{{message}}\n\nWhatsApp: {{whatsappLink}}\nGoogle Maps: {{maps}}' } },
+      { id: 'f', type: 'email.me', x: 580, y: 460, cfg: { each: '{{name}} · {{phone}}\n{{whatsappLink}}\n{{message}}' } }],
+      edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }, { from: 'c', to: 'd' }, { from: 'd', to: 'w' }, { from: 'w', to: 'e' }, { from: 'e', to: 'f' }] } },
+  { name: 'New lead follow-up', blurb: 'When a lead arrives: AI scores it and drafts a reply, Studio adds a “Reply to …” task with the draft, and pings you on Telegram.', icon: 'funnel', color: 'sky',
     g: { nodes: [
       { id: 'a', type: 'trigger.lead', x: 40, y: 40, cfg: {} },
-      { id: 'b', type: 'ai.write', x: 310, y: 40, cfg: { prompt: 'Write a warm, short reply email (under 120 words) to {{name}}, who contacted Aftermorphe, a growth agency, about {{service}}. Their message: {{notes}}. Thank them, show you understood what they need, and suggest a 15-minute call this week. Sign off as Sagnik, Aftermorphe.', field: 'draft' } },
-      { id: 'c', type: 'task.add', x: 580, y: 40, cfg: { title: 'Reply to {{name}}', due: 0, priority: 'High', notes: '{{email}} · {{phone}}\n\nDraft:\n{{draft}}' } },
-      { id: 'd', type: 'email.me', x: 580, y: 250, cfg: { subject: 'New lead: {{name}}', intro: '', each: '{{name}} · {{company}}\n{{email}} · {{phone}}\nAsked about: {{service}}\n\nTheir message:\n{{notes}}\n\nDraft reply:\n{{draft}}' } }],
-      edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }, { from: 'c', to: 'd' }] } },
+      { id: 's', type: 'ai.score', x: 310, y: 40, cfg: { use: 'name,company,service,budget,notes,goals,website,city', opener: false } },
+      { id: 'b', type: 'ai.write', x: 580, y: 40, cfg: { prompt: 'Write a warm, short reply email (under 120 words) to {{name}}, who contacted us about {{service}}. Their message: {{notes}}. Thank them, show you understood what they need, and suggest a 15-minute call this week.', field: 'draft' } },
+      { id: 'c', type: 'task.add', x: 40, y: 260, cfg: { title: 'Reply to {{name}} ({{tier}})', due: 0, priority: 'High', notes: '{{email}} · {{phone}}\n{{why}}\n\nDraft:\n{{draft}}' } },
+      { id: 'd', type: 'notify.chat', x: 310, y: 260, cfg: { to: 'Telegram', each: true, text: 'New lead: {{name}} · {{tier}} {{score}}\n{{service}} · {{email}}\n{{why}}' } }],
+      edges: [{ from: 'a', to: 's' }, { from: 's', to: 'b' }, { from: 'b', to: 'c' }, { from: 'c', to: 'd' }] } },
   { name: 'Weekly report', blurb: 'Every Monday at 9: @aftermorphe’s Instagram numbers, ad spend and results, and new leads for the last 7 days, emailed to you.', icon: 'chart', color: 'peach',
     g: { nodes: [
       { id: 'a', type: 'trigger.schedule', x: 40, y: 40, cfg: { days: ['Mon'], time: '09:00' } },
@@ -65,6 +124,7 @@ async function loadAll() {
   try {
     const [b, l] = await Promise.all([api('GET', '/api/flows/blocks'), api('GET', '/api/c/flows')]);
     FL.blocks = b.blocks; FL.info = b; FL.list = l;
+    if (!FL.ob) api('GET', '/api/outbox').then(r => { FL.ob = r; if (P.page() === 'flows' && FL.view !== 'edit') render(); }).catch(() => {});
   } catch (e) { FL.list = []; FL.blocks = FL.blocks || []; toast(e.message); }
   if (P.page() === 'flows') render();
 }
@@ -73,6 +133,8 @@ function summary(rec) {
   const t = (g.nodes || []).find(n => blk(n.type).trigger);
   if (!t) return 'No start block';
   if (t.type === 'trigger.lead') return 'When a new lead arrives';
+  if (t.type === 'trigger.webhook') return 'When another app calls its link';
+  if (t.type === 'trigger.schedule' && cfgv(t, 'mode') === 'Every few hours') return `Every ${cfgv(t, 'every')} h, ${cfgv(t, 'from')}–${cfgv(t, 'to')}`;
   if (t.type === 'trigger.schedule') {
     const d = cfgv(t, 'days') || [], tm = cfgv(t, 'time') || '';
     const days = d.length === 7 ? 'Every day' : d.join() === 'Mon,Tue,Wed,Thu,Fri' ? 'Weekdays' : d.join(', ');
@@ -83,7 +145,7 @@ function summary(rec) {
 // fit zooms so every block shows in the canvas.
 function fit() {
   const c = document.getElementById('flcanvas'); if (!c || !FL.g.nodes.length) return;
-  const maxX = Math.max(...FL.g.nodes.map(n => n.x + NW)) + 40, maxY = Math.max(...FL.g.nodes.map(n => n.y + 130)) + 40;
+  const maxX = Math.max(...FL.g.nodes.map(n => n.x + NW)) + 40, maxY = Math.max(...FL.g.nodes.map(n => n.y + Math.max(130, nodeH(n)))) + 40;
   FL.zoom = Math.max(0.6, Math.min(1, Math.floor(Math.min(c.clientWidth / maxX, c.clientHeight / maxY) * 20) / 20));
   render(); const n = document.getElementById('flcanvas'); if (n) { n.scrollLeft = 0; n.scrollTop = 0; }
 }
@@ -143,7 +205,7 @@ async function runNow(rec) {
 function listView() {
   const L = FL.list || [];
   const tpls = `<div class="fltpls">${TPL.map((t, i) => `<button type="button" class="fltpl" data-fl="tpl" data-i="${i}" style="--c:var(--${t.color})"><span class="flic">${ic(t.icon)}</span><b>${esc(t.name)}</b><small>${esc(t.blurb)}</small></button>`).join('')}</div>`;
-  let h = hd('Workflows', L.length ? String(L.length) : 'automations', 'Drag blocks, connect them, and Studio runs them by hand, on a schedule or when a lead arrives.', `<button type="button" class="sbtn" data-fl="new">+ New workflow</button>`);
+  let h = tabsHead(`<button type="button" class="sbtn" data-fl="new">+ New workflow</button>`);
   if (!L.length || FL.tpl) h += `<div class="spanel"><h2>${L.length ? 'Start from a template' : 'Start with a template'}</h2>${tpls}</div>`;
   if (!L.length) return h;
   h += `<div class="fllist">${L.map(r => {
@@ -158,38 +220,73 @@ function listView() {
 
 // ---------------- editor ----------------
 function nodeSummary(n) {
-  const c = k => cfgv(n, k);
+  const c = k => cfgv(n, k), cut = (v, k) => { v = String(v == null ? '' : v); return v.length > k ? v.slice(0, k) + '…' : v; };
+  const rules = () => String(c('rules') || '').split('\n').filter(l => l.includes('|')).map(l => l.split('|').map(x => x.trim()).filter(Boolean).join(' ')).join(c('rules') && /match:\s*any/i.test(c('rules')) ? ' or ' : ' and ');
+  const prov = () => { const id = c('provider') || FL.info.aiDefault, p = (FL.info.providers || []).find(x => x.id === id); return p ? p.name : id || 'AI'; };
+  let t = '';
   switch (n.type) {
-    case 'trigger.schedule': { const d = c('days') || []; return `${d.length === 7 ? 'Every day' : d.join() === 'Mon,Tue,Wed,Thu,Fri' ? 'Weekdays' : d.join(', ') || 'No days'} · ${c('time')}`; }
-    case 'trigger.lead': return 'Website, Studio or Claude';
-    case 'trigger.manual': return 'When you press Run now';
-    case 'maps.search': return `“${c('query')}” · up to ${c('max')}${c('noWebsite') ? ' · no website' : ''}`;
-    case 'filter': return `${c('field')} ${c('op')} ${['is empty', 'is not empty'].includes(c('op')) ? '' : c('value')}`;
-    case 'limit': return `First ${c('n')}`;
-    case 'dedupe': return 'Same phone, email or name';
-    case 'ai.write': return `→ {{${c('field')}}} · ${String(c('prompt') || '').slice(0, 60)}…`;
-    case 'lead.add': return `Service: ${c('service') || '—'} · ${c('temp')}`;
-    case 'task.add': return `“${c('title')}”`;
-    case 'report': return `Last ${c('days')} days`;
-    case 'email.me': return `To ${FL.info.admin || 'you'} · “${String(c('subject') || '').slice(0, 40)}”`;
+    case 'trigger.schedule': if (c('mode') === 'Every few hours') { t = `Every ${c('every')} h · ${c('from')}–${c('to')}`; break; } { const d = c('days') || []; t = `${d.length === 7 ? 'Every day' : d.join() === 'Mon,Tue,Wed,Thu,Fri' ? 'Weekdays' : d.join(', ') || 'No days'} · ${c('time')}`; } break;
+    case 'trigger.lead': t = 'Website, Studio or Claude'; break;
+    case 'trigger.manual': t = c('items') ? 'Run now · with test items' : 'When you press Run now'; break;
+    case 'trigger.webhook': t = 'POST JSON to its private link'; break;
+    case 'maps.search': t = `“${c('query')}” · up to ${c('max')}${c('noWebsite') ? ' · no website' : ''}${c('minRating') ? ' · ' + c('minRating') + '★+' : ''}`; break;
+    case 'sheets.read': t = `${c('sheet') ? 'Tab ' + (c('tab') || 'first') : '⚠ paste the sheet link'}${c('rules') ? ' · ' + rules() : ''}`; break;
+    case 'sheets.write': t = `${c('sheet') ? '' : '⚠ paste the sheet link · '}${c('mode') === 'Always add' ? 'Add to' : 'Update or add in'} “${c('tab')}”`; break;
+    case 'leads.find': t = rules() || 'All leads'; break;
+    case 'web.crawl': t = `{{${c('field')}}} + ${c('pages')} pages`; break;
+    case 'http.request': t = `${c('method')} ${cut(c('url'), 60)}`; break;
+    case 'filter': case 'if': t = rules(); break;
+    case 'switch': t = `By {{${c('field')}}}`; break;
+    case 'set': t = String(c('fields') || '').split('\n').map(l => l.split('=')[0].trim()).filter(Boolean).join(', '); break;
+    case 'split': t = `{{${c('field')}}} → {{${c('as')}}}`; break;
+    case 'limit': t = `First ${c('n')}`; break;
+    case 'sort': t = `${c('field')} · ${c('order')}`; break;
+    case 'wait': t = `${c('secs')} seconds`; break;
+    case 'dedupe': t = `Match ${c('key')}${c('leads') ? ' · and Leads' : ''}`; break;
+    case 'email.validate': t = 'MX, junk, disposable, role, free'; break;
+    case 'email.verify': t = `Up to ${c('max')} a run`; break;
+    case 'phone.format': t = `{{${c('field')}}} · ${c('country')}`; break;
+    case 'ai.write': t = `${prov()} → {{${c('field')}}} · ${cut(c('prompt'), 50)}`; break;
+    case 'ai.score': t = `${prov()} · 0–100, HOT/WARM/COLD${c('opener') ? ' + opener' : ''}`; break;
+    case 'ai.extract': t = `${prov()} → ` + String(c('fields') || '').split('\n').map(l => l.split('=')[0].trim()).filter(Boolean).join(', '); break;
+    case 'lead.add': t = `Service: ${c('service') || '—'} · ${c('temp')}`; break;
+    case 'lead.update': t = [c('status') !== 'Keep' && c('status'), c('temp') !== 'Keep' && c('temp'), c('next')].filter(Boolean).join(' · ') || 'Notes and tags'; break;
+    case 'task.add': t = `“${c('title')}”`; break;
+    case 'post.draft': t = `${c('format')} · Drafting`; break;
+    case 'email.send': t = `${String(c('mode')).startsWith('Send') ? '✉ Sends (queued)' : '📝 Drafts to Outbox'} · to ${c('to')}`; break;
+    case 'whatsapp.link': t = `wa.me link · {{${c('phone')}}}`; break;
+    case 'email.me': t = `To ${FL.info.admin || 'you'} · “${cut(c('subject'), 40)}”`; break;
+    case 'notify.chat': t = `${c('to')}${c('each') ? ' · one per item' : ''}`; break;
+    case 'report': t = `Last ${c('days')} days`; break;
   }
-  return '';
+  if (n.off) t = '⏸ Off · ' + t;
+  return t;
 }
+const stepOf = n => FL.lastRun && (FL.lastRun.steps || []).find(x => x.node === n.id);
 function runBadge(n) {
   const r = FL.lastRun; if (!r) return '';
-  const s = (r.steps || []).find(x => x.node === n.id); if (!s) return blk(n.type).trigger ? '<span class="flbadge ok">started</span>' : '';
+  const s = stepOf(n); if (!s) return blk(n.type).trigger ? '<span class="flbadge ok">started</span>' : '';
   if (s.err) return `<span class="flbadge bad" title="${esc(s.err)}">error</span>`;
-  return `<span class="flbadge${s.out ? ' ok' : ''}" title="${esc(s.note || '')}">${s.in} → ${s.out}</span>`;
+  return `<span class="flbadge${s.out ? ' ok' : ''}${s.failed ? ' bad' : ''}" title="${esc(s.note || '')}">${s.in} → ${s.out}${s.failed ? ` · ${s.failed} failed` : ''}</span>`;
 }
+const multi = n => { const p = portsOf(n); return p.length > 1 || p[0] !== ''; };
+const PORT_TOP = 46, PORT_STEP = 24;
+const nodeH = n => multi(n) ? Math.max(96, PORT_TOP + portsOf(n).length * PORT_STEP + 6) : 0;
 function nodeHTML(n) {
-  const b = blk(n.type), sel = FL.sel === n.id;
-  return `<div class="flnode${sel ? ' sel' : ''}${b.trigger ? ' trig' : ''}" data-node="${esc(n.id)}" style="left:${n.x}px;top:${n.y}px;--c:var(--${b.color || 'bg'})" tabindex="0" role="button" aria-label="${esc(b.name)} block">
+  const b = blk(n.type), sel = FL.sel === n.id, st = stepOf(n);
+  const ports = multi(n) ? portsOf(n).map((p, i) => `<span class="flpl ${PORT_TONE[p] || ''}" style="top:${PORT_TOP + i * PORT_STEP}px">${esc(portLabel(p))}${st && st.ports && st.ports[p] != null ? ` <i>${st.ports[p]}</i>` : ''}<span class="flport out" data-port="out" data-pn="${esc(p)}" title="Drag to connect the ${esc(portLabel(p))} items"></span></span>`).join('')
+    : '<span class="flport out" data-port="out" data-pn="" title="Drag to connect"></span>';
+  return `<div class="flnode${sel ? ' sel' : ''}${b.trigger ? ' trig' : ''}${n.off ? ' off' : ''}${multi(n) ? ' multi' : ''}" data-node="${esc(n.id)}" style="left:${n.x}px;top:${n.y}px;--c:var(--${b.color || 'bg'})${multi(n) ? `;min-height:${nodeH(n)}px` : ''}" tabindex="0" role="button" aria-label="${esc(n.name || b.name)} block">
     ${b.trigger ? '' : '<span class="flport in" data-port="in" title="Input"></span>'}
-    <div class="flnh"><span class="flic">${ic(b.icon)}</span><b>${esc(b.name)}</b>${runBadge(n)}</div>
-    <div class="flnb">${esc(nodeSummary(n))}</div>
-    <span class="flport out" data-port="out" title="Drag to connect"></span></div>`;
+    <div class="flnh"><span class="flic">${ic(b.icon)}</span><b>${esc(n.name || b.name)}</b>${b.outside ? '<span class="flout" title="Reaches outside Studio">↗</span>' : ''}${runBadge(n)}</div>
+    <div class="flnb">${esc(nodeSummary(n))}</div>${ports}</div>`;
 }
-const portXY = (n, side) => side === 'out' ? [n.x + NW, n.y + PORT_Y] : [n.x, n.y + PORT_Y];
+const portXY = (n, side, port) => {
+  if (side !== 'out') return [n.x, n.y + PORT_Y];
+  if (!multi(n)) return [n.x + NW, n.y + PORT_Y];
+  const i = Math.max(0, portsOf(n).indexOf(port || ''));
+  return [n.x + NW, n.y + PORT_TOP + i * PORT_STEP + 9];
+};
 function edgePath(a, b) {
   const [x1, y1] = a, [x2, y2] = b;
   if (x2 < x1 + 30 && Math.abs(y2 - y1) > 60) { // going back to the left: route through the gap between rows
@@ -203,30 +300,72 @@ function edgesSVG() {
   const byId = Object.fromEntries(FL.g.nodes.map(n => [n.id, n]));
   return FL.g.edges.map((e, i) => {
     const a = byId[e.from], b = byId[e.to]; if (!a || !b) return '';
-    const d = edgePath(portXY(a, 'out'), portXY(b, 'in'));
-    return `<g class="fledge${FL.selEdge === i ? ' sel' : ''}"><path d="${d}" class="flhit" data-edge="${i}"/><path d="${d}" class="flline"/></g>`;
+    const d = edgePath(portXY(a, 'out', e.port), portXY(b, 'in'));
+    return `<g class="fledge${FL.selEdge === i ? ' sel' : ''} ${PORT_TONE[e.port] || ''}"><path d="${d}" class="flhit" data-edge="${i}"/><path d="${d}" class="flline"/></g>`;
   }).join('') + (FL.link ? `<path d="${edgePath(FL.link.a, FL.link.b)}" class="flline temp"/>` : '');
 }
 function drawEdges() { const s = document.getElementById('fledges'); if (s) s.innerHTML = edgesSVG(); }
 function stageSize() {
-  const xs = FL.g.nodes.map(n => n.x + NW + 300), ys = FL.g.nodes.map(n => n.y + 400);
+  const xs = FL.g.nodes.map(n => n.x + NW + 300), ys = FL.g.nodes.map(n => n.y + 420);
   return [Math.max(1400, ...xs), Math.max(800, ...ys)];
 }
 function upstreamFields(id) {
   const seen = new Set(), out = new Set(), q = [id];
+  const keysOf = v => String(v || '').split('\n').map(l => l.split('=')[0].trim()).filter(Boolean);
   while (q.length) {
     const cur = q.shift();
-    FL.g.edges.filter(e => e.to === cur).forEach(e => { if (!seen.has(e.from)) { seen.add(e.from); q.push(e.from); const n = FL.g.nodes.find(x => x.id === e.from); if (n) { (blk(n.type).gives || []).forEach(f => out.add(f)); if (n.type === 'ai.write') out.add(cfgv(n, 'field')); } } });
+    FL.g.edges.filter(e => e.to === cur).forEach(e => {
+      if (seen.has(e.from)) return; seen.add(e.from); q.push(e.from);
+      const n = FL.g.nodes.find(x => x.id === e.from); if (!n) return;
+      (blk(n.type).gives || []).filter(f => !f.startsWith('(')).forEach(f => out.add(f));
+      if (n.type === 'ai.write') out.add(cfgv(n, 'field'));
+      if (n.type === 'http.request') out.add(cfgv(n, 'field'));
+      if (n.type === 'split') out.add(cfgv(n, 'as'));
+      if (n.type === 'set' || n.type === 'ai.extract') keysOf(cfgv(n, 'fields')).forEach(k => out.add(k));
+      if (n.type === 'trigger.manual') (String(cfgv(n, 'items') || '').match(/^\s*[\w.]+(?=\s*=)/gm) || []).forEach(k => out.add(k.trim()));
+      if (e.port === 'error') out.add('error');
+    });
   }
-  return [...out];
+  out.add('workflow'); out.add('today'); out.add('now');
+  return [...out].filter(Boolean);
+}
+const shown = (n, f) => { if (!f.when) return true; const [k, vs] = f.when.split('='); return vs.split('|').includes(String(cfgv(n, k))); };
+function rulesHTML(n, f) {
+  const lines = String(cfgv(n, f.key) || '').split('\n');
+  const anyOf = lines.some(l => /^\s*match:\s*any\s*$/i.test(l));
+  const rows = lines.filter(l => l.includes('|')).map(l => { const p = l.split('|'); return [p[0] || '', p[1] || '', p.slice(2).join('|') || ''].map(x => x.trim()); });
+  const ops = FL.info.ops || [];
+  const noVal = o => ['is empty', 'is not empty', 'is a valid email', 'is true', 'is false'].includes(o);
+  return `<fieldset class="flrules" data-flrules="${esc(f.key)}"><legend>${esc(f.label)}${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</legend>
+    ${rows.length > 1 ? `<select data-flrule-any aria-label="Match"><option value="all"${anyOf ? '' : ' selected'}>All of these</option><option value="any"${anyOf ? ' selected' : ''}>Any of these</option></select>` : ''}
+    ${rows.map((r, i) => `<div class="flrule" data-i="${i}"><input type="text" data-part="field" value="${esc(r[0])}" placeholder="field" aria-label="Field"><select data-part="op" aria-label="Rule">${ops.map(o => `<option${o === r[1] ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>${noVal(r[1]) ? '<input type="hidden" data-part="value" value="">' : `<input type="text" data-part="value" value="${esc(r[2])}" placeholder="value" aria-label="Value">`}<button type="button" class="linkbtn" data-fl="rule-del" data-i="${i}" aria-label="Remove rule">✕</button></div>`).join('')}
+    <button type="button" class="linkbtn" data-fl="rule-add">+ Add a rule</button></fieldset>`;
+}
+function readRules(fs) {
+  const any = fs.querySelector('[data-flrule-any]');
+  const rows = [...fs.querySelectorAll('.flrule')].map(r => ['field', 'op', 'value'].map(k => (r.querySelector(`[data-part="${k}"]`) || {}).value || '').join(' | ').trim());
+  return (any && any.value === 'any' ? 'match: any\n' : '') + rows.join('\n');
 }
 function fieldHTML(n, f) {
-  const v = cfgv(n, f.key), id = `flf-${f.key}`, attrs = `id="${id}" data-flf="${esc(f.key)}"`;
+  const v = cfgv(n, f.key), id = `flf-${f.key}`, attrs = `id="${id}" data-flf="${esc(f.key)}" data-kind="${esc(f.kind)}"`;
   let input;
   switch (f.kind) {
-    case 'textarea': input = `<textarea ${attrs} rows="${f.key === 'prompt' ? 7 : 4}">${esc(v == null ? '' : v)}</textarea>`; break;
+    case 'textarea': input = `<textarea ${attrs} rows="${f.key === 'prompt' || f.key === 'body' ? 7 : 4}">${esc(v == null ? '' : v)}</textarea>`; break;
+    case 'pairs': input = `<textarea ${attrs} class="mono" rows="${Math.min(12, Math.max(3, String(v || '').split('\n').length + 1))}" spellcheck="false">${esc(v == null ? '' : v)}</textarea>`; break;
     case 'number': input = `<input type="number" ${attrs} value="${esc(v == null ? '' : v)}">`; break;
     case 'select': input = `<select ${attrs}>${(f.options || []).map(o => `<option${String(v) === o ? ' selected' : ''}>${esc(o)}</option>`).join('')}</select>`; break;
+    case 'provider': {
+      const ps = FL.info.providers || [], d = ps.find(p => p.id === FL.info.aiDefault);
+      input = `<select ${attrs}><option value="">Default${d ? ' (' + esc(d.name) + ')' : ''}</option>${ps.map(p => `<option value="${esc(p.id)}"${v === p.id ? ' selected' : ''}>${esc(p.name)}${p.ready ? '' : ' · not set up'}</option>`).join('')}</select>`;
+      const p = ps.find(x => x.id === (v || FL.info.aiDefault));
+      if (p && !p.ready) input += `<small class="flwarn">Add the ${esc(p.name)} key in Connections first.</small>`;
+      break;
+    }
+    case 'model': {
+      const p = (FL.info.providers || []).find(x => x.id === (cfgv(n, 'provider') || FL.info.aiDefault));
+      input = `<input type="text" ${attrs} list="flmodels" value="${esc(v == null ? '' : v)}" placeholder="${esc(p ? p.default : '')}"><datalist id="flmodels">${(p ? p.models : []).map(m => `<option value="${esc(m)}">`).join('')}</datalist>`; break;
+    }
+    case 'rules': return rulesHTML(n, f);
     case 'bool': return `<label class="flcheck"><input type="checkbox" ${attrs}${v ? ' checked' : ''}> ${esc(f.label)}</label>`;
     case 'time': input = `<input type="time" ${attrs} value="${esc(v || '08:00')}">`; break;
     case 'days': { const d = v || []; return `<fieldset class="fldays"><legend>${esc(f.label)}</legend>${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => `<label><input type="checkbox" data-fl-day="${x}"${d.includes(x) ? ' checked' : ''}><span>${x}</span></label>`).join('')}</fieldset>`; }
@@ -234,33 +373,51 @@ function fieldHTML(n, f) {
   }
   return `<label for="${id}">${esc(f.label)}${f.hint ? `<small>${esc(f.hint)}</small>` : ''}</label>${input}`;
 }
+function hookHTML() {
+  if (!FL.rec || !FL.rec._id) return '<p class="adminnote">Save the workflow to get its private link.</p>';
+  if (!FL.hook) return '<button type="button" class="sbtn ghost" data-fl="hook">Show its link</button>';
+  return `<label for="flhook">Private link (POST JSON here)<small>Anyone with it can start the workflow while it's on. ?name=value adds a field.</small></label><input id="flhook" type="text" readonly value="${esc(FL.hook)}"><button type="button" class="sbtn ghost sm2" data-fl="copy-hook">Copy</button>`;
+}
 function inspector() {
   if (FL.showRuns) return runsPanel();
   const n = FL.g.nodes.find(x => x.id === FL.sel);
-  if (FL.selEdge >= 0) return `<div class="flinsp"><h3>Connection</h3><p class="note">Items flow from one block to the next along this line.</p><button type="button" class="sbtn ghost igdel" data-fl="del-edge">Remove connection</button></div>`;
-  if (!n) return `<div class="flinsp"><h3>How it works</h3><ol class="flhow"><li>Drag a block from the left onto the canvas.</li><li>Drag from a block's right-hand dot to the next block to connect them.</li><li>Click a block to change its settings here.</li><li>Save, then Run now to try it. Turn it <b>On</b> to run by itself.</li></ol>${warnings()}</div>`;
-  const b = blk(n.type), up = upstreamFields(n.id);
-  return `<div class="flinsp"><div class="flinsph"><span class="flic" style="background:var(--${b.color})">${ic(b.icon)}</span><h3>${esc(b.name)}</h3></div><p class="note">${esc(b.blurb || '')}</p>
+  if (FL.selEdge >= 0) { const e = FL.g.edges[FL.selEdge] || {}; return `<div class="flinsp"><h3>Connection</h3><p class="note">${e.port ? `Items from the <b>${esc(portLabel(e.port))}</b> output flow along this line.` : 'Items flow from one block to the next along this line.'}</p><button type="button" class="sbtn ghost igdel" data-fl="del-edge">Remove connection</button></div>`; }
+  if (!n) return `<div class="flinsp"><h3>How it works</h3><ol class="flhow"><li>Drag a block from the left onto the canvas.</li><li>Drag from a block's right-hand dot to the next block to connect them. Blocks like <b>If / else</b> and <b>Check emails</b> have one dot per outcome.</li><li>Click a block to change its settings here. Use <code>{{field}}</code> to put in an item's details.</li><li>Save, then Run now to try it. Turn it <b>On</b> to run by itself.</li></ol><p class="note">Shared choices (your AI, ideal customer, email signature, daily limit, email rules) are in <button type="button" class="linkbtn" data-fl="tab" data-v="settings">Workflow settings</button>.</p>${warnings()}</div>`;
+  const b = blk(n.type), up = upstreamFields(n.id), fs = (b.fields || []).filter(f => shown(n, f));
+  const main = fs.filter(f => !f.adv), adv = fs.filter(f => f.adv).concat(b.trigger ? [] : (FL.info.common || []));
+  const textish = fs.some(f => ['text', 'textarea', 'pairs'].includes(f.kind));
+  return `<div class="flinsp"><div class="flinsph"><span class="flic" style="background:var(--${b.color})">${ic(b.icon)}</span><h3>${esc(n.name || b.name)}</h3></div><p class="note">${esc(b.blurb || '')}</p>
     ${b.cost ? `<p class="flcost">💳 ${esc(b.cost)}</p>` : ''}${need(n.type)}
-    <div class="flfields">${(b.fields || []).map(f => fieldHTML(n, f)).join('')}</div>
-    ${up.length && (b.fields || []).some(f => f.kind === 'text' || f.kind === 'textarea') ? `<div class="flvars"><small>Click to insert into the last box you typed in:</small>${up.map(f => `<button type="button" class="tag" data-fl="var" data-v="${esc(f)}">{{${esc(f)}}}</button>`).join('')}</div>` : ''}
-    ${b.trigger ? '' : `<button type="button" class="sbtn ghost igdel" data-fl="del-node">Remove block</button>`}</div>`;
+    ${n.type === 'trigger.webhook' ? `<div class="flfields">${hookHTML()}</div>` : ''}
+    <div class="flfields">${main.map(f => fieldHTML(n, f)).join('')}</div>
+    ${textish && up.length ? `<div class="flvars"><small>Click to insert into the last box you typed in:</small>${up.map(f => `<button type="button" class="tag" data-fl="var" data-v="${esc(f)}">{{${esc(f)}}}</button>`).join('')}<small class="flfilters">Filters: ${(FL.info.filters || []).map(x => `<code>${esc(x)}</code>`).join(' ')}</small></div>` : ''}
+    <details class="fladv"${FL.advOpen ? ' open' : ''}><summary>More settings</summary><div class="flfields">
+      <label for="fln-name">Label on the canvas<small>Blank uses “${esc(b.name)}”</small></label><input id="fln-name" type="text" data-fln="name" value="${esc(n.name || '')}" maxlength="60">
+      ${adv.map(f => fieldHTML(n, f)).join('')}
+      <label for="fln-note">Note for yourself</label><textarea id="fln-note" data-fln="note" rows="2">${esc(n.note || '')}</textarea>
+      ${b.trigger ? '' : `<label class="flcheck"><input type="checkbox" data-fln="off"${n.off ? ' checked' : ''}> Turn this block off (items pass straight through)</label>`}
+    </div></details>
+    ${b.trigger ? '' : `<div class="flinspbtns"><button type="button" class="sbtn ghost" data-fl="dup-node">Duplicate</button><button type="button" class="sbtn ghost igdel" data-fl="del-node">Remove block</button></div>`}</div>`;
 }
 function need(type) {
-  const i = FL.info;
+  const i = FL.info, b = blk(type);
   if (type === 'maps.search' && !i.maps) return '<p class="adminnote">Add a Google Maps key in Connections → API keys → Google Maps first.</p>';
-  if (type === 'ai.write' && !i.gemini) return '<p class="adminnote">Add the Gemini API key in Connections → API keys → Google AI first.</p>';
+  if (type.startsWith('ai.') && !(i.providers || []).some(p => p.ready)) return '<p class="adminnote">Add an AI key (OpenAI, Gemini, Claude, OpenRouter or a custom one) in Connections first.</p>';
   if (type === 'email.me' && !i.email) return '<p class="adminnote">Connect Gmail (Connections) or SMTP so Studio can email you.</p>';
-  return '';
+  if ((type.startsWith('sheets.') || type === 'email.send') && !i.gmail) return '<p class="adminnote">Connect Google in Connections first (reconnect if you connected before Sheets were added, so Studio can open your sheets).</p>';
+  if (type === 'email.verify' && !i.verifier) return '<p class="adminnote">Add a verifier (NeverBounce, ZeroBounce, MillionVerifier or Hunter) in Connections → Email verifier.</p>';
+  if (type === 'notify.chat' && !i.slack && !i.telegram) return '<p class="adminnote">Connect Slack or Telegram in Connections first.</p>';
+  if (type === 'email.send') return '<p class="flcost">Drafts wait in <b>Outbox</b> for you. Sends go out spaced over your sending hours, up to your daily limit, never to unsubscribed people (Workflow settings).</p>';
+  return b.outside ? '' : '';
 }
 function warnings() {
   const types = new Set(FL.g.nodes.map(n => n.type));
-  return [...types].map(need).join('');
+  return [...types].filter(t => t !== 'email.send').map(need).join('');
 }
 function runsPanel() {
   const R = FL.runs;
   const one = r => `<details class="flrun"${r === FL.lastRun || (FL.lastRun && r.id === FL.lastRun.id) ? ' open' : ''}><summary>${pill(r.status, STATUS[r.status])}<span>${esc(r.started)}</span><small>${esc(r.why || '')} · ${r.secs}s · ${r.items} item${r.items === 1 ? '' : 's'}</small></summary>
-    ${r.error ? `<p class="adminnote">${esc(r.error)}</p>` : ''}<ol class="flsteps">${(r.steps || []).map(s => `<li class="${s.err ? 'bad' : ''}"><b>${esc(s.name)}</b> <span>${s.in} in → ${s.out} out</span>${s.note ? `<small>${esc(s.note)}</small>` : ''}${s.err ? `<small class="bad">${esc(s.err)}</small>` : ''}${(s.sample || []).length ? `<div class="flsample">${s.sample.slice(0, 2).map(it => `<div>${Object.entries(it).filter(([k, v]) => v !== '' && v != null).slice(0, 8).map(([k, v]) => `<span><i>${esc(k)}</i> ${esc(String(v)).slice(0, 160)}</span>`).join('')}</div>`).join('')}</div>` : ''}</li>`).join('')}</ol></details>`;
+    ${r.error ? `<p class="adminnote">${esc(r.error)}</p>` : ''}<ol class="flsteps">${(r.steps || []).map(s => `<li class="${s.err ? 'bad' : ''}"><b>${esc(s.name)}</b> <span>${s.in} in → ${s.ports ? Object.entries(s.ports).map(([k, v]) => `${esc(portLabel(k) || 'out')} ${v}`).join(' · ') : s.out + ' out'}${s.failed ? ` · ${s.failed} failed` : ''}</span>${s.note ? `<small>${esc(s.note)}</small>` : ''}${s.err ? `<small class="bad">${esc(s.err)}</small>` : ''}${(s.sample || []).length ? `<div class="flsample">${s.sample.slice(0, 2).map(it => `<div>${Object.entries(it).filter(([k, v]) => v !== '' && v != null).slice(0, 8).map(([k, v]) => `<span><i>${esc(k)}</i> ${esc(String(v)).slice(0, 160)}</span>`).join('')}</div>`).join('')}</div>` : ''}</li>`).join('')}</ol></details>`;
   const list = (FL.lastRun && !(R || []).some(r => r.id === FL.lastRun.id) ? [FL.lastRun] : []).concat(R || []);
   return `<div class="flinsp"><div class="flinsph"><h3>Runs</h3><button type="button" class="linkbtn" data-fl="hide-runs">Back to settings</button></div>${R === null ? '<p class="sempty">Loading…</p>' : list.length ? list.map(one).join('') : '<p class="sempty">No runs yet. Press Run now to try it.</p>'}</div>`;
 }
@@ -279,9 +436,142 @@ function editView() {
 `;
 }
 
+function tabsHead(actions) {
+  const L = FL.list || [], ob = FL.ob, drafts = ob ? ob.emails.filter(x => x.status === 'Draft').length : 0;
+  const tab = (v, label) => `<button type="button" data-fl="tab" data-v="${v}" aria-pressed="${FL.tab === v}">${label}</button>`;
+  return hd('Workflows', L.length ? String(L.length) : 'automations', 'Drag blocks, connect them, and Studio runs them by hand, on a schedule, by webhook or when a lead arrives.', actions || '') +
+    `<div class="fltabs"><div class="sseg" role="group" aria-label="Workflows sections">${tab('flows', 'Workflows')}${tab('outbox', 'Outbox' + (drafts ? ` <small>${drafts}</small>` : ''))}${tab('settings', 'Settings')}</div></div>`;
+}
+
+// ---------------- outbox ----------------
+async function loadOutbox() {
+  try { FL.ob = await api('GET', '/api/outbox'); } catch (e) { toast(e.message); FL.ob = FL.ob || { emails: [] }; }
+  if (P.page() === 'flows' && FL.tab === 'outbox') render();
+}
+const OB_TONE = { Draft: 'butter', Queued: 'sky', Sent: 'sage', Failed: 'pink', Skipped: 'bg', Discarded: 'bg' };
+function outboxView() {
+  const ob = FL.ob;
+  if (!ob) return tabsHead() + '<p class="sempty">Loading…</p>';
+  const counts = {}; ob.emails.forEach(x => { counts[x.status] = (counts[x.status] || 0) + 1; });
+  const list = ob.emails.filter(x => FL.obFilter === 'All' || x.status === FL.obFilter);
+  const filt = ['Draft', 'Queued', 'Sent', 'Failed', 'All'].map(f => `<button type="button" data-fl="ob-filter" data-v="${f}" aria-pressed="${FL.obFilter === f}">${f === 'Draft' ? 'Drafts' : f}${f !== 'All' && counts[f] ? ` <small>${counts[f]}</small>` : ''}</button>`).join('');
+  const sel = [...FL.obSel].filter(id => list.some(x => x._id === id));
+  const bar = `<div class="obbar"><label class="flcheck"><input type="checkbox" data-ob-all${sel.length && sel.length === list.length ? ' checked' : ''}> Select all</label>
+    <span class="flsp"></span>${sel.length ? `<span class="note">${sel.length} selected</span>
+    <button type="button" class="sbtn ghost sm2" data-fl="ob-do" data-v="queue"${FL.obBusy ? ' disabled' : ''}>Approve to send</button>
+    <button type="button" class="sbtn sm2" data-fl="ob-do" data-v="send"${FL.obBusy || !ob.gmail ? ' disabled' : ''}>Send now</button>
+    <button type="button" class="sbtn ghost igdel sm2" data-fl="ob-do" data-v="discard"${FL.obBusy ? ' disabled' : ''}>Discard</button>` : ''}</div>`;
+  const row = x => {
+    const open = FL.obOpen === x._id, editable = ['Draft', 'Queued', 'Failed'].includes(x.status);
+    return `<div class="obrow${open ? ' open' : ''}"><input type="checkbox" data-ob-sel="${esc(x._id)}"${FL.obSel.has(x._id) ? ' checked' : ''} aria-label="Select">
+      <button type="button" class="obmain" data-fl="ob-open" data-id="${esc(x._id)}"><b>${esc(x.name || x.to)}</b><small>${esc(x.to)}${x.check ? ' · ' + esc(x.check) : ''}</small><span>${esc(x.subject)}</span></button>
+      <span class="obmeta">${pill(x.status, OB_TONE[x.status])}<small>${esc((x.sent || x.created || '').slice(0, 16))}</small><small>${esc(x.flow || '')}</small></span>
+      ${open ? `<div class="obedit">${x.error ? `<p class="adminnote">${esc(x.error)}</p>` : ''}
+        <label>To<input type="email" data-ob-f="to" value="${esc(x.to)}"${editable ? '' : ' readonly'}></label>
+        <label>Subject<input type="text" data-ob-f="subject" value="${esc(x.subject)}"${editable ? '' : ' readonly'}></label>
+        <label>Message<textarea data-ob-f="body" rows="12"${editable ? '' : ' readonly'}>${esc(x.body)}</textarea></label>
+        ${editable ? `<div class="flinspbtns"><button type="button" class="sbtn ghost" data-fl="ob-save" data-id="${esc(x._id)}">Save changes</button>
+          ${x.status !== 'Queued' ? `<button type="button" class="sbtn ghost" data-fl="ob-one" data-v="queue" data-id="${esc(x._id)}">Approve to send</button>` : `<button type="button" class="sbtn ghost" data-fl="ob-one" data-v="draft" data-id="${esc(x._id)}">Back to drafts</button>`}
+          <button type="button" class="sbtn" data-fl="ob-one" data-v="send" data-id="${esc(x._id)}"${ob.gmail ? '' : ' disabled'}>Send now</button>
+          <button type="button" class="sbtn ghost igdel" data-fl="ob-one" data-v="discard" data-id="${esc(x._id)}">Discard</button></div>` : ''}</div>` : ''}</div>`;
+  };
+  return tabsHead() + `<div class="spanel obhead"><p class="note"><b>${ob.sentToday}</b> of <b>${ob.dailyCap}</b> sent today · sending hours ${esc(ob.window)} India time (${ob.open ? 'open now' : 'closed now'}) · ${ob.optouts} unsubscribed.
+      Approved emails go out one at a time, spaced out, within your limit. ${ob.gmail ? '' : '<b>Connect Google in Connections to send.</b>'}</p>
+      <form class="oboptout" data-ob-optout><input type="email" placeholder="someone@business.com" aria-label="Email to unsubscribe" required><button type="submit" class="sbtn ghost sm2">Unsubscribe them</button></form></div>
+    <div class="fltabs"><div class="sseg" role="group" aria-label="Filter">${filt}</div></div>
+    ${list.length ? bar + `<div class="oblist">${list.map(row).join('')}</div>` : `<p class="sempty">${FL.obFilter === 'Draft' ? 'No drafts. An “Email them” block set to Draft puts emails here for you to check.' : 'Nothing here.'}</p>`}`;
+}
+async function obAct(ids, what, extra) {
+  FL.obBusy = true; render();
+  try {
+    const r = await api('POST', '/api/outbox/act', Object.assign({ ids, do: what }, extra || {}));
+    toast(r.error ? `${r.done} done. ${r.error}` : `${r.done} ${({ queue: 'approved to send', send: 'sent', discard: 'discarded', draft: 'back in drafts', edit: 'saved' })[what] || 'done'}.`);
+    FL.obSel.clear();
+  } catch (e) { toast(e.message); }
+  FL.obBusy = false; await loadOutbox();
+}
+function obClick(a, b) {
+  if (a === 'ob-filter') { FL.obFilter = b.dataset.v; FL.obSel.clear(); render(); return true; }
+  if (a === 'ob-open') { FL.obOpen = FL.obOpen === b.dataset.id ? '' : b.dataset.id; render(); return true; }
+  if (a === 'ob-do') { obAct([...FL.obSel], b.dataset.v); return true; }
+  if (a === 'ob-one') { obAct([b.dataset.id], b.dataset.v); return true; }
+  if (a === 'ob-save') {
+    const box = b.closest('.obrow'), v = k => box.querySelector(`[data-ob-f="${k}"]`).value;
+    obAct([b.dataset.id], 'edit', { to: v('to'), subject: v('subject'), body: v('body') }); return true;
+  }
+  return false;
+}
+document.addEventListener('change', e => {
+  const t = e.target; if (P.page() !== 'flows' || FL.tab !== 'outbox' || !t.dataset) return;
+  if (t.dataset.obSel) { t.checked ? FL.obSel.add(t.dataset.obSel) : FL.obSel.delete(t.dataset.obSel); render(); }
+  if ('obAll' in t.dataset) { const list = FL.ob.emails.filter(x => FL.obFilter === 'All' || x.status === FL.obFilter); FL.obSel = new Set(t.checked ? list.map(x => x._id) : []); render(); }
+});
+document.addEventListener('submit', async e => {
+  const f = e.target; if (!f.matches || !f.matches('[data-ob-optout]')) return;
+  e.preventDefault(); const inp = f.querySelector('input');
+  try { await api('POST', '/api/outbox/optout', { email: inp.value }); toast(inp.value + ' is unsubscribed.'); inp.value = ''; loadOutbox(); } catch (err) { toast(err.message); }
+});
+
+// ---------------- settings ----------------
+async function loadSettings() {
+  try { FL.set = await api('GET', '/api/flows/settings'); } catch (e) { toast(e.message); }
+  if (P.page() === 'flows' && FL.tab === 'settings') render();
+}
+const SET_FORM = [
+  ['AI', 'Used by every AI block unless the block picks its own.', [
+    ['aiProvider', 'Default AI', 'provider'], ['aiModel', 'Default model', 'model', 'Blank uses the provider’s standard model'],
+    ['business', 'About your business (the AI’s brief)', 'textarea', 'Who you are and how you write. Every AI block starts with this.'],
+    ['icp', 'Ideal customer', 'textarea', 'What a great prospect looks like. “Score leads with AI” rates each business against this.'],
+    ['hot', 'HOT from score', 'number'], ['warm', 'WARM from score', 'number']]],
+  ['Outreach emails', 'For “Email them” blocks and the Outbox.', [
+    ['senderName', 'Sender name', 'text'], ['replyTo', 'Replies go to', 'email', 'Blank: the connected Gmail address'],
+    ['signature', 'Signature', 'textarea'], ['unsubscribe', 'Unsubscribe line', 'text', '{{link}} becomes each person’s own unsubscribe link'],
+    ['dailyCap', 'Most emails a day', 'number', 'Start low (20–40) to protect your Gmail account'], ['gapSecs', 'Seconds between emails', 'number'],
+    ['sendFrom', 'Send from', 'time'], ['sendTo', 'Send until', 'time']]],
+  ['Email checks', 'How “Check emails” sorts addresses into Valid, Review and Invalid.', [
+    ['roleOk', 'Role addresses (info@, sales@…) count as valid', 'bool'], ['freeOk', 'Free addresses (gmail.com…) count as valid', 'bool'],
+    ['siteDom', 'Only addresses on the business’s own website domain count as valid', 'bool'], ['minScore', 'Lowest score for Valid (1–100)', 'number'],
+    ['blocked', 'Never email these domains or addresses', 'textarea', 'Commas or one per line: competitors, clients, your own domain'],
+    ['rolePrefixes', 'More role prefixes', 'text'], ['freeProviders', 'More free providers', 'text'], ['disposable', 'More throwaway domains', 'text'], ['junk', 'More junk patterns', 'text', 'Text that marks an address as fake, e.g. yourname, domain.com']]],
+  ['Limits per run', 'Keep a run from spending too much.', [['maxAi', 'AI calls', 'number'], ['maxLeads', 'Leads added', 'number'], ['maxCrawl', 'Websites read', 'number'], ['country', 'Phone country', 'select', '', ['IN', 'US', 'GB', 'AE', 'SG', 'AU', 'CA']]]],
+];
+function settingsView() {
+  const S = FL.set;
+  if (!S) return tabsHead() + '<p class="sempty">Loading…</p>';
+  const v = S.settings, ps = S.providers || [];
+  const inp = ([k, label, kind, hint, opts]) => {
+    const val = v[k], id = 'fs-' + k, a = `id="${id}" data-fs="${k}" data-kind="${kind}"`;
+    let i;
+    if (kind === 'bool') return `<label class="flcheck"><input type="checkbox" ${a}${val ? ' checked' : ''}> ${esc(label)}</label>`;
+    if (kind === 'textarea') i = `<textarea ${a} rows="3">${esc(val || '')}</textarea>`;
+    else if (kind === 'provider') i = `<select ${a}><option value="">First one set up${S.aiDefault ? ' (' + esc((ps.find(p => p.id === S.aiDefault) || {}).name || S.aiDefault) + ')' : ''}</option>${ps.map(p => `<option value="${p.id}"${val === p.id ? ' selected' : ''}>${esc(p.name)}${p.ready ? '' : ' · not set up'}</option>`).join('')}</select>`;
+    else if (kind === 'model') { const p = ps.find(x => x.id === (v.aiProvider || S.aiDefault)); i = `<input type="text" ${a} list="fsmodels" value="${esc(val || '')}" placeholder="${esc(p ? p.default : '')}"><datalist id="fsmodels">${(p ? p.models : []).map(m => `<option value="${esc(m)}">`).join('')}</datalist>`; }
+    else if (kind === 'select') i = `<select ${a}>${opts.map(o => `<option${val === o ? ' selected' : ''}>${o}</option>`).join('')}</select>`;
+    else i = `<input type="${kind === 'number' ? 'number' : kind === 'time' ? 'time' : kind === 'email' ? 'email' : 'text'}" ${a} value="${esc(val == null ? '' : val)}">`;
+    return `<label for="${id}">${esc(label)}${hint ? `<small>${esc(hint)}</small>` : ''}</label>${i}`;
+  };
+  return tabsHead(`<button type="button" class="sbtn" data-fl="set-save"${FL.setBusy ? ' disabled' : ''}>${FL.setBusy ? 'Saving…' : 'Save settings'}</button>`) +
+    `<p class="note">Only you can change these: Studio has a single admin login, and Claude’s connector can’t read or edit workflows or their settings. Keys stay in Connections${S.secrets && S.secrets.length ? `; workflow secrets set: ${S.secrets.map(x => `<code>{{secret.${esc(x)}}}</code>`).join(' ')}` : ' (add API keys for HTTP request blocks under Connections → Workflow secrets)'}.</p>
+    <div class="flsetgrid">${SET_FORM.map(([title, blurb, fields]) => `<section class="spanel"><h2>${esc(title)}</h2><p class="note">${esc(blurb)}</p><div class="flfields">${fields.map(inp).join('')}</div></section>`).join('')}</div>`;
+}
+async function saveSettings() {
+  const out = Object.assign({}, FL.set.settings);
+  document.querySelectorAll('[data-fs]').forEach(el => {
+    const k = el.dataset.fs, kind = el.dataset.kind;
+    out[k] = kind === 'bool' ? el.checked : kind === 'number' ? (el.value === '' ? 0 : +el.value) : el.value;
+  });
+  FL.setBusy = true; render();
+  try { const r = await api('PUT', '/api/flows/settings', out); FL.set.settings = r.settings; toast('Workflow settings saved.'); FL.info = Object.assign(FL.info, (await api('GET', '/api/flows/blocks'))); }
+  catch (e) { toast(e.message); }
+  FL.setBusy = false; render();
+}
+
 function pFlows() {
   if (FL.list === null) { loadAll(); return hd('Workflows', 'automations', '', '') + '<p class="sempty">Loading…</p>'; }
-  return FL.view === 'edit' && FL.rec ? editView() : listView();
+  if (FL.view === 'edit' && FL.rec) return editView();
+  if (FL.tab === 'outbox') return outboxView();
+  if (FL.tab === 'settings') return settingsView();
+  return listView();
 }
 
 // ---------------- interaction ----------------
@@ -296,13 +586,13 @@ function addNode(type, x, y) {
   FL.g.nodes.push(n);
   // connect from the selected block (or the last one) so clicks build a chain
   const from = FL.g.nodes.find(m => m.id === FL.sel) || FL.g.nodes[FL.g.nodes.length - 2];
-  if (from && from.id !== n.id && !FL.g.edges.some(e => e.from === from.id && e.to === n.id)) FL.g.edges.push({ from: from.id, to: n.id });
+  if (from && from.id !== n.id && !FL.g.edges.some(e => e.from === from.id && e.to === n.id)) { const p0 = portsOf(from)[0]; const e2 = { from: from.id, to: n.id }; if (p0) e2.port = p0; FL.g.edges.push(e2); }
   FL.sel = n.id; FL.selEdge = -1; touch(); render(); checkGraph();
 }
 function nextSpot() {
   const last = FL.g.nodes[FL.g.nodes.length - 1];
   if (!last) return [40, 50];
-  return last.x + NW + 38 > 900 ? [40, last.y + 210] : [last.x + NW + 38, last.y];
+  return last.x + NW + 38 > 900 ? [40, last.y + 230] : [last.x + NW + 38, last.y];
 }
 function stagePoint(ev) {
   const st = document.getElementById('flstage'); const r = st.getBoundingClientRect();
@@ -314,10 +604,23 @@ document.addEventListener('click', e => {
   const b = e.target.closest('[data-fl]');
   if (b) {
     const a = b.dataset.fl, id = b.dataset.id;
-    if (a === 'new') { FL.tpl = !FL.tpl; return render(); }
+    if (a === 'new') { FL.tpl = !FL.tpl; FL.tab = 'flows'; return render(); }
+    if (a === 'tab') { if (FL.view === 'edit' && FL.dirty && !confirm('Leave without saving your changes?')) return; FL.view = 'list'; FL.rec = null; FL.tab = b.dataset.v; if (FL.tab === 'outbox') loadOutbox(); if (FL.tab === 'settings') loadSettings(); return render(); }
+    if (a === 'hook') { api('GET', `/api/flows/${FL.rec._id}/hook`).then(r => { FL.hook = r.url; render(); }).catch(err => toast(err.message)); return; }
+    if (a === 'copy-hook') { navigator.clipboard?.writeText(FL.hook).then(() => toast('Link copied.')); return; }
+    if (a === 'dup-node') { const n = FL.g.nodes.find(x => x.id === FL.sel); if (!n) return; const c = JSON.parse(JSON.stringify(n)); c.id = uid(); c.x += 30; c.y += 40; FL.g.nodes.push(c); FL.sel = c.id; touch(); render(); return checkGraph(); }
+    if (a === 'rule-add' || a === 'rule-del') {
+      const fs = b.closest('[data-flrules]'); if (!fs) return;
+      let txt = readRules(fs);
+      if (a === 'rule-add') txt = (txt ? txt + '\n' : '') + ' | is not empty | ';
+      else { const keep = txt.split('\n'); const rows = keep.filter(l => l.includes('|')); rows.splice(+b.dataset.i, 1); txt = (keep[0] && keep[0].startsWith('match:') ? keep[0] + '\n' : '') + rows.join('\n'); }
+      setCfg(fs.dataset.flrules, txt); render(); return checkGraph();
+    }
+    if (FL.tab === 'outbox' && obClick(a, b)) return;
+    if (FL.tab === 'settings' && a === 'set-save') return saveSettings();
     if (a === 'tpl') return newFromTpl(TPL[+b.dataset.i]);
-    if (a === 'open') { const r = (FL.list || []).find(x => x._id === id); if (r) openFlow(r); return; }
-    if (a === 'back') { if (FL.dirty && !confirm('Leave without saving your changes?')) return; FL.view = 'list'; FL.rec = null; return render(); }
+    if (a === 'open') { const r = (FL.list || []).find(x => x._id === id); if (r) { FL.hook = ''; openFlow(r); } return; }
+    if (a === 'back') { if (FL.dirty && !confirm('Leave without saving your changes?')) return; FL.view = 'list'; FL.rec = null; FL.tab = 'flows'; return render(); }
     if (a === 'save') return save();
     if (a === 'run') return runNow(id ? (FL.list || []).find(x => x._id === id) : null);
     if (a === 'runs') { FL.showRuns = !FL.showRuns; if (FL.showRuns && FL.runs === null) loadRuns(); return render(); }
@@ -360,7 +663,8 @@ document.addEventListener('pointerdown', e => {
   const port = e.target.closest('[data-port="out"]'), node = e.target.closest('.flnode');
   if (port && node) {
     const n = FL.g.nodes.find(x => x.id === node.dataset.node); if (!n) return;
-    e.preventDefault(); drag = { kind: 'link', from: n.id }; FL.link = { a: portXY(n, 'out'), b: portXY(n, 'out') };
+    const pn = port.dataset.pn || '';
+    e.preventDefault(); drag = { kind: 'link', from: n.id, port: pn }; FL.link = { a: portXY(n, 'out', pn), b: portXY(n, 'out', pn) };
     document.getElementById('flcanvas').setPointerCapture?.(e.pointerId); return;
   }
   if (node) {
@@ -390,7 +694,7 @@ document.addEventListener('pointerup', e => {
   const tgt = document.elementFromPoint(e.clientX, e.clientY), node = tgt && tgt.closest('.flnode');
   if (node && node.dataset.node !== d.from) {
     const to = FL.g.nodes.find(x => x.id === node.dataset.node);
-    if (to && !blk(to.type).trigger && !FL.g.edges.some(x => x.from === d.from && x.to === to.id)) { FL.g.edges.push({ from: d.from, to: to.id }); touch(); render(); return checkGraph(); }
+    if (to && !blk(to.type).trigger && !FL.g.edges.some(x => x.from === d.from && (x.port || '') === d.port && x.to === to.id)) { const e2 = { from: d.from, to: to.id }; if (d.port) e2.port = d.port; FL.g.edges.push(e2); touch(); render(); return checkGraph(); }
   }
   drawEdges();
 });
@@ -416,13 +720,25 @@ function setCfg(k, v) {
 }
 document.addEventListener('input', e => {
   const t = e.target; if (!t.dataset || P.page() !== 'flows') return;
-  if (t.dataset.flf && t.type !== 'checkbox') setCfg(t.dataset.flf, t.type === 'number' ? (t.value === '' ? '' : +t.value) : t.value);
+  if (t.dataset.flf && t.type !== 'checkbox' && t.tagName !== 'SELECT') setCfg(t.dataset.flf, t.type === 'number' ? (t.value === '' ? '' : +t.value) : t.value);
+  if (t.dataset.part) { const fs = t.closest('[data-flrules]'); if (fs) setCfg(fs.dataset.flrules, readRules(fs)); }
+  if (t.dataset.fln && t.type !== 'checkbox') { const n = FL.g.nodes.find(x => x.id === FL.sel); if (n) { n[t.dataset.fln] = t.value; if (!t.value) delete n[t.dataset.fln]; touch(); const h = document.querySelector(`.flnode[data-node="${n.id}"] .flnh b`); if (h && t.dataset.fln === 'name') h.textContent = t.value || blk(n.type).name; } }
   if ('flName' in t.dataset && FL.rec) { FL.rec.name = t.value; touch(); }
+  if (t.dataset.fs && FL.set && t.type !== 'checkbox') FL.set.settings[t.dataset.fs] = t.dataset.kind === 'number' ? +t.value : t.value;
 });
 document.addEventListener('change', async e => {
   const t = e.target; if (!t.dataset || P.page() !== 'flows') return;
-  if (t.dataset.flf && t.type === 'checkbox') { setCfg(t.dataset.flf, t.checked); return checkGraph(); }
+  if (t.dataset.flf && t.type === 'checkbox') { setCfg(t.dataset.flf, t.checked); render(); return checkGraph(); }
+  if (t.dataset.flf && t.tagName === 'SELECT') { setCfg(t.dataset.flf, t.value); render(); return checkGraph(); }
+  if (t.dataset.flf === 'values') { render(); return checkGraph(); } // Route by value's outputs
   if (t.dataset.flf) checkGraph();
+  if (t.dataset.part === 'op' || 'flruleAny' in t.dataset) { const fs = t.closest('[data-flrules]'); if (fs) { setCfg(fs.dataset.flrules, readRules(fs)); render(); return checkGraph(); } }
+  if (t.dataset.fln === 'off') { const n = FL.g.nodes.find(x => x.id === FL.sel); if (n) { if (t.checked) n.off = true; else delete n.off; touch(); render(); } return; }
+  if (t.dataset.fs) { // settings form
+    FL.set.settings[t.dataset.fs] = t.type === 'checkbox' ? t.checked : t.dataset.kind === 'number' ? +t.value : t.value;
+    if (t.dataset.kind === 'provider') render();
+    return;
+  }
   if (t.dataset.flDay) {
     const n = FL.g.nodes.find(x => x.id === FL.sel); if (!n) return;
     const cur = new Set(cfgv(n, 'days') || []); t.checked ? cur.add(t.dataset.flDay) : cur.delete(t.dataset.flDay);
@@ -440,6 +756,7 @@ document.addEventListener('change', async e => {
     render();
   }
 });
+document.addEventListener('toggle', e => { if (e.target.classList && e.target.classList.contains('fladv')) FL.advOpen = e.target.open; }, true);
 window.addEventListener('beforeunload', e => { if (FL.view === 'edit' && FL.dirty) { e.preventDefault(); e.returnValue = ''; } });
 
 window.AMC.pages.flows = pFlows;

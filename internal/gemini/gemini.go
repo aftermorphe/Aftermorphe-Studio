@@ -107,6 +107,7 @@ type Ask struct {
 	JSON   bool // ask for a JSON answer
 	Search bool // ground the answer in Google Search (Gemini 2.5 Flash, free up to 500 a day)
 	MaxOut int
+	Model  string // use only this model; empty: the free text models in order
 }
 
 // Answer is a text answer.
@@ -190,6 +191,9 @@ func (c *Client) Generate(ctx context.Context, a Ask) (Answer, error) {
 	if a.Search {
 		body["tools"] = []map[string]any{{"google_search": map[string]any{}}}
 		models = SearchModels
+	}
+	if a.Model != "" {
+		models = []string{a.Model}
 	}
 	var last error
 	for _, m := range models {
