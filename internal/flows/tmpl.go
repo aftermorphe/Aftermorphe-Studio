@@ -462,7 +462,7 @@ func SortItems(in []Item, field, order string) {
 
 // Copy returns a shallow copy of an item.
 func Copy(it Item) Item {
-	o := make(Item, len(it)+4)
+	o := make(Item, len(it))
 	for k, v := range it {
 		o[k] = v
 	}
