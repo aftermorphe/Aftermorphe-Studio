@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/aftermorphe/aftermorphe-studio/internal/places"
 	"github.com/aftermorphe/aftermorphe-studio/internal/razorpay"
 	"io/fs"
 	"log/slog"
@@ -47,6 +48,7 @@ type Deps struct {
 	AI            *ai.Client
 	Keys          *integrations.Store // API keys from the Integrations page; nil: server settings only
 	Razorpay      *razorpay.Client    // payment gateway for invoices; nil: built from Keys
+	Places        *places.Client      // Google Maps search for workflows; nil: built from Keys
 	Ledger        ledger.Store        // payments database; nil: in memory (nothing kept, no online payments)
 	Images        *imagegen.Client    // OpenAI Image API; nil or no key: image generation off
 	Gemini        *gemini.Client      // Gemini API for the post assistant; nil or no key: off
@@ -90,6 +92,7 @@ type server struct {
 	assets      assetSet     // Drive files listed in client projects (thumbnails allowed)
 	publishing  sync.Map     // post ids being published by this instance
 	dueMu       sync.Mutex   // one scheduled-posts run at a time
+	flowMu      sync.Mutex   // one scheduled-workflows check at a time
 	payMu       sync.Mutex   // one invoice's payments changed at a time
 	payeeMoved  atomic.Bool  // payment details are out of Notion
 	tamperAlert atomic.Int64 // when the last "payment details failed their check" email went
@@ -123,6 +126,9 @@ func New(d Deps) (http.Handler, error) {
 	}
 	if d.Razorpay == nil {
 		d.Razorpay = &razorpay.Client{KeyID: d.Keys.Getter("razorpay", "keyId"), KeySecret: d.Keys.Getter("razorpay", "keySecret"), WebhookSecret: d.Keys.Getter("razorpay", "webhookSecret")}
+	}
+	if d.Places == nil {
+		d.Places = &places.Client{Key: d.Keys.Getter("maps", "key")}
 	}
 	if d.Ledger == nil {
 		d.Ledger = &ledger.Memory{}
@@ -258,6 +264,13 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("POST /api/assist/check", s.assistCheck)
 	api.HandleFunc("POST /api/assist/dictate", s.assistDictate)
 	api.HandleFunc("GET /api/analytics/adaccounts", s.analyticsAdAccounts)
+	api.HandleFunc("GET /api/ads/manage", s.adsManage)
+	api.HandleFunc("GET /api/flows/blocks", s.flowBlocks)
+	api.HandleFunc("POST /api/flows/check", s.flowCheck)
+	api.HandleFunc("POST /api/flows/{id}/run", s.flowRunNow)
+	api.HandleFunc("GET /api/flows/{id}/runs", s.flowRuns)
+	api.HandleFunc("POST /api/ads/change", s.adsChange)
+	api.HandleFunc("GET /api/ads/prospect", s.adsProspect)
 	api.HandleFunc("GET /api/ig/thumb/{id}", s.igThumbGet)
 	api.HandleFunc("GET /api/inv/summary", s.invSummary)
 	api.HandleFunc("GET /api/payments/status", s.paymentsStatus)

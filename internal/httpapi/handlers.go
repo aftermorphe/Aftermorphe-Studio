@@ -106,6 +106,7 @@ func (s *server) createLead(w http.ResponseWriter, r *http.Request) {
 		s.storeErr(w, err)
 		return
 	}
+	s.onNewLead(saved)
 	writeJSON(w, http.StatusCreated, saved)
 }
 
@@ -294,7 +295,11 @@ func (s *server) publicLead(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 		return
 	}
-	if _, err := s.Store.Create(r.Context(), l, "Website form"); err != nil {
+	saved, err := s.Store.Create(r.Context(), l, "Website form")
+	if err == nil {
+		s.onNewLead(saved)
+	}
+	if err != nil {
 		if errors.Is(err, leads.ErrInvalid) {
 			writeErr(w, http.StatusBadRequest, strings.ToUpper(err.Error()[:1])+err.Error()[1:]+".")
 			return

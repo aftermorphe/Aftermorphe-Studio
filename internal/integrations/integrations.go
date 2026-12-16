@@ -100,6 +100,15 @@ var Providers = []Provider{
 			}
 			return probe(ctx, c, base+"/models?pageSize=1", map[string]string{"x-goog-api-key": v("key")})
 		}},
+	{ID: "maps", Name: "Google Maps (Places API)", Blurb: "Lets workflows find local businesses on Google Maps (name, phone, website, rating). Create the key in Google Cloud with the Places API (New) turned on; Google bills each search, with a free monthly allowance.",
+		Docs:   "https://console.cloud.google.com/google/maps-apis/credentials",
+		Caps:   []Cap{{Label: "Workflows: find local businesses", Live: true}},
+		Fields: []Field{{Key: "key", Label: "API key", Secret: true, Env: "GOOGLE_MAPS_API_KEY", Hint: "AIza..."}},
+		Setup: []string{
+			"In Google Cloud, open APIs & Services → Library and enable “Places API (New)”. Billing must be on for the project.",
+			"Create an API key under Credentials and restrict it to the Places API (New). Paste it here.",
+			"Set a budget alert in Billing so a large search can't surprise you.",
+		}},
 	{ID: "elevenlabs", Name: "ElevenLabs", Blurb: "Voiceovers, music and sound effects.",
 		Docs:   "https://elevenlabs.io/app/settings/api-keys",
 		Caps:   []Cap{{Label: "Voice"}, {Label: "Music"}, {Label: "Sound effects"}},
