@@ -308,7 +308,10 @@ func (rt *flowRT) block(ctx context.Context, n flows.Node, in []flows.Item) (o o
 					o["firstName"] = f[0]
 				}
 			}
-			return "found", []flows.Item{o}, nil
+			if p.Status != "valid" {
+				return "risky", []flows.Item{o}, nil
+			}
+			return "valid", []flows.Item{o}, nil
 		})
 
 	case "phone.format":
@@ -696,7 +699,7 @@ func (rt *flowRT) ask(ctx context.Context, a llm.Ask) (string, error) {
 
 func (rt *flowRT) mapsSearch(ctx context.Context, n flows.Node, in []flows.Item) (outs, int, string, error) {
 	s := rt.s
-	max := limitN(n, "max", 20, flows.MaxPlaces)
+	maxT := flows.Str(n, "max")
 	noWeb, minR, minN, keep := flows.Bool(n, "noWebsite"), flows.Num(n, "minRating"), flows.Num(n, "minReviews"), flows.Bool(n, "keep")
 	seenQ, seenP := map[string]bool{}, map[string]bool{}
 	o := outs{}
@@ -711,6 +714,11 @@ func (rt *flowRT) mapsSearch(ctx context.Context, n flows.Node, in []flows.Item)
 			return o, 0, fmt.Sprintf("stopped after 25 searches; %d found, %d kept", found, len(o[""])), nil
 		}
 		searches++
+		max := int(flows.Num(flows.Node{Type: n.Type, Cfg: map[string]any{"max": rt.fill(maxT, it)}}, "max"))
+		if max <= 0 {
+			max = 20
+		}
+		max = min(max, flows.MaxPlaces)
 		fetch := max
 		if noWeb {
 			fetch = flows.MaxPlaces // most results have a website: look further to find enough without

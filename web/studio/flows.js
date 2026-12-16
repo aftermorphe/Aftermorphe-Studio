@@ -58,7 +58,7 @@ function portsOf(n) {
   if (!b.trigger && cfgv(n, 'onError') === ERR_ROUTE) ps.push('error');
   return ps;
 }
-const PORT_TONE = { found: 'ok', 'not found': 'bad', valid: 'ok', yes: 'ok', HOT: 'ok', review: 'mid', WARM: 'mid', invalid: 'bad', no: 'bad', error: 'bad', COLD: 'bad' };
+const PORT_TONE = { found: 'ok', risky: 'mid', 'not found': 'bad', valid: 'ok', yes: 'ok', HOT: 'ok', review: 'mid', WARM: 'mid', invalid: 'bad', no: 'bad', error: 'bad', COLD: 'bad' };
 const portLabel = p => p === '' ? '' : p === 'yes' ? 'Yes' : p === 'no' ? 'No' : p === 'other' ? 'Other' : p === 'error' ? 'Error' : p.charAt(0).toUpperCase() + p.slice(1);
 
 // ---------------- templates ----------------
@@ -84,20 +84,22 @@ const TPL = [
       edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }, { from: 'c', to: 'd' }, { from: 'd', to: 'e' }, { from: 'e', to: 'f' },
         { from: 'f', port: 'valid', to: 'g' }, { from: 'g', to: 'h' }, { from: 'h', to: 'i' }, { from: 'i', port: 'yes', to: 'j' }, { from: 'j', to: 'k' }, { from: 'k', to: 'l' }, { from: 'l', to: 'm' },
         { from: 'f', port: 'review', to: 'n' }, { from: 'f', port: 'invalid', to: 'o' }, { from: 'o', to: 'p' }] } },
-  { name: 'Decision-maker outreach', blurb: 'Like the n8n “automated lead gen” build: Maps businesses → their website → the owner’s or CEO’s verified email (AnyMail Finder or Hunter) → AI icebreaker from their site → Google Sheet → personal drafts in the Outbox.', icon: 'target', color: 'pink',
+  { name: 'Decision-maker outreach', blurb: 'The n8n build from Michele Torti’s video, in Studio: rows in your sheet with Status “run” → Google Maps → only businesses with a website → the CEO’s verified email (AnyMail Finder or Hunter) → their website text → an AI icebreaker → your “Emails” tab and Outbox drafts. Rows are marked “done” as soon as they’re picked up, so a paid search never repeats.', icon: 'target', color: 'pink',
     g: { nodes: [
-      { id: 'a', type: 'trigger.manual', x: 40, y: 40, cfg: {} },
-      { id: 'b', type: 'maps.search', x: 310, y: 40, cfg: { query: 'dental clinics in Kolkata', max: 20, noWebsite: false, minRating: 4 } },
-      { id: 'c', type: 'dedupe', x: 580, y: 40, cfg: { key: '{{placeId}}', leads: true } },
-      { id: 'd', type: 'web.crawl', x: 850, y: 40, cfg: { skipNoSite: true, pages: 2 } },
-      { id: 'e', type: 'email.find', x: 40, y: 270, cfg: { domain: '{{website | domain}}', category: 'ceo', use: true } },
-      { id: 'f', type: 'email.validate', x: 310, y: 270, cfg: {} },
-      { id: 'g', type: 'ai.score', x: 580, y: 270, cfg: { opener: true } },
-      { id: 'h', type: 'sheets.write', x: 850, y: 270, cfg: { sheet: '', tab: 'Decision makers', columns: 'Key = {{placeId}}\nBusiness = {{name}}\nName = {{dmName}}\nTitle = {{dmTitle}}\nEmail = {{email}}\nEmail check = {{emailStatus}}\nLinkedIn = {{dmLinkedIn}}\nWebsite = {{website}}\nScore = {{score}}\nTier = {{tier}}\nIcebreaker = {{opener}}\nUpdated = {{now}}' } },
-      { id: 'i', type: 'email.send', x: 580, y: 500, cfg: { mode: 'Draft (Outbox)', subject: 'Quick idea for {{name}}', body: 'Hi {{firstName | default: there}},\n\n{{opener}}\n\nWe help {{name}}-type businesses turn Google reviews into booked appointments. Open to a 15-minute call this week?' } },
-      { id: 'j', type: 'sheets.write', x: 310, y: 500, cfg: { sheet: '', tab: 'No decision maker', columns: 'Key = {{placeId}}\nBusiness = {{name}}\nSite emails = {{emails | join: ,}}\nPhone = {{phone}}\nWebsite = {{website}}\nMaps = {{maps}}' } }],
-      edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }, { from: 'c', to: 'd' }, { from: 'd', to: 'e' }, { from: 'e', port: 'found', to: 'f' },
-        { from: 'f', port: 'valid', to: 'g' }, { from: 'g', to: 'h' }, { from: 'h', to: 'i' }, { from: 'e', port: 'not found', to: 'j' }] } },
+      { id: 'a', type: 'trigger.schedule', x: 40, y: 40, cfg: { mode: 'Every few hours', every: 1, from: '08:00', to: '22:00' } },
+      { id: 'b', type: 'sheets.read', x: 310, y: 40, cfg: { sheet: '', tab: 'Searches', rules: 'Status | equals | run', max: 5 } },
+      { id: 'c', type: 'maps.search', x: 580, y: 40, cfg: { query: '{{Type}} in {{Location}}', max: '{{Number}}', noWebsite: false, minRating: 0 } },
+      { id: 'd', type: 'filter', x: 850, y: 40, cfg: { rules: 'website | is not empty |' } },
+      { id: 'e', type: 'dedupe', x: 40, y: 270, cfg: { key: '{{website | domain}}', leads: true } },
+      { id: 'f', type: 'email.find', x: 310, y: 270, cfg: { domain: '{{website | domain}}', category: 'ceo', use: true } },
+      { id: 'g', type: 'web.crawl', x: 580, y: 270, cfg: { pages: 2, text: true } },
+      { id: 'h', type: 'ai.write', x: 850, y: 270, cfg: { field: 'icebreaker', prompt: 'Write a cold-email icebreaker for {{dmName | default: the owner}} ({{dmTitle}}) at {{name}}, a {{category | default: business}} in {{address}}.\n\nTheir website says:\n{{siteText | truncate: 3000}}\n\nRules: 3–4 short sentences, first name only, mention two specific, real details from their website (a service, a claim, their approach) and why they caught your eye, then one line that leads naturally into how we could help them get more customers. Sound like a person who actually read their site: warm, plain, no flattery, no buzzwords, no emojis, no sign-off.' } },
+      { id: 'i', type: 'sheets.write', x: 40, y: 500, cfg: { sheet: '', tab: 'Emails', mode: 'Update or add', key: 'Email', columns: 'Full name = {{dmName}}\nEmail = {{email}}\nCompany name = {{name}}\nType = {{Type}}\nTitle = {{dmTitle}}\nLinkedIn = {{dmLinkedIn}}\nWebsite = {{website}}\nIcebreaker = {{icebreaker}}\nAdded = {{now}}' } },
+      { id: 'j', type: 'email.send', x: 310, y: 500, cfg: { mode: 'Draft (Outbox)', onlyValid: false, subject: 'Quick question, {{firstName}}', body: 'Hi {{firstName | default: there}},\n\n{{icebreaker}}' } },
+      { id: 'k', type: 'sheets.write', x: 580, y: 760, cfg: { sheet: '', tab: 'Searches', mode: 'Update the row it came from', columns: 'Status = done\nRun on = {{now}}' } },
+      { id: 'l', type: 'email.me', x: 580, y: 500, cfg: { subject: '{{count}} decision-maker emails drafted', intro: 'Ready in Workflows → Outbox:', each: '{{dmName}} · {{dmTitle}} · {{name}} · {{email}}' } }],
+      edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }, { from: 'c', to: 'd' }, { from: 'd', to: 'e' }, { from: 'e', to: 'f' },
+        { from: 'f', port: 'valid', to: 'g' }, { from: 'g', to: 'h' }, { from: 'h', to: 'i' }, { from: 'i', to: 'j' }, { from: 'j', to: 'l' }, { from: 'b', to: 'k' }] } },
   { name: 'Follow up quiet leads', blurb: 'Every weekday at 10: leads you contacted 3+ days ago with no change get a short AI follow-up drafted in the Outbox, and a next step on the lead.', icon: 'mail', color: 'peach',
     g: { nodes: [
       { id: 'a', type: 'trigger.schedule', x: 40, y: 40, cfg: { mode: 'On days', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], time: '10:00' } },

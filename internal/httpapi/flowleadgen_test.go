@@ -431,3 +431,61 @@ func TestWorkflowBranchesErrorsAndWebhook(t *testing.T) {
 }
 
 func timeAfter(ms int) <-chan time.Time { return time.After(time.Duration(ms) * time.Millisecond) }
+
+func TestWorkflowDecisionMakerAndSourceRow(t *testing.T) {
+	finder := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var in struct{ Domain string }
+		_ = json.NewDecoder(r.Body).Decode(&in)
+		switch in.Domain {
+		case "good.in":
+			_, _ = w.Write([]byte(`{"email":"ceo@good.in","email_status":"valid","person_full_name":"Asha Rao","person_job_title":"CEO"}`))
+		case "maybe.in":
+			_, _ = w.Write([]byte(`{"email":"x@maybe.in","email_status":"risky","person_full_name":"X Y"}`))
+		default:
+			_, _ = w.Write([]byte(`{"email":null,"email_status":"not_found"}`))
+		}
+	}))
+	defer finder.Close()
+	g := newFakeGoogle(t)
+	var srv *server
+	newHook = func(s *server) { srv = s }
+	defer func() { newHook = nil }()
+	e := setupWith(t, func(d *Deps) {
+		d.FinderBase = finder.URL
+		d.Google = &google.Client{ClientID: "id", ClientSecret: "sec", Store: &google.MemStore{}, TokenURL: g.URL + "/token", SheetsURL: g.URL + "/sheets"}
+		_ = d.Google.Store.Save(context.Background(), google.Token{Refresh: "r", Email: "studio@aftermorphe.com"})
+	})
+	if err := srv.Keys.Set(t.Context(), "emailfinder", map[string]string{"service": "anymailfinder", "key": "k"}); err != nil {
+		t.Fatal(err)
+	}
+	e.login(t)
+	sheet := "https://docs.google.com/spreadsheets/d/SHEET1234567890abcdefghij/edit"
+	gr := flows.Graph{Nodes: []flows.Node{
+		{ID: "t", Type: "trigger.manual"},
+		{ID: "r", Type: "sheets.read", Cfg: map[string]any{"sheet": sheet, "tab": "Sheet1", "rules": "Done | is empty |"}},
+		{ID: "s", Type: "set", Cfg: map[string]any{"fields": "website = https://www.good.in/about\nsite2 = maybe.in"}},
+		{ID: "f", Type: "email.find"},
+		{ID: "w", Type: "sheets.write", Cfg: map[string]any{"sheet": sheet, "tab": "Sheet1", "mode": "Update the row it came from", "columns": "Done = {{dmName}}"}},
+		{ID: "m", Type: "set", Cfg: map[string]any{"fields": "website = {{site2}}"}},
+		{ID: "f2", Type: "email.find"},
+	}, Edges: []flows.Edge{{From: "t", To: "r"}, {From: "r", To: "s"}, {From: "s", To: "f"}, {From: "f", Port: "valid", To: "w"}, {From: "s", To: "m"}, {From: "m", To: "f2"}}}
+	if err := gr.Check(); err != nil {
+		t.Fatal(err)
+	}
+	gb, _ := json.Marshal(gr)
+	_, rec := e.do(t, "POST", "/api/c/flows", map[string]any{"name": "DM", "graph": string(gb), "trigger": "trigger.manual"}, true)
+	_, run := e.do(t, "POST", "/api/flows/"+rec["_id"].(string)+"/run", nil, true)
+	by := map[string]map[string]any{}
+	for _, x := range run["steps"].([]any) {
+		by[x.(map[string]any)["node"].(string)] = x.(map[string]any)
+	}
+	if run["status"] != "Done" || by["f"]["ports"].(map[string]any)["valid"].(float64) != 1 || by["f2"]["ports"].(map[string]any)["risky"].(float64) != 1 {
+		t.Fatalf("run: %v", run)
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	rows := g.tabs["Sheet1"]
+	if rows[1][2] != "Asha Rao" || rows[1][0] != "Ahmedabad" || rows[2][2] != "yes" {
+		t.Fatalf("source rows: %v", rows)
+	}
+}

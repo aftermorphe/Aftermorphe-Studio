@@ -83,6 +83,9 @@ func (rt *flowRT) sheetsWrite(ctx context.Context, n flows.Node, in []flows.Item
 	if len(cols) == 0 {
 		return nil, 0, "", errors.New("add at least one column")
 	}
+	if flows.Str(n, "mode") == "Update the row it came from" {
+		return rt.sheetsSourceRow(ctx, n, in, id, tab, cols)
+	}
 	update := flows.Str(n, "mode") != "Always add"
 	keyCol := strings.TrimSpace(flows.Str(n, "key"))
 	if err := g.EnsureTab(ctx, id, tab); err != nil {
@@ -201,4 +204,60 @@ func (rt *flowRT) sheetsWrite(ctx context.Context, n flows.Node, in []flows.Item
 		}
 	}
 	return o, 0, fmt.Sprintf("%d added, %d updated in “%s”", added, updated, tab), nil
+}
+
+// sheetsSourceRow writes the columns into the row each item was read from
+// ({{row}}, set by "Read a Google Sheet"), e.g. Status = done.
+func (rt *flowRT) sheetsSourceRow(ctx context.Context, n flows.Node, in []flows.Item, id, tab string, cols [][2]string) (outs, int, string, error) {
+	g := rt.s.Google
+	rows, err := g.ReadSheet(ctx, id, tab)
+	if err != nil {
+		return nil, 0, "", err
+	}
+	if len(rows) == 0 {
+		return nil, 0, "", fmt.Errorf("“%s” has no header row", tab)
+	}
+	head := rows[0]
+	idx := map[string]int{}
+	for i, h := range head {
+		idx[strings.ToLower(strings.TrimSpace(h))] = i
+	}
+	for _, c := range cols {
+		if _, ok := idx[strings.ToLower(c[0])]; !ok {
+			return nil, 0, "", fmt.Errorf("“%s” has no column called %q", tab, c[0])
+		}
+	}
+	latest := map[int]google.SheetUpdate{} // one write per row: the last item wins
+	skipped := 0
+	for _, it := range in {
+		r := int(flows.Num(flows.Node{Type: n.Type, Cfg: map[string]any{"r": flows.ValueText(it["row"])}}, "r"))
+		if r < 2 || r > len(rows) {
+			skipped++
+			continue
+		}
+		vals := make([]any, len(head))
+		for i := range head {
+			if i < len(rows[r-1]) {
+				vals[i] = cellSafe(rows[r-1][i], "")
+			} else {
+				vals[i] = ""
+			}
+		}
+		for _, c := range cols {
+			vals[idx[strings.ToLower(c[0])]] = cellSafe(rt.fill(c[1], it), c[1])
+		}
+		latest[r] = google.SheetUpdate{Row: r, Values: vals}
+	}
+	ups := make([]google.SheetUpdate, 0, len(latest))
+	for _, u := range latest {
+		ups = append(ups, u)
+	}
+	if err := g.UpdateRows(ctx, id, tab, ups); err != nil {
+		return nil, 0, "", err
+	}
+	note := fmt.Sprintf("%d rows updated in “%s”", len(ups), tab)
+	if skipped > 0 {
+		note += fmt.Sprintf(", %d items had no source row", skipped)
+	}
+	return outs{"": in}, 0, note, nil
 }
