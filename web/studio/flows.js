@@ -58,7 +58,7 @@ function portsOf(n) {
   if (!b.trigger && cfgv(n, 'onError') === ERR_ROUTE) ps.push('error');
   return ps;
 }
-const PORT_TONE = { valid: 'ok', yes: 'ok', HOT: 'ok', review: 'mid', WARM: 'mid', invalid: 'bad', no: 'bad', error: 'bad', COLD: 'bad' };
+const PORT_TONE = { found: 'ok', 'not found': 'bad', valid: 'ok', yes: 'ok', HOT: 'ok', review: 'mid', WARM: 'mid', invalid: 'bad', no: 'bad', error: 'bad', COLD: 'bad' };
 const portLabel = p => p === '' ? '' : p === 'yes' ? 'Yes' : p === 'no' ? 'No' : p === 'other' ? 'Other' : p === 'error' ? 'Error' : p.charAt(0).toUpperCase() + p.slice(1);
 
 // ---------------- templates ----------------
@@ -84,6 +84,20 @@ const TPL = [
       edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }, { from: 'c', to: 'd' }, { from: 'd', to: 'e' }, { from: 'e', to: 'f' },
         { from: 'f', port: 'valid', to: 'g' }, { from: 'g', to: 'h' }, { from: 'h', to: 'i' }, { from: 'i', port: 'yes', to: 'j' }, { from: 'j', to: 'k' }, { from: 'k', to: 'l' }, { from: 'l', to: 'm' },
         { from: 'f', port: 'review', to: 'n' }, { from: 'f', port: 'invalid', to: 'o' }, { from: 'o', to: 'p' }] } },
+  { name: 'Decision-maker outreach', blurb: 'Like the n8n “automated lead gen” build: Maps businesses → their website → the owner’s or CEO’s verified email (AnyMail Finder or Hunter) → AI icebreaker from their site → Google Sheet → personal drafts in the Outbox.', icon: 'target', color: 'pink',
+    g: { nodes: [
+      { id: 'a', type: 'trigger.manual', x: 40, y: 40, cfg: {} },
+      { id: 'b', type: 'maps.search', x: 310, y: 40, cfg: { query: 'dental clinics in Kolkata', max: 20, noWebsite: false, minRating: 4 } },
+      { id: 'c', type: 'dedupe', x: 580, y: 40, cfg: { key: '{{placeId}}', leads: true } },
+      { id: 'd', type: 'web.crawl', x: 850, y: 40, cfg: { skipNoSite: true, pages: 2 } },
+      { id: 'e', type: 'email.find', x: 40, y: 270, cfg: { domain: '{{website | domain}}', category: 'ceo', use: true } },
+      { id: 'f', type: 'email.validate', x: 310, y: 270, cfg: {} },
+      { id: 'g', type: 'ai.score', x: 580, y: 270, cfg: { opener: true } },
+      { id: 'h', type: 'sheets.write', x: 850, y: 270, cfg: { sheet: '', tab: 'Decision makers', columns: 'Key = {{placeId}}\nBusiness = {{name}}\nName = {{dmName}}\nTitle = {{dmTitle}}\nEmail = {{email}}\nEmail check = {{emailStatus}}\nLinkedIn = {{dmLinkedIn}}\nWebsite = {{website}}\nScore = {{score}}\nTier = {{tier}}\nIcebreaker = {{opener}}\nUpdated = {{now}}' } },
+      { id: 'i', type: 'email.send', x: 580, y: 500, cfg: { mode: 'Draft (Outbox)', subject: 'Quick idea for {{name}}', body: 'Hi {{firstName | default: there}},\n\n{{opener}}\n\nWe help {{name}}-type businesses turn Google reviews into booked appointments. Open to a 15-minute call this week?' } },
+      { id: 'j', type: 'sheets.write', x: 310, y: 500, cfg: { sheet: '', tab: 'No decision maker', columns: 'Key = {{placeId}}\nBusiness = {{name}}\nSite emails = {{emails | join: ,}}\nPhone = {{phone}}\nWebsite = {{website}}\nMaps = {{maps}}' } }],
+      edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }, { from: 'c', to: 'd' }, { from: 'd', to: 'e' }, { from: 'e', port: 'found', to: 'f' },
+        { from: 'f', port: 'valid', to: 'g' }, { from: 'g', to: 'h' }, { from: 'h', to: 'i' }, { from: 'e', port: 'not found', to: 'j' }] } },
   { name: 'Follow up quiet leads', blurb: 'Every weekday at 10: leads you contacted 3+ days ago with no change get a short AI follow-up drafted in the Outbox, and a next step on the lead.', icon: 'mail', color: 'peach',
     g: { nodes: [
       { id: 'a', type: 'trigger.schedule', x: 40, y: 40, cfg: { mode: 'On days', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], time: '10:00' } },
@@ -245,6 +259,7 @@ function nodeSummary(n) {
     case 'dedupe': t = `Match ${c('key')}${c('leads') ? ' · and Leads' : ''}`; break;
     case 'email.validate': t = 'MX, junk, disposable, role, free'; break;
     case 'email.verify': t = `Up to ${c('max')} a run`; break;
+    case 'email.find': t = `${String(c('category')).toUpperCase()} at ${c('domain')}`; break;
     case 'phone.format': t = `{{${c('field')}}} · ${c('country')}`; break;
     case 'ai.write': t = `${prov()} → {{${c('field')}}} · ${cut(c('prompt'), 50)}`; break;
     case 'ai.score': t = `${prov()} · 0–100, HOT/WARM/COLD${c('opener') ? ' + opener' : ''}`; break;
@@ -406,6 +421,7 @@ function need(type) {
   if (type === 'email.me' && !i.email) return '<p class="adminnote">Connect Gmail (Connections) or SMTP so Studio can email you.</p>';
   if ((type.startsWith('sheets.') || type === 'email.send') && !i.gmail) return '<p class="adminnote">Connect Google in Connections first (reconnect if you connected before Sheets were added, so Studio can open your sheets).</p>';
   if (type === 'email.verify' && !i.verifier) return '<p class="adminnote">Add a verifier (NeverBounce, ZeroBounce, MillionVerifier or Hunter) in Connections → Email verifier.</p>';
+  if (type === 'email.find' && !i.finder) return '<p class="adminnote">Add AnyMail Finder or Hunter in Connections → Decision-maker email finder.</p>';
   if (type === 'notify.chat' && !i.slack && !i.telegram) return '<p class="adminnote">Connect Slack or Telegram in Connections first.</p>';
   if (type === 'email.send') return '<p class="flcost">Drafts wait in <b>Outbox</b> for you. Sends go out spaced over your sending hours, up to your daily limit, never to unsubscribed people (Workflow settings).</p>';
   return b.outside ? '' : '';

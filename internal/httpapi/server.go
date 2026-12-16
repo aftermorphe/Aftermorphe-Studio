@@ -73,6 +73,7 @@ type Deps struct {
 	VerifierBase   string           // tests only
 	TelegramBase   string           // tests only
 	SlackHost      string           // tests only
+	FinderBase     string           // tests only
 }
 
 type server struct {

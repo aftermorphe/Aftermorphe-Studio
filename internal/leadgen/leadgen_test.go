@@ -137,3 +137,51 @@ func TestVerifier(t *testing.T) {
 		t.Error("unknown service accepted")
 	}
 }
+
+func TestFinder(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v5.1/find-email/decision-maker":
+			if r.Header.Get("Authorization") != "k" {
+				w.WriteHeader(401)
+				return
+			}
+			var in struct {
+				Domain string   `json:"domain"`
+				Cat    []string `json:"decision_maker_category"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&in)
+			if in.Domain != "sfwgym.in" || in.Cat[0] != "ceo" {
+				_, _ = w.Write([]byte(`{"email":null,"email_status":"not_found"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"email":"Priya@sfwgym.in","email_status":"valid","person_full_name":"Priya Shah","person_job_title":"Founder"}`))
+		case r.URL.Path == "/v2/domain-search":
+			if r.URL.Query().Get("seniority") != "executive" {
+				_, _ = w.Write([]byte(`{"data":{"emails":[]}}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"data":{"emails":[{"value":"a@x.in","confidence":60},{"value":"boss@x.in","first_name":"Ravi","last_name":"K","position":"CEO","confidence":95,"verification":{"status":"valid"}}]}}`))
+		}
+	}))
+	defer srv.Close()
+	am := Finder{Service: "anymailfinder", Key: "k", Base: srv.URL}
+	p, err := am.Find(t.Context(), "https://www.sfwgym.in/contact", "ceo")
+	if err != nil || p.Email != "priya@sfwgym.in" || p.Name != "Priya Shah" || p.Status != "valid" {
+		t.Fatalf("anymail: %+v %v", p, err)
+	}
+	if _, err := am.Find(t.Context(), "other.in", "ceo"); err != ErrNotFound {
+		t.Fatalf("not found: %v", err)
+	}
+	if _, err := (&Finder{Service: "anymailfinder", Key: "bad", Base: srv.URL}).Find(t.Context(), "sfwgym.in", "ceo"); err == nil || !strings.Contains(err.Error(), "API key") {
+		t.Fatalf("bad key: %v", err)
+	}
+	h := Finder{Service: "hunter", Key: "k", Base: srv.URL}
+	p, err = h.Find(t.Context(), "x.in", "ceo")
+	if err != nil || p.Email != "boss@x.in" || p.Name != "Ravi K" || p.Status != "valid" {
+		t.Fatalf("hunter: %+v %v", p, err)
+	}
+	if _, err := h.Find(t.Context(), "x.in", "sales"); err != ErrNotFound {
+		t.Fatalf("hunter none: %v", err)
+	}
+}

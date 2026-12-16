@@ -365,7 +365,7 @@ func (s *server) flowBlocks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"blocks": flows.Blocks, "common": flows.Common, "ops": flows.RuleOps(), "filters": flows.Filters,
 		"providers": provs, "aiDefault": s.defaultProvider(set), "maps": s.Places.Configured(), "gemini": s.Gemini.Enabled(),
 		"email": s.AdminEmail != "" && (s.Mailer != nil || s.Google.Configured()), "gmail": s.Google.Configured(), "admin": s.AdminEmail,
-		"verifier": s.Keys.Get("verifier", "key") != "", "slack": s.Keys.Get("slack", "webhook") != "", "telegram": s.Keys.Get("telegram", "token") != ""})
+		"verifier": s.Keys.Get("verifier", "key") != "", "finder": s.Keys.Get("emailfinder", "key") != "", "slack": s.Keys.Get("slack", "webhook") != "", "telegram": s.Keys.Get("telegram", "token") != ""})
 }
 
 // flowCheck validates a graph before saving.

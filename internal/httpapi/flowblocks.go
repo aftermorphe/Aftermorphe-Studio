@@ -278,6 +278,39 @@ func (rt *flowRT) block(ctx context.Context, n flows.Node, in []flows.Item) (o o
 			return res.Status, []flows.Item{o}, nil
 		})
 
+	case "email.find":
+		fd := leadgen.Finder{Service: strings.ToLower(strings.TrimSpace(s.Keys.Get("emailfinder", "service"))), Key: s.Keys.Get("emailfinder", "key"), Base: s.FinderBase}
+		if fd.Key == "" || fd.Service == "" {
+			return nil, 0, "", errors.New("no email finder is set up: add AnyMail Finder or Hunter in Connections → Decision-maker email finder")
+		}
+		max, use, cat := limitN(n, "max", 30, flows.MaxItems), flows.Bool(n, "use"), flows.Str(n, "category")
+		lookups := 0
+		return rt.each(ctx, n, in, 3, func(ctx context.Context, _ int, it flows.Item) (string, []flows.Item, error) {
+			o := flows.Copy(it)
+			dom := strings.TrimSpace(rt.fill(flows.Str(n, "domain"), it))
+			if dom == "" {
+				return "not found", []flows.Item{o}, nil
+			}
+			if err := rt.take(&lookups, max, "lookups"); err != nil {
+				return "", nil, err
+			}
+			p, err := fd.Find(ctx, dom, cat)
+			if errors.Is(err, leadgen.ErrNotFound) {
+				return "not found", []flows.Item{o}, nil
+			}
+			if err != nil {
+				return "", nil, err
+			}
+			o["dmEmail"], o["dmName"], o["dmTitle"], o["dmLinkedIn"], o["dmStatus"] = p.Email, p.Name, p.Title, p.LinkedIn, p.Status
+			if use {
+				o["email"] = p.Email
+				if f := strings.Fields(p.Name); len(f) > 0 {
+					o["firstName"] = f[0]
+				}
+			}
+			return "found", []flows.Item{o}, nil
+		})
+
 	case "phone.format":
 		field, country := flows.Str(n, "field"), flows.Str(n, "country")
 		o = outs{}
