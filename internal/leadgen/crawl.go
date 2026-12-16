@@ -17,6 +17,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -29,6 +30,7 @@ type Fetcher struct {
 	UserAgent    string
 	Timeout      time.Duration
 	MaxBytes     int64
+	once         sync.Once
 	client       *http.Client
 }
 
@@ -43,9 +45,11 @@ func publicIP(ip net.IP) bool {
 }
 
 func (f *Fetcher) httpc() *http.Client {
-	if f.client != nil {
-		return f.client
-	}
+	f.once.Do(f.build) // workers share the fetcher
+	return f.client
+}
+
+func (f *Fetcher) build() {
 	d := &net.Dialer{Timeout: 8 * time.Second}
 	if !f.AllowPrivate {
 		d.Control = func(network, address string, _ syscall.RawConn) error {
@@ -78,7 +82,6 @@ func (f *Fetcher) httpc() *http.Client {
 		}
 		return nil
 	}}
-	return f.client
 }
 
 // Page is one fetched page.
