@@ -101,3 +101,21 @@ func TestSettingsFix(t *testing.T) {
 		t.Fatalf("blocked: %v", r.Blocked)
 	}
 }
+
+func TestUSRegionHours(t *testing.T) {
+	s := DefaultSettings().Fix()
+	us := s.RegionOf("US")
+	ny, _ := time.LoadLocation("America/New_York")
+	if !us.Open(time.Date(2026, 12, 17, 10, 0, 0, 0, ny)) { // Thursday 10:00 in New York
+		t.Fatal("US weekday morning closed")
+	}
+	if us.Open(time.Date(2026, 12, 17, 20, 0, 0, 0, ny)) || us.Open(time.Date(2026, 12, 19, 10, 0, 0, 0, ny)) {
+		t.Fatal("US evening or Saturday open")
+	}
+	if in := s.RegionOf("India"); in.Name != "India" || in.Cap != s.DailyCap {
+		t.Fatalf("india: %+v", in)
+	}
+	if f := (Settings{USZone: "Asia/Tokyo"}).Fix(); f.USZone != "America/New_York" {
+		t.Fatalf("zone: %s", f.USZone)
+	}
+}

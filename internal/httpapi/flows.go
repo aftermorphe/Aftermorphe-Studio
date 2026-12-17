@@ -365,7 +365,7 @@ func (s *server) flowBlocks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"blocks": flows.Blocks, "common": flows.Common, "ops": flows.RuleOps(), "filters": flows.Filters,
 		"providers": provs, "aiDefault": s.defaultProvider(set), "maps": s.Places.Configured(), "gemini": s.Gemini.Enabled(),
 		"email": s.AdminEmail != "" && (s.Mailer != nil || s.Google.Configured()), "gmail": s.Google.Configured(), "admin": s.AdminEmail,
-		"verifier": s.Keys.Get("verifier", "key") != "", "finder": s.Keys.Get("emailfinder", "key") != "", "apify": s.Keys.Get("apify", "token") != "", "meta": s.Meta.Configured() && s.Keys.Get("meta", "account") != "", "slack": s.Keys.Get("slack", "webhook") != "", "telegram": s.Keys.Get("telegram", "token") != ""})
+		"verifier": s.Keys.Get("verifier", "key") != "", "finder": len(s.finders("")) > 0, "usPostal": strings.TrimSpace(s.flowSettings(r.Context()).USPostal) != "", "apify": s.Keys.Get("apify", "token") != "", "meta": s.Meta.Configured() && s.Keys.Get("meta", "account") != "", "slack": s.Keys.Get("slack", "webhook") != "", "telegram": s.Keys.Get("telegram", "token") != ""})
 }
 
 // flowCheck validates a graph before saving.

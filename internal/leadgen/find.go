@@ -38,7 +38,7 @@ func Categories() []string {
 }
 
 // FinderServices are the supported services.
-func FinderServices() []string { return []string{"anymailfinder", "hunter"} }
+func FinderServices() []string { return []string{"anymailfinder", "findymail", "leadmagic", "hunter"} }
 
 // ErrNotFound means the service found nobody for that role.
 var ErrNotFound = errors.New("no decision maker found")
@@ -50,8 +50,26 @@ func (f *Finder) client() *http.Client {
 	return &http.Client{Timeout: 3 * time.Minute} // AnyMail Finder can take a while to verify
 }
 
+// roleTitles are the job titles each role category looks for.
+var roleTitles = map[string][]string{
+	"ceo":         {"CEO", "Founder", "Co-Founder", "Owner", "President", "Managing Director"},
+	"marketing":   {"CMO", "Head of Marketing", "VP Marketing", "Marketing Director", "Growth Lead"},
+	"sales":       {"Head of Sales", "VP Sales", "Sales Director", "Chief Revenue Officer"},
+	"operations":  {"COO", "Head of Operations", "Operations Director"},
+	"finance":     {"CFO", "Head of Finance", "Finance Director"},
+	"it":          {"CTO", "Head of IT", "IT Director"},
+	"hr":          {"Head of People", "HR Director", "CHRO"},
+	"engineering": {"CTO", "VP Engineering", "Head of Engineering"},
+}
+
 // Find returns the decision maker for a role at a domain.
 func (f *Finder) Find(ctx context.Context, domain, category string) (Person, error) {
+	return f.FindNamed(ctx, domain, category, "")
+}
+
+// FindNamed is Find with the person's name when it's already known (from
+// the website, say), which skips the role search where a service has one.
+func (f *Finder) FindNamed(ctx context.Context, domain, category, name string) (Person, error) {
 	domain = Domain(domain)
 	if domain == "" {
 		return Person{}, errors.New("no website domain to search")
@@ -61,6 +79,9 @@ func (f *Finder) Find(ctx context.Context, domain, category string) (Person, err
 	}
 	switch strings.ToLower(f.Service) {
 	case "anymailfinder":
+		if name != "" { // AnyMail's person search would need its own endpoint; the role search is fine
+			name = ""
+		}
 		base := firstNonEmpty(f.Base, "https://api.anymailfinder.com")
 		body, _ := json.Marshal(map[string]any{"domain": domain, "decision_maker_category": []string{category}})
 		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v5.1/find-email/decision-maker", bytes.NewReader(body))
@@ -127,8 +148,93 @@ func (f *Finder) Find(ctx context.Context, domain, category string) (Person, err
 			st = "valid"
 		}
 		return Person{Email: strings.ToLower(e.Value), Name: strings.TrimSpace(e.First + " " + e.Last), Title: e.Position, LinkedIn: e.LinkedIn, Status: st}, nil
+	case "findymail":
+		base := firstNonEmpty(f.Base, "https://app.findymail.com")
+		title := ""
+		if name == "" {
+			body, _ := json.Marshal(map[string]any{"website": domain, "job_titles": roleTitles[category], "count": 1})
+			req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/search/employees", bytes.NewReader(body))
+			f.bearer(req)
+			var ppl []struct {
+				Name     string `json:"name"`
+				JobTitle string `json:"jobTitle"`
+				LinkedIn string `json:"linkedinUrl"`
+			}
+			if err := f.do(req, &ppl); err != nil {
+				return Person{}, err
+			}
+			if len(ppl) == 0 || ppl[0].Name == "" {
+				return Person{}, ErrNotFound
+			}
+			name, title = ppl[0].Name, ppl[0].JobTitle
+		}
+		body, _ := json.Marshal(map[string]string{"name": name, "domain": domain})
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/api/search/name", bytes.NewReader(body))
+		f.bearer(req)
+		var r struct {
+			Contact struct {
+				Name  string `json:"name"`
+				Email string `json:"email"`
+			} `json:"contact"`
+		}
+		if err := f.do(req, &r); err != nil {
+			return Person{}, err
+		}
+		if r.Contact.Email == "" {
+			return Person{}, ErrNotFound
+		}
+		return Person{Email: strings.ToLower(r.Contact.Email), Name: firstNonEmpty(r.Contact.Name, name), Title: title, Status: "valid"}, nil // Findymail returns verified emails only
+	case "leadmagic":
+		base := firstNonEmpty(f.Base, "https://api.leadmagic.io")
+		title, linked := "", ""
+		if name == "" {
+			ts := roleTitles[category]
+			if len(ts) == 0 {
+				ts = roleTitles["ceo"]
+			}
+			body, _ := json.Marshal(map[string]string{"company_domain": domain, "job_title": ts[0]})
+			req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/people/role-finder", bytes.NewReader(body))
+			req.Header.Set("X-API-Key", f.Key)
+			req.Header.Set("Content-Type", "application/json")
+			var p struct {
+				FullName string `json:"full_name"`
+				JobTitle string `json:"job_title"`
+				Profile  string `json:"profile_url"`
+			}
+			if err := f.do(req, &p); err != nil {
+				return Person{}, err
+			}
+			if p.FullName == "" {
+				return Person{}, ErrNotFound
+			}
+			name, title, linked = p.FullName, p.JobTitle, p.Profile
+		}
+		body, _ := json.Marshal(map[string]string{"full_name": name, "domain": domain})
+		req, _ := http.NewRequestWithContext(ctx, http.MethodPost, base+"/v1/people/email-finder", bytes.NewReader(body))
+		req.Header.Set("X-API-Key", f.Key)
+		req.Header.Set("Content-Type", "application/json")
+		var r struct {
+			Email  string `json:"email"`
+			Status string `json:"status"`
+		}
+		if err := f.do(req, &r); err != nil {
+			return Person{}, err
+		}
+		if r.Email == "" {
+			return Person{}, ErrNotFound
+		}
+		st := "review"
+		if r.Status == "valid" {
+			st = "valid"
+		}
+		return Person{Email: strings.ToLower(r.Email), Name: name, Title: title, LinkedIn: linked, Status: st}, nil
 	}
-	return Person{}, fmt.Errorf("unknown email finder %q: use anymailfinder or hunter", f.Service)
+	return Person{}, fmt.Errorf("unknown email finder %q", f.Service)
+}
+
+func (f *Finder) bearer(req *http.Request) {
+	req.Header.Set("Authorization", "Bearer "+f.Key)
+	req.Header.Set("Content-Type", "application/json")
 }
 
 func (f *Finder) do(req *http.Request, out any) error {

@@ -573,3 +573,70 @@ func TestWorkflowApifyGroupAndNewSheet(t *testing.T) {
 		t.Fatalf("tabs: %v", g.tabs)
 	}
 }
+
+func TestWorkflowUSFinderChainAndUSEmail(t *testing.T) {
+	calls := []string{}
+	var mu sync.Mutex
+	fake := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls = append(calls, r.URL.Path)
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/v5.1/find-email/decision-maker": // AnyMail finds nobody
+			_, _ = w.Write([]byte(`{"email":null,"email_status":"not_found"}`))
+		case "/api/search/employees":
+			if r.Header.Get("Authorization") != "Bearer fm" {
+				w.WriteHeader(401)
+				return
+			}
+			_, _ = w.Write([]byte(`[{"name":"Dana Smith","jobTitle":"Founder"}]`))
+		case "/api/search/name":
+			_, _ = w.Write([]byte(`{"contact":{"name":"Dana Smith","email":"Dana@acme.com"}}`))
+		default:
+			w.WriteHeader(404)
+		}
+	}))
+	defer fake.Close()
+	var srv *server
+	newHook = func(s *server) { srv = s }
+	defer func() { newHook = nil }()
+	e := setupWith(t, func(d *Deps) {
+		d.FinderBase = fake.URL
+		d.Google = &google.Client{ClientID: "id", ClientSecret: "sec", Store: &google.MemStore{}}
+	})
+	_ = srv.Keys.Set(t.Context(), "emailfinder", map[string]string{"service": "anymailfinder", "key": "k"})
+	_ = srv.Keys.Set(t.Context(), "findymail", map[string]string{"key": "fm"})
+	e.login(t)
+	gr := flows.Graph{Nodes: []flows.Node{
+		{ID: "t", Type: "trigger.manual", Cfg: map[string]any{"items": "name = Acme\nwebsite = https://acme.com"}},
+		{ID: "f", Type: "email.find"},
+		{ID: "u", Type: "email.send.us", Cfg: map[string]any{"onlyValid": false, "body": "Hi {{firstName}}, hello."}},
+	}, Edges: []flows.Edge{{From: "t", To: "f"}, {From: "f", Port: "valid", To: "u"}}}
+	gb, _ := json.Marshal(gr)
+	_, rec := e.do(t, "POST", "/api/c/flows", map[string]any{"name": "US", "graph": string(gb), "trigger": "trigger.manual"}, true)
+	id := rec["_id"].(string)
+	_, run := e.do(t, "POST", "/api/flows/"+id+"/run", nil, true)
+	if run["status"] != "Failed" || !strings.Contains(fmt.Sprint(run["error"]), "postal address") {
+		t.Fatalf("US email without a postal address should fail: %v", run)
+	}
+	_, cur := e.do(t, "GET", "/api/flows/settings", nil, true)
+	set := cur["settings"].(map[string]any)
+	set["usPostal"] = "Aftermorphe, 1234 Example St, Suite 5, Wilmington, DE 19801, USA"
+	e.do(t, "PUT", "/api/flows/settings", set, true)
+	_, run = e.do(t, "POST", "/api/flows/"+id+"/run", nil, true)
+	if run["status"] != "Done" {
+		t.Fatalf("run: %v", run)
+	}
+	note := run["steps"].([]any)[0].(map[string]any)["note"].(string)
+	if !strings.Contains(note, "findymail 1") {
+		t.Fatalf("finder note: %s (calls %v)", note, calls)
+	}
+	_, ob := e.do(t, "GET", "/api/outbox", nil, true)
+	d := ob["emails"].([]any)[0].(map[string]any)
+	if d["region"] != "US" || d["to"] != "dana@acme.com" || !strings.Contains(d["body"].(string), "Hi Dana,") || !strings.Contains(d["body"].(string), "Wilmington, DE") {
+		t.Fatalf("US draft: %v", d)
+	}
+	if len(ob["regions"].([]any)) != 2 {
+		t.Fatalf("regions: %v", ob["regions"])
+	}
+}

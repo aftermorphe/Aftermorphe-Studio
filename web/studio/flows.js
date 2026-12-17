@@ -63,6 +63,29 @@ const portLabel = p => p === '' ? '' : p === 'yes' ? 'Yes' : p === 'no' ? 'No' :
 
 // ---------------- templates ----------------
 const TPL = [
+  { name: 'US brands running Meta ads', blurb: 'The US version: small US brands (1k–50k Instagram followers) with several Meta ads live in your niches → their website → the founder’s verified email (AnyMail Finder, then Findymail, then LeadMagic) → an icebreaker about their ads → your sheet → “Email them (US)” drafts that go out in US business hours with your US postal address.', icon: 'chart', color: 'sky',
+    seed: { tab: 'Niches', headers: ['Niche', 'Country', 'Status', 'Last run'], rows: [['Skincare', 'US', 'run'], ['Supplements', 'US', 'run'], ['Fitness', 'US', 'run'], ['Coffee', 'US', ''], ['Pet food', 'US', ''], ['Candles', 'US', '']] },
+    g: { nodes: [
+      { id: 'a', type: 'trigger.schedule', x: 40, y: 40, cfg: { mode: 'On days', days: ['Mon', 'Wed', 'Fri'], time: '20:00' } },
+      { id: 'b', type: 'sheets.read', x: 310, y: 40, cfg: { sheet: '', tab: 'Niches', rules: 'Status | equals | run', max: 6 } },
+      { id: 'c', type: 'apify.run', x: 580, y: 40, cfg: { actor: 'automation-lab/facebook-ads-library', max: 300, input: '{"searchQueries": ["{{Niche}}"], "country": "US", "activeStatus": "active", "maxAds": 200, "includeAdDetails": true, "sortBy": "impressions"}' } },
+      { id: 'd', type: 'set', x: 850, y: 40, cfg: { fields: 'brand = {{pageName}}\ninstagram = {{adDetails.advertiser.instagramUsername}}\nigFollowers = {{adDetails.advertiser.instagramFollowers}}\nwebsite = {{linkUrl}}\ndomain = {{linkUrl | domain}}' } },
+      { id: 'e', type: 'group', x: 40, y: 270, cfg: { by: '{{pageId}}', count: 'adsRunning', min: 'startDate', max: 'startDate', list: 'bodyText' } },
+      { id: 'f', type: 'set', x: 310, y: 270, cfg: { fields: 'daysAdvertising = {{firstStartDate | days_since}}\nadLibrary = https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country=US&view_all_page_id={{pageId}}' } },
+      { id: 'g', type: 'filter', x: 580, y: 270, cfg: { rules: 'igFollowers | at least | 1000\nigFollowers | at most | 50000\nadsRunning | at least | 3\ndomain | is not empty |\ndomain | is not one of | facebook.com, instagram.com, fb.me, wa.me, linktr.ee, bit.ly, amazon.com, apps.apple.com, play.google.com' } },
+      { id: 'h', type: 'dedupe', x: 850, y: 270, cfg: { key: '{{domain}}', leads: true } },
+      { id: 'i', type: 'email.find', x: 40, y: 500, cfg: { domain: '{{domain}}', services: 'anymailfinder, findymail, leadmagic', category: 'ceo', use: true, max: 40 } },
+      { id: 'j', type: 'web.crawl', x: 310, y: 500, cfg: { field: 'website', pages: 2 } },
+      { id: 'k', type: 'ai.write', x: 580, y: 500, cfg: { field: 'icebreaker', prompt: 'Write a cold-email icebreaker to {{dmName}} ({{dmTitle}}), at {{brand}}, a US {{Niche}} brand with {{igFollowers}} Instagram followers.\n\nThey have {{adsRunning}} Meta ads live and have been advertising for about {{daysAdvertising}} days. Some ad copy: {{bodyTexts | join: / | truncate: 900}}\nTheir site: {{siteTitle}}. {{siteDescription}} {{siteText | truncate: 1500}}\n\nRules: 3–4 short sentences in plain American English. Mention one specific detail from their ads or site, note that they are investing in ads consistently, and lead into one idea to get more sales from that spend (creatives, landing page or retargeting). No flattery, no emojis, no greeting, no sign-off.' } },
+      { id: 'l', type: 'sheets.write', x: 850, y: 500, cfg: { sheet: '', tab: 'US brands', key: 'Key', columns: 'Key = {{domain}}\nBrand = {{brand}}\nNiche = {{Niche}}\nName = {{dmName}}\nTitle = {{dmTitle}}\nEmail = {{email}}\nFound by = {{dmSource}}\nInstagram = {{instagram}}\nFollowers = {{igFollowers}}\nActive ads = {{adsRunning}}\nAdvertising for (days) = {{daysAdvertising}}\nWebsite = {{website}}\nIcebreaker = {{icebreaker}}\nAd Library = {{adLibrary}}\nUpdated = {{now}}' } },
+      { id: 'm', type: 'email.send.us', x: 580, y: 730, cfg: { mode: 'Draft (Outbox)', subject: 'Your {{brand}} ads\nQuick idea for {{brand}}', body: 'Hi {{firstName | default: there}},\n\n{{icebreaker}}\n\nWould a short teardown of your current ads be useful? Happy to send it over.' } },
+      { id: 'n', type: 'lead.add', x: 850, y: 730, cfg: { service: 'Meta ads (US)', temp: 'Warm', tags: 'us, meta-ads, {{Niche}}', notes: '{{dmName}}, {{dmTitle}}. {{adsRunning}} Meta ads live, ~{{daysAdvertising}} days, {{igFollowers}} IG followers.\nAd Library: {{adLibrary}}\n\n{{icebreaker}}', map: 'name = {{dmName | default: brand}}\ncompany = {{brand}}\nemail = {{email}}\nwebsite = {{website}}\ninstagram = {{instagram}}' } },
+      { id: 'o', type: 'sheets.write', x: 310, y: 730, cfg: { sheet: '', tab: 'US no email', columns: 'Key = {{domain}}\nBrand = {{brand}}\nNiche = {{Niche}}\nInstagram = https://instagram.com/{{instagram}}\nFollowers = {{igFollowers}}\nActive ads = {{adsRunning}}\nWebsite = {{website}}\nResult = {{dmStatus | default: not found}} {{dmEmail}}\nAd Library = {{adLibrary}}\nUpdated = {{now}}' } },
+      { id: 'q', type: 'sheets.write', x: 40, y: 960, cfg: { sheet: '', tab: 'Niches', mode: 'Update the row it came from', columns: 'Status = done\nLast run = {{now}}' } },
+      { id: 'r', type: 'email.me', x: 850, y: 960, cfg: { subject: '{{count}} US brands drafted', intro: 'Check them in Workflows → Outbox (they send in US business hours once approved):', each: '{{brand}} · {{dmName}} ({{dmTitle}}) · {{email}} · {{adsRunning}} ads' } }],
+      edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }, { from: 'b', to: 'q' }, { from: 'c', to: 'd' }, { from: 'd', to: 'e' }, { from: 'e', to: 'f' }, { from: 'f', to: 'g' }, { from: 'g', to: 'h' }, { from: 'h', to: 'i' },
+        { from: 'i', port: 'valid', to: 'j' }, { from: 'j', to: 'k' }, { from: 'k', to: 'l' }, { from: 'l', to: 'm' }, { from: 'm', to: 'n' }, { from: 'n', to: 'r' },
+        { from: 'i', port: 'risky', to: 'o' }, { from: 'i', port: 'not found', to: 'o' }] } },
   { name: 'Brands running Meta ads', blurb: 'Finds small brands (100–10k Instagram followers) that keep running Meta ads in your niches: scrapes the Meta Ad Library through Apify, groups ads by brand, keeps those with several ads live, reads their website, checks emails, writes an icebreaker about their ads, saves everything to your sheet and drafts emails in the Outbox.', icon: 'chart', color: 'peach',
     seed: { tab: 'Niches', headers: ['Niche', 'Country', 'Status', 'Last run'], rows: [['Skincare', 'IN', 'run'], ['Food', 'IN', 'run'], ['Gym', 'IN', 'run'], ['Supplements', 'IN', ''], ['Bakery', 'IN', ''], ['Fashion', 'IN', '']] },
     g: { nodes: [
@@ -289,7 +312,8 @@ function nodeSummary(n) {
     case 'dedupe': t = `Match ${c('key')}${c('leads') ? ' · and Leads' : ''}`; break;
     case 'email.validate': t = 'MX, junk, disposable, role, free'; break;
     case 'email.verify': t = `Up to ${c('max')} a run`; break;
-    case 'email.find': t = `${String(c('category')).toUpperCase()} at ${c('domain')}`; break;
+    case 'email.find': t = `${String(c('category')).toUpperCase()} at ${c('domain')} · ${c('services')}`; break;
+    case 'email.send.us': t = `🇺🇸 ${String(c('mode')).startsWith('Send') ? 'Sends in US hours' : 'Drafts to Outbox'} · to ${c('to')}`; break;
     case 'phone.format': t = `{{${c('field')}}} · ${c('country')}`; break;
     case 'ai.write': t = `${prov()} → {{${c('field')}}} · ${cut(c('prompt'), 50)}`; break;
     case 'ai.score': t = `${prov()} · 0–100, HOT/WARM/COLD${c('opener') ? ' + opener' : ''}`; break;
@@ -450,11 +474,12 @@ function need(type) {
   if (type === 'maps.search' && !i.maps) return '<p class="adminnote">Add a Google Maps key in Connections → API keys → Google Maps first.</p>';
   if (type.startsWith('ai.') && !(i.providers || []).some(p => p.ready)) return '<p class="adminnote">Add an AI key (OpenAI, Gemini, Claude, OpenRouter or a custom one) in Connections first.</p>';
   if (type === 'email.me' && !i.email) return '<p class="adminnote">Connect Gmail (Connections) or SMTP so Studio can email you.</p>';
-  if ((type.startsWith('sheets.') || type === 'email.send') && !i.gmail) return '<p class="adminnote">Connect Google in Connections first (reconnect if you connected before Sheets were added, so Studio can open your sheets).</p>';
+  if ((type.startsWith('sheets.') || type.startsWith('email.send')) && !i.gmail) return '<p class="adminnote">Connect Google in Connections first (reconnect if you connected before Sheets were added, so Studio can open your sheets).</p>';
   if (type === 'email.verify' && !i.verifier) return '<p class="adminnote">Add a verifier (NeverBounce, ZeroBounce, MillionVerifier or Hunter) in Connections → Email verifier.</p>';
   if (type === 'apify.run' && !i.apify) return '<p class="adminnote">Add your Apify API token in Connections → Apify first.</p>';
   if (type === 'instagram.lookup' && !i.meta) return '<p class="adminnote">Connect Meta and Studio’s Instagram account in Connections first.</p>';
-  if (type === 'email.find' && !i.finder) return '<p class="adminnote">Add AnyMail Finder or Hunter in Connections → Decision-maker email finder.</p>';
+  if (type === 'email.find' && !i.finder) return '<p class="adminnote">Add AnyMail Finder (Connections → Decision-maker email finder), Findymail or LeadMagic in Connections first.</p>';
+  if (type === 'email.send.us' && !i.usPostal) return '<p class="adminnote">US law (CAN-SPAM) needs your postal address in every US email: add it under <b>US outreach</b> in Workflows → Settings.</p>';
   if (type === 'notify.chat' && !i.slack && !i.telegram) return '<p class="adminnote">Connect Slack or Telegram in Connections first.</p>';
   if (type === 'email.send') return '<p class="flcost">Drafts wait in <b>Outbox</b> for you. Sends go out spaced over your sending hours, up to your daily limit, never to unsubscribed people (Workflow settings).</p>';
   return b.outside ? '' : '';
@@ -535,7 +560,7 @@ function outboxView() {
   const row = x => {
     const open = FL.obOpen === x._id, editable = ['Draft', 'Queued', 'Failed'].includes(x.status);
     return `<div class="obrow${open ? ' open' : ''}"><input type="checkbox" data-ob-sel="${esc(x._id)}"${FL.obSel.has(x._id) ? ' checked' : ''} aria-label="Select">
-      <button type="button" class="obmain" data-fl="ob-open" data-id="${esc(x._id)}"><b>${esc(x.name || x.to)}</b><small>${esc(x.to)}${x.check ? ' · ' + esc(x.check) : ''}</small><span>${esc(x.subject)}</span></button>
+      <button type="button" class="obmain" data-fl="ob-open" data-id="${esc(x._id)}"><b>${x.region === 'US' ? '🇺🇸 ' : ''}${esc(x.name || x.to)}</b><small>${esc(x.to)}${x.check ? ' · ' + esc(x.check) : ''}</small><span>${esc(x.subject)}</span></button>
       <span class="obmeta">${pill(x.status, OB_TONE[x.status])}<small>${esc((x.sent || x.created || '').slice(0, 16))}</small><small>${esc(x.flow || '')}</small></span>
       ${open ? `<div class="obedit">${x.error ? `<p class="adminnote">${esc(x.error)}</p>` : ''}
         <label>To<input type="email" data-ob-f="to" value="${esc(x.to)}"${editable ? '' : ' readonly'}></label>
@@ -546,7 +571,8 @@ function outboxView() {
           <button type="button" class="sbtn" data-fl="ob-one" data-v="send" data-id="${esc(x._id)}"${ob.gmail ? '' : ' disabled'}>Send now</button>
           <button type="button" class="sbtn ghost igdel" data-fl="ob-one" data-v="discard" data-id="${esc(x._id)}">Discard</button></div>` : ''}</div>` : ''}</div>`;
   };
-  return tabsHead() + `<div class="spanel obhead"><p class="note"><b>${ob.sentToday}</b> of <b>${ob.dailyCap}</b> sent today · sending hours ${esc(ob.window)} India time (${ob.open ? 'open now' : 'closed now'}) · ${ob.optouts} unsubscribed.
+  const regs = (ob.regions || []).map(r => `${r.name === 'US' ? '🇺🇸 US' : '🇮🇳 India'}: <b>${r.sentToday}</b> of <b>${r.cap}</b> today, ${esc(r.window)} ${esc(r.zone.split('/').pop().replace('_', ' '))} time${r.weekdays ? ' (weekdays)' : ''}, ${r.open ? 'open now' : 'closed now'}${r.ready ? '' : ' · <b>add your US postal address in Settings</b>'}`).join('<br>');
+  return tabsHead() + `<div class="spanel obhead"><p class="note">${regs || `<b>${ob.sentToday}</b> of <b>${ob.dailyCap}</b> sent today`}<br>${ob.optouts} unsubscribed.
       Approved emails go out one at a time, spaced out, within your limit. ${ob.gmail ? '' : '<b>Connect Google in Connections to send.</b>'}</p>
       <form class="oboptout" data-ob-optout><input type="email" placeholder="someone@business.com" aria-label="Email to unsubscribe" required><button type="submit" class="sbtn ghost sm2">Unsubscribe them</button></form></div>
     <div class="fltabs"><div class="sseg" role="group" aria-label="Filter">${filt}</div></div>
@@ -598,7 +624,11 @@ const SET_FORM = [
     ['senderName', 'Sender name', 'text'], ['replyTo', 'Replies go to', 'email', 'Blank: the connected Gmail address'],
     ['signature', 'Signature', 'textarea'], ['unsubscribe', 'Unsubscribe line', 'text', '{{link}} becomes each person’s own unsubscribe link'],
     ['dailyCap', 'Most emails a day', 'number', 'Start low (20–40) to protect your Gmail account'], ['gapSecs', 'Seconds between emails', 'number'],
-    ['sendFrom', 'Send from', 'time'], ['sendTo', 'Send until', 'time']]],
+    ['sendFrom', 'Send from', 'time'], ['sendTo', 'Send until', 'time'], ['postal', 'Postal address (optional)', 'textarea', 'Added under India emails when filled in']]],
+  ['US outreach', 'For “Email them (US)” blocks. US law (CAN-SPAM) needs a real postal address in every email (a street address, P.O. box or registered mailbox); US emails don’t go out without it.', [
+    ['usPostal', 'Postal address', 'textarea', 'Required for US emails'], ['usSenderName', 'Sender name', 'text'], ['usReplyTo', 'Replies go to', 'email', 'Blank: same as India'],
+    ['usSignature', 'Signature', 'textarea'], ['usZone', 'US time zone', 'select', 'Hours below are in this zone', ['America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles']],
+    ['usSendFrom', 'Send from', 'time'], ['usSendTo', 'Send until', 'time'], ['usDailyCap', 'Most US emails a day', 'number'], ['usWeekdays', 'Only Monday to Friday', 'bool']]],
   ['Email checks', 'How “Check emails” sorts addresses into Valid, Review and Invalid.', [
     ['roleOk', 'Role addresses (info@, sales@…) count as valid', 'bool'], ['freeOk', 'Free addresses (gmail.com…) count as valid', 'bool'],
     ['siteDom', 'Only addresses on the business’s own website domain count as valid', 'bool'], ['minScore', 'Lowest score for Valid (1–100)', 'number'],

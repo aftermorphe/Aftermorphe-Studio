@@ -61,6 +61,12 @@ func (s *server) flowSettingsPut(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if r := strings.TrimSpace(set.USReplyTo); r != "" {
+		if a, err := mail.ParseAddress(r); err != nil || a.Address != r {
+			writeErr(w, http.StatusBadRequest, "The US reply-to address doesn't look like an email address.")
+			return
+		}
+	}
 	if set.AIProvider != "" {
 		ok := false
 		for _, p := range s.LLM.Providers() {
@@ -188,12 +194,33 @@ func (s *server) outboxList() []coll.Rec {
 	return recs
 }
 
-// sentToday counts outreach emails sent today (India time).
-func (s *server) sentToday() int {
-	day := time.Now().In(ist).Format("2006-01-02")
+// regionOf is an Outbox email's region ("" from before regions: India).
+func regionOf(r coll.Rec) string {
+	if str(r["region"]) == "US" {
+		return "US"
+	}
+	return "India"
+}
+
+// sentToday counts a region's outreach emails sent today, by the region's
+// own calendar ("" counts every region, by India's).
+func (s *server) sentToday(region ...string) int {
+	reg := ""
+	if len(region) > 0 {
+		reg = region[0]
+	}
+	loc := ist
+	if reg == "US" {
+		loc = s.flowSettings(context.Background()).RegionOf("US").Loc
+	}
+	day := time.Now().In(loc).Format("2006-01-02")
 	n := 0
 	for _, r := range s.outboxList() {
-		if str(r["status"]) == "Sent" && strings.HasPrefix(str(r["sent"]), day) {
+		if str(r["status"]) != "Sent" || (reg != "" && regionOf(r) != reg) {
+			continue
+		}
+		t, err := time.ParseInLocation("2006-01-02 15:04:05", str(r["sent"]), ist)
+		if err == nil && t.In(loc).Format("2006-01-02") == day {
 			n++
 		}
 	}
@@ -212,8 +239,12 @@ func (s *server) sendOne(ctx context.Context, rec coll.Rec, set flows.Settings) 
 	if !s.Google.Configured() {
 		return rec, errors.New("Gmail isn't connected: connect Google in Connections")
 	}
+	reg := set.RegionOf(regionOf(rec))
+	if reg.Name == "US" && strings.TrimSpace(reg.Postal) == "" {
+		return rec, errors.New("add your postal address under US outreach in Workflow settings before sending to the US")
+	}
 	_, err := s.Google.SendEmail(ctx, google.Email{To: []string{to}, Subject: str(rec["subject"]), Body: str(rec["body"]),
-		FromName: set.SenderName, ReplyTo: set.ReplyTo, Unsubscribe: s.unsubLink(to)})
+		FromName: reg.Sender, ReplyTo: reg.ReplyTo, Unsubscribe: s.unsubLink(to)})
 	if err != nil {
 		up["status"], up["error"] = "Failed", trunc(err.Error(), 480)
 	} else {
@@ -236,13 +267,16 @@ func (s *server) sendQueued(ctx context.Context) int {
 	}
 	defer s.sendMu.Unlock()
 	set := s.flowSettings(ctx)
-	now := time.Now().In(ist)
-	if !set.SendWindow(now.Hour()*60 + now.Minute()) {
-		return 0
+	now := time.Now()
+	room := map[string]int{}
+	for _, reg := range []string{"India", "US"} {
+		if rg := set.RegionOf(reg); rg.Open(now) {
+			room[reg] = rg.Cap - s.sentToday(reg)
+		}
 	}
 	var q []coll.Rec
 	for _, r := range s.outboxList() {
-		if str(r["status"]) == "Queued" {
+		if str(r["status"]) == "Queued" && room[regionOf(r)] > 0 {
 			q = append(q, r)
 		}
 	}
@@ -250,12 +284,14 @@ func (s *server) sendQueued(ctx context.Context) int {
 		return 0
 	}
 	sort.Slice(q, func(i, j int) bool { return str(q[i]["created"]) < str(q[j]["created"]) })
-	room := set.DailyCap - s.sentToday()
 	perTick := max(1, 60/set.GapSecs)
 	sent := 0
 	for _, r := range q {
-		if room <= 0 || sent >= perTick || ctx.Err() != nil {
+		if sent >= perTick || ctx.Err() != nil {
 			break
+		}
+		if room[regionOf(r)] <= 0 {
+			continue
 		}
 		if sent > 0 {
 			select {
@@ -266,15 +302,19 @@ func (s *server) sendQueued(ctx context.Context) int {
 		}
 		if _, err := s.sendOne(ctx, r, set); err == nil {
 			sent++
-			room--
+			room[regionOf(r)]--
 		}
 	}
 	return sent
 }
 
 // emailSend is the "Email them" block.
-func (rt *flowRT) emailSend(ctx context.Context, n flows.Node, in []flows.Item) (outs, int, string, error) {
+func (rt *flowRT) emailSend(ctx context.Context, n flows.Node, in []flows.Item, region string) (outs, int, string, error) {
 	s := rt.s
+	reg := rt.set.RegionOf(region)
+	if reg.Name == "US" && strings.TrimSpace(reg.Postal) == "" {
+		return nil, 0, "", errors.New("US emails must show your postal address (US law, CAN-SPAM): add it under US outreach in Workflow settings")
+	}
 	draft := !strings.HasPrefix(flows.Str(n, "mode"), "Send")
 	if !draft && !s.Google.Configured() {
 		return nil, 0, "", errors.New("Gmail isn't connected: connect Google in Connections, or choose Draft")
@@ -336,8 +376,11 @@ func (rt *flowRT) emailSend(ctx context.Context, n flows.Node, in []flows.Item) 
 		if subj == "" || body == "" {
 			return "", nil, errors.New("the subject or message came out empty")
 		}
-		if sig := strings.TrimSpace(rt.set.Signature); sig != "" {
+		if sig := strings.TrimSpace(reg.Signature); sig != "" {
 			body += "\n\n" + sig
+		}
+		if pa := strings.TrimSpace(reg.Postal); pa != "" {
+			body += "\n\n" + pa
 		}
 		body += "\n\n" + strings.ReplaceAll(rt.set.Unsubscribe, "{{link}}", s.unsubLink(to))
 		status := "Draft"
@@ -347,7 +390,7 @@ func (rt *flowRT) emailSend(ctx context.Context, n flows.Node, in []flows.Item) 
 		check := strings.TrimSpace(flows.ValueText(it["emailStatus"]) + " " + flows.ValueText(it["verified"]))
 		rec, err := s.Coll.Create(ctx, "outbox", coll.Rec{"subject": trunc(subj, 290), "to": to, "name": trunc(flows.ValueText(it["name"]), 150), "status": status,
 			"body": trunc(body, 9900), "flow": trunc(rt.name(), 150), "flowId": str(rt.rec["_id"]), "lead": flows.ValueText(it["leadId"]),
-			"check": trunc(check, 190), "created": time.Now().In(ist).Format("2006-01-02 15:04:05")})
+			"check": trunc(check, 190), "region": reg.Name, "created": time.Now().In(ist).Format("2006-01-02 15:04:05")})
 		if err != nil {
 			return "", nil, err
 		}
@@ -400,9 +443,14 @@ func (s *server) outboxGet(w http.ResponseWriter, r *http.Request) {
 		recs = recs[:500]
 	}
 	set := s.flowSettings(r.Context())
-	now := time.Now().In(ist)
-	writeJSON(w, http.StatusOK, map[string]any{"emails": recs, "sentToday": s.sentToday(), "dailyCap": set.DailyCap,
-		"window": set.SendFrom + "–" + set.SendTo, "open": set.SendWindow(now.Hour()*60 + now.Minute()), "gmail": s.Google.Configured(),
+	var regions []map[string]any
+	for _, name := range []string{"India", "US"} {
+		rg := set.RegionOf(name)
+		regions = append(regions, map[string]any{"name": name, "sentToday": s.sentToday(name), "cap": rg.Cap, "window": rg.From + "–" + rg.To, "zone": rg.Loc.String(),
+			"open": rg.Open(time.Now()), "weekdays": rg.Weekdays, "ready": name != "US" || strings.TrimSpace(rg.Postal) != ""})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"emails": recs, "regions": regions, "sentToday": s.sentToday("India"), "dailyCap": set.DailyCap,
+		"window": set.SendFrom + "–" + set.SendTo, "open": set.RegionOf("India").Open(time.Now()), "gmail": s.Google.Configured(),
 		"optouts": len(s.optedOut())})
 }
 
@@ -472,8 +520,8 @@ func (s *server) outboxAct(w http.ResponseWriter, r *http.Request) {
 			if st != "Draft" && st != "Queued" && st != "Failed" {
 				continue
 			}
-			if s.sentToday() >= set.DailyCap {
-				errs = append(errs, fmt.Sprintf("today's limit of %d emails is reached (Workflow settings)", set.DailyCap))
+			if rg := set.RegionOf(regionOf(rec)); s.sentToday(rg.Name) >= rg.Cap {
+				errs = append(errs, fmt.Sprintf("today's %s limit of %d emails is reached (Workflow settings)", rg.Name, rg.Cap))
 				break
 			}
 			if done > 0 {

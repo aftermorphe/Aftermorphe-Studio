@@ -241,7 +241,7 @@ var Specs = []Spec{
 		{Key: "body", Prop: "Message", Kind: Text, Max: 10000},
 		{Key: "flow", Prop: "Workflow", Kind: Text, Max: 160}, {Key: "flowId", Prop: "Workflow ID", Kind: Text, Max: 60},
 		{Key: "lead", Prop: "Lead ID", Kind: Text, Max: 60},
-		{Key: "check", Prop: "Email check", Kind: Text, Max: 200},
+		{Key: "check", Prop: "Email check", Kind: Text, Max: 200}, {Key: "region", Prop: "Region", Kind: Text, Max: 20},
 		{Key: "created", Prop: "Created", Kind: Text, Max: 40}, {Key: "sent", Prop: "Sent", Kind: Text, Max: 40},
 		{Key: "error", Prop: "Error", Kind: Text, Max: 500},
 	}},

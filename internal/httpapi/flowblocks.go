@@ -289,13 +289,14 @@ func (rt *flowRT) block(ctx context.Context, n flows.Node, in []flows.Item) (o o
 		})
 
 	case "email.find":
-		fd := leadgen.Finder{Service: strings.ToLower(strings.TrimSpace(s.Keys.Get("emailfinder", "service"))), Key: s.Keys.Get("emailfinder", "key"), Base: s.FinderBase}
-		if fd.Key == "" || fd.Service == "" {
-			return nil, 0, "", errors.New("no email finder is set up: add AnyMail Finder or Hunter in Connections → Decision-maker email finder")
+		fds := rt.s.finders(flows.Str(n, "services"))
+		if len(fds) == 0 {
+			return nil, 0, "", errors.New("no email finder is set up: add AnyMail Finder, Findymail, LeadMagic or Hunter in Connections")
 		}
 		max, use, cat := limitN(n, "max", 30, flows.MaxItems), flows.Bool(n, "use"), flows.Str(n, "category")
 		lookups := 0
-		return rt.each(ctx, n, in, 3, func(ctx context.Context, _ int, it flows.Item) (string, []flows.Item, error) {
+		used := map[string]int{}
+		o, failed, note, err := rt.each(ctx, n, in, 3, func(ctx context.Context, _ int, it flows.Item) (string, []flows.Item, error) {
 			o := flows.Copy(it)
 			dom := strings.TrimSpace(rt.fill(flows.Str(n, "domain"), it))
 			if dom == "" {
@@ -304,14 +305,39 @@ func (rt *flowRT) block(ctx context.Context, n flows.Node, in []flows.Item) (o o
 			if err := rt.take(&lookups, max, "lookups"); err != nil {
 				return "", nil, err
 			}
-			p, err := fd.Find(ctx, dom, cat)
-			if errors.Is(err, leadgen.ErrNotFound) {
+			name := strings.TrimSpace(rt.fill(flows.Str(n, "name"), it))
+			var risky *leadgen.Person
+			riskySrc := ""
+			var lastErr error
+			for _, fd := range fds { // until one finds a valid email
+				p, err := fd.FindNamed(ctx, dom, cat, name)
+				if errors.Is(err, leadgen.ErrNotFound) {
+					continue
+				}
+				if err != nil {
+					lastErr = err
+					continue
+				}
+				rt.mu.Lock()
+				used[fd.Service]++
+				rt.mu.Unlock()
+				if p.Status == "valid" {
+					risky, riskySrc = &p, fd.Service
+					break
+				}
+				if risky == nil {
+					pp := p
+					risky, riskySrc = &pp, fd.Service
+				}
+			}
+			if risky == nil {
+				if lastErr != nil {
+					return "", nil, lastErr
+				}
 				return "not found", []flows.Item{o}, nil
 			}
-			if err != nil {
-				return "", nil, err
-			}
-			o["dmEmail"], o["dmName"], o["dmTitle"], o["dmLinkedIn"], o["dmStatus"] = p.Email, p.Name, p.Title, p.LinkedIn, p.Status
+			p := *risky
+			o["dmEmail"], o["dmName"], o["dmTitle"], o["dmLinkedIn"], o["dmStatus"], o["dmSource"] = p.Email, p.Name, p.Title, p.LinkedIn, p.Status, riskySrc
 			if use {
 				o["email"] = p.Email
 				if f := strings.Fields(p.Name); len(f) > 0 {
@@ -323,6 +349,16 @@ func (rt *flowRT) block(ctx context.Context, n flows.Node, in []flows.Item) (o o
 			}
 			return "valid", []flows.Item{o}, nil
 		})
+		var parts []string
+		for _, fd := range fds {
+			if used[fd.Service] > 0 {
+				parts = append(parts, fmt.Sprintf("%s %d", fd.Service, used[fd.Service]))
+			}
+		}
+		if len(parts) > 0 {
+			note = strings.TrimSpace("found by " + strings.Join(parts, ", ") + ". " + note)
+		}
+		return o, failed, note, err
 
 	case "phone.format":
 		field, country := flows.Str(n, "field"), flows.Str(n, "country")
@@ -520,7 +556,10 @@ func (rt *flowRT) block(ctx context.Context, n flows.Node, in []flows.Item) (o o
 		return rt.sheetsWrite(ctx, n, in)
 
 	case "email.send":
-		return rt.emailSend(ctx, n, in)
+		return rt.emailSend(ctx, n, in, "India")
+
+	case "email.send.us":
+		return rt.emailSend(ctx, n, in, "US")
 
 	case "whatsapp.link":
 		field := flows.Str(n, "phone")
@@ -1030,4 +1069,34 @@ func (s *server) chatSend(ctx context.Context, where, text string) error {
 		return fmt.Errorf("%s said %d: check the details in Connections", where, resp.StatusCode)
 	}
 	return nil
+}
+
+// finders are the email finders set up in Connections, in the order a
+// block lists them.
+func (s *server) finders(order string) []leadgen.Finder {
+	var out []leadgen.Finder
+	seen := map[string]bool{}
+	for _, name := range flows.List(order) {
+		name = strings.ToLower(strings.ReplaceAll(strings.TrimSpace(name), " ", ""))
+		if seen[name] {
+			continue
+		}
+		seen[name] = true
+		var key string
+		switch name {
+		case "anymailfinder", "hunter": // the "Decision-maker email finder" connection holds one of these
+			if strings.EqualFold(strings.TrimSpace(s.Keys.Get("emailfinder", "service")), name) {
+				key = s.Keys.Get("emailfinder", "key")
+			}
+		case "findymail", "leadmagic":
+			key = s.Keys.Get(name, "key")
+		}
+		if key != "" {
+			out = append(out, leadgen.Finder{Service: name, Key: key, Base: s.FinderBase})
+		}
+	}
+	if len(out) == 0 && strings.TrimSpace(order) == "" {
+		return s.finders("anymailfinder, findymail, leadmagic, hunter")
+	}
+	return out
 }
