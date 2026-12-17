@@ -240,8 +240,8 @@ func (s *server) runFlow(ctx context.Context, rec coll.Rec, start []flows.Item, 
 		for _, e := range g.InEdges(n.ID) {
 			in = append(in, bufs[e.From][e.Port]...)
 		}
-		if len(in) > flows.MaxItems {
-			in = in[:flows.MaxItems]
+		if capN := itemCap(n.Type); len(in) > capN {
+			in = in[:capN]
 		}
 		st := flowStep{Node: n.ID, Type: n.Type, Name: flows.Label(n), In: len(in)}
 		t := time.Now()
@@ -365,7 +365,7 @@ func (s *server) flowBlocks(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"blocks": flows.Blocks, "common": flows.Common, "ops": flows.RuleOps(), "filters": flows.Filters,
 		"providers": provs, "aiDefault": s.defaultProvider(set), "maps": s.Places.Configured(), "gemini": s.Gemini.Enabled(),
 		"email": s.AdminEmail != "" && (s.Mailer != nil || s.Google.Configured()), "gmail": s.Google.Configured(), "admin": s.AdminEmail,
-		"verifier": s.Keys.Get("verifier", "key") != "", "finder": s.Keys.Get("emailfinder", "key") != "", "slack": s.Keys.Get("slack", "webhook") != "", "telegram": s.Keys.Get("telegram", "token") != ""})
+		"verifier": s.Keys.Get("verifier", "key") != "", "finder": s.Keys.Get("emailfinder", "key") != "", "apify": s.Keys.Get("apify", "token") != "", "meta": s.Meta.Configured() && s.Keys.Get("meta", "account") != "", "slack": s.Keys.Get("slack", "webhook") != "", "telegram": s.Keys.Get("telegram", "token") != ""})
 }
 
 // flowCheck validates a graph before saving.
@@ -533,4 +533,15 @@ func (s *server) onNewLead(l leads.Lead) {
 			s.runFlow(ctx, rec, []flows.Item{leadItem(l)}, "New lead · "+l.Name)
 		}(rec)
 	}
+}
+
+// itemCap is how many items a block takes in one run: blocks that only
+// reshape items take more (e.g. hundreds of ads before "Group by"); blocks
+// that call out or cost money take fewer, and have their own limits too.
+func itemCap(t string) int {
+	switch t {
+	case "group", "filter", "dedupe", "sort", "limit", "set", "split", "if", "switch", "sheets.write":
+		return flows.MaxItems * 4
+	}
+	return flows.MaxItems
 }

@@ -152,3 +152,42 @@ func (c *Client) UpdateRows(ctx context.Context, id, tab string, ups []SheetUpda
 	return sheetErr(c.callJSON(ctx, http.MethodPost, c.SheetsURL+"/spreadsheets/"+url.PathEscape(id)+"/values:batchUpdate",
 		map[string]any{"valueInputOption": "USER_ENTERED", "data": data}, nil))
 }
+
+// NewSheet is a spreadsheet Studio created.
+type NewSheet struct {
+	ID  string `json:"id"`
+	URL string `json:"url"`
+}
+
+// CreateSheet makes a spreadsheet with the given tabs and header rows.
+// Tabs are created in order; headers may be empty for a tab.
+func (c *Client) CreateSheet(ctx context.Context, title string, tabs []string, headers [][]string) (NewSheet, error) {
+	c.init()
+	var sheets []any
+	for _, t := range tabs {
+		sheets = append(sheets, map[string]any{"properties": map[string]any{"title": t}})
+	}
+	var r struct {
+		ID  string `json:"spreadsheetId"`
+		URL string `json:"spreadsheetUrl"`
+	}
+	if err := c.callJSON(ctx, http.MethodPost, c.SheetsURL+"/spreadsheets", map[string]any{"properties": map[string]any{"title": title}, "sheets": sheets}, &r); err != nil {
+		return NewSheet{}, sheetErr(err)
+	}
+	if r.URL == "" {
+		r.URL = "https://docs.google.com/spreadsheets/d/" + r.ID + "/edit"
+	}
+	for i, t := range tabs {
+		if i >= len(headers) || len(headers[i]) == 0 {
+			continue
+		}
+		row := make([]any, len(headers[i]))
+		for j, h := range headers[i] {
+			row[j] = h
+		}
+		if err := c.WriteRows(ctx, r.ID, t, 1, [][]any{row}); err != nil {
+			return NewSheet{ID: r.ID, URL: r.URL}, err
+		}
+	}
+	return NewSheet{ID: r.ID, URL: r.URL}, nil
+}

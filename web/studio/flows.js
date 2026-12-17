@@ -63,6 +63,30 @@ const portLabel = p => p === '' ? '' : p === 'yes' ? 'Yes' : p === 'no' ? 'No' :
 
 // ---------------- templates ----------------
 const TPL = [
+  { name: 'Brands running Meta ads', blurb: 'Finds small brands (100–10k Instagram followers) that keep running Meta ads in your niches: scrapes the Meta Ad Library through Apify, groups ads by brand, keeps those with several ads live, reads their website, checks emails, writes an icebreaker about their ads, saves everything to your sheet and drafts emails in the Outbox.', icon: 'chart', color: 'peach',
+    seed: { tab: 'Niches', headers: ['Niche', 'Country', 'Status', 'Last run'], rows: [['Skincare', 'IN', 'run'], ['Food', 'IN', 'run'], ['Gym', 'IN', 'run'], ['Supplements', 'IN', ''], ['Bakery', 'IN', ''], ['Fashion', 'IN', '']] },
+    g: { nodes: [
+      { id: 'a', type: 'trigger.schedule', x: 40, y: 40, cfg: { mode: 'On days', days: ['Mon', 'Wed', 'Fri'], time: '09:00' } },
+      { id: 'b', type: 'sheets.read', x: 310, y: 40, cfg: { sheet: '', tab: 'Niches', rules: 'Status | equals | run', max: 6 } },
+      { id: 'c', type: 'apify.run', x: 580, y: 40, cfg: { actor: 'automation-lab/facebook-ads-library', max: 300, input: '{"searchQueries": ["{{Niche}}"], "country": "{{Country | default: IN}}", "activeStatus": "active", "maxAds": 200, "includeAdDetails": true, "sortBy": "impressions"}' } },
+      { id: 'd', type: 'set', x: 850, y: 40, cfg: { fields: 'brand = {{pageName}}\ninstagram = {{adDetails.advertiser.instagramUsername}}\nigFollowers = {{adDetails.advertiser.instagramFollowers}}\nwebsite = {{linkUrl}}\ndomain = {{linkUrl | domain}}' } },
+      { id: 'e', type: 'group', x: 40, y: 270, cfg: { by: '{{pageId}}', count: 'adsRunning', min: 'startDate', max: 'startDate', list: 'bodyText' } },
+      { id: 'f', type: 'set', x: 310, y: 270, cfg: { fields: 'daysAdvertising = {{firstStartDate | days_since}}\nadLibrary = https://www.facebook.com/ads/library/?active_status=active&ad_type=all&country={{Country | default: IN}}&view_all_page_id={{pageId}}' } },
+      { id: 'g', type: 'filter', x: 580, y: 270, cfg: { rules: 'igFollowers | at least | 100\nigFollowers | at most | 10000\nadsRunning | at least | 3' } },
+      { id: 'h', type: 'dedupe', x: 850, y: 270, cfg: { key: '{{pageId}}', leads: true } },
+      { id: 'i', type: 'if', x: 40, y: 500, cfg: { rules: 'domain | is not empty |\ndomain | is not one of | facebook.com, instagram.com, fb.me, wa.me, whatsapp.com, api.whatsapp.com, linktr.ee, bit.ly, play.google.com, apps.apple.com' } },
+      { id: 'j', type: 'web.crawl', x: 310, y: 500, cfg: { field: 'website', pages: 3 } },
+      { id: 'k', type: 'email.validate', x: 580, y: 500, cfg: { field: 'email', siteField: 'website' } },
+      { id: 'l', type: 'ai.write', x: 850, y: 500, cfg: { field: 'icebreaker', prompt: 'Write a cold-email icebreaker to the founder of {{brand}}, a small {{Niche}} brand with {{igFollowers}} Instagram followers.\n\nWhat we know: they have {{adsRunning}} Meta ads running right now and have been advertising for about {{daysAdvertising}} days. Some of their ad copy: {{bodyTexts | join: / | truncate: 900}}\nTheir website says: {{siteTitle}}. {{siteDescription}} {{siteText | truncate: 1500}}\n\nRules: 3–4 short sentences. Mention one specific thing from their ads or site, notice that they are investing in ads consistently, and lead into one idea for getting more sales from that ad spend (better creatives, landing page or retargeting). Warm and plain, no flattery, no emojis, no greeting, no sign-off.' } },
+      { id: 'm', type: 'sheets.write', x: 850, y: 730, cfg: { sheet: '', tab: 'Brands', mode: 'Update or add', key: 'Key', columns: 'Key = {{pageId}}\nBrand = {{brand}}\nNiche = {{Niche}}\nInstagram = {{instagram}}\nFollowers = {{igFollowers}}\nActive ads = {{adsRunning}}\nAdvertising for (days) = {{daysAdvertising}}\nFirst ad = {{firstStartDate}}\nWebsite = {{website}}\nEmail = {{email}}\nEmail check = {{emailStatus}}\nSample ad = {{bodyTexts | first | truncate: 300}}\nIcebreaker = {{icebreaker}}\nAd Library = {{adLibrary}}\nUpdated = {{now}}' } },
+      { id: 'n', type: 'email.send', x: 580, y: 960, cfg: { mode: 'Draft (Outbox)', subject: 'Your {{brand}} ads\n{{brand}}: more from your ad spend', body: 'Hi {{firstName | default: there}},\n\n{{icebreaker}}\n\nHappy to share a quick teardown of your current ads. Worth a 15-minute call this week?' } },
+      { id: 'o', type: 'lead.add', x: 850, y: 960, cfg: { service: 'Meta ads', temp: 'Warm', tags: 'meta-ads, {{Niche}}', notes: '{{adsRunning}} active Meta ads, advertising ~{{daysAdvertising}} days, {{igFollowers}} IG followers.\nAd Library: {{adLibrary}}\n\nIcebreaker:\n{{icebreaker}}', map: 'name = {{brand}}\nemail = {{email}}\nwebsite = {{website}}\ninstagram = {{instagram}}' } },
+      { id: 'p', type: 'sheets.write', x: 310, y: 960, cfg: { sheet: '', tab: 'Instagram only', columns: 'Key = {{pageId}}\nBrand = {{brand}}\nNiche = {{Niche}}\nInstagram = https://instagram.com/{{instagram}}\nFollowers = {{igFollowers}}\nActive ads = {{adsRunning}}\nAdvertising for (days) = {{daysAdvertising}}\nLinks to = {{website}}\nEmails on site = {{emails | join: ,}}\nWhy = {{emailReasons | default: no website}}\nAd Library = {{adLibrary}}\nUpdated = {{now}}' } },
+      { id: 'q', type: 'sheets.write', x: 580, y: 730, cfg: { sheet: '', tab: 'Niches', mode: 'Update the row it came from', columns: 'Status = done\nLast run = {{now}}' } },
+      { id: 'r', type: 'email.me', x: 40, y: 960, cfg: { subject: '{{count}} brands running Meta ads drafted', intro: 'Check them in Workflows → Outbox:', each: '{{brand}} · {{igFollowers}} followers · {{adsRunning}} ads · {{email}}' } }],
+      edges: [{ from: 'a', to: 'b' }, { from: 'b', to: 'c' }, { from: 'b', to: 'q' }, { from: 'c', to: 'd' }, { from: 'd', to: 'e' }, { from: 'e', to: 'f' }, { from: 'f', to: 'g' }, { from: 'g', to: 'h' }, { from: 'h', to: 'i' },
+        { from: 'i', port: 'yes', to: 'j' }, { from: 'j', to: 'k' }, { from: 'k', port: 'valid', to: 'l' }, { from: 'l', to: 'm' }, { from: 'm', to: 'n' }, { from: 'n', to: 'o' }, { from: 'o', to: 'r' },
+        { from: 'i', port: 'no', to: 'p' }, { from: 'k', port: 'review', to: 'p' }, { from: 'k', port: 'invalid', to: 'p' }] } },
   { name: 'Lead machine', blurb: 'Reads cities and niches from your Google Sheet, finds businesses on Maps, reads their websites, checks every email (format, junk, mail servers), scores each one with AI, saves all of it to your sheet, drafts personal emails for the best in the Outbox and adds them to Leads.', icon: 'target', color: 'mint',
     g: { nodes: [
       { id: 'a', type: 'trigger.schedule', x: 40, y: 40, cfg: { mode: 'On days', days: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri'], time: '08:00' } },
@@ -173,6 +197,7 @@ function openFlow(rec) {
 }
 function newFromTpl(t) {
   const g = JSON.parse(JSON.stringify(t.g));
+  if (t.seed) g.seed = JSON.parse(JSON.stringify(t.seed)); // first rows for "Create a new sheet"
   FL.rec = { name: t.name === 'Blank' ? 'New workflow' : t.name, on: false };
   FL.g = g; FL.view = 'edit'; FL.sel = ''; FL.dirty = true; FL.runs = []; FL.lastRun = null; FL.tpl = false; FL.showRuns = false;
   FL.zoom = 1; render(); fit(); checkGraph();
@@ -251,6 +276,9 @@ function nodeSummary(n) {
     case 'leads.find': t = rules() || 'All leads'; break;
     case 'web.crawl': t = `{{${c('field')}}} + ${c('pages')} pages`; break;
     case 'http.request': t = `${c('method')} ${cut(c('url'), 60)}`; break;
+    case 'apify.run': t = `${c('actor')} · up to ${c('max')}`; break;
+    case 'instagram.lookup': t = `@{{${c('field')}}} → followers, engagement`; break;
+    case 'group': t = `One per ${c('by')}${c('count') ? ' · count → ' + c('count') : ''}`; break;
     case 'filter': case 'if': t = rules(); break;
     case 'switch': t = `By {{${c('field')}}}`; break;
     case 'set': t = String(c('fields') || '').split('\n').map(l => l.split('=')[0].trim()).filter(Boolean).join(', '); break;
@@ -406,6 +434,7 @@ function inspector() {
   return `<div class="flinsp"><div class="flinsph"><span class="flic" style="background:var(--${b.color})">${ic(b.icon)}</span><h3>${esc(n.name || b.name)}</h3></div><p class="note">${esc(b.blurb || '')}</p>
     ${b.cost ? `<p class="flcost">💳 ${esc(b.cost)}</p>` : ''}${need(n.type)}
     ${n.type === 'trigger.webhook' ? `<div class="flfields">${hookHTML()}</div>` : ''}
+    ${n.type.startsWith('sheets.') && FL.info.gmail ? `<p class="flcost">${cfgv(n, 'sheet') ? 'Need a fresh one?' : 'No sheet yet?'} <button type="button" class="linkbtn" data-fl="new-sheet"${FL.sheetBusy ? ' disabled' : ''}>${FL.sheetBusy ? 'Creating…' : 'Create a new sheet for this workflow'}</button> (every tab and column it uses, in your Google Drive).</p>` : ''}
     <div class="flfields">${main.map(f => fieldHTML(n, f)).join('')}</div>
     ${textish && up.length ? `<div class="flvars"><small>Click to insert into the last box you typed in:</small>${up.map(f => `<button type="button" class="tag" data-fl="var" data-v="${esc(f)}">{{${esc(f)}}}</button>`).join('')}<small class="flfilters">Filters: ${(FL.info.filters || []).map(x => `<code>${esc(x)}</code>`).join(' ')}</small></div>` : ''}
     <details class="fladv"${FL.advOpen ? ' open' : ''}><summary>More settings</summary><div class="flfields">
@@ -423,6 +452,8 @@ function need(type) {
   if (type === 'email.me' && !i.email) return '<p class="adminnote">Connect Gmail (Connections) or SMTP so Studio can email you.</p>';
   if ((type.startsWith('sheets.') || type === 'email.send') && !i.gmail) return '<p class="adminnote">Connect Google in Connections first (reconnect if you connected before Sheets were added, so Studio can open your sheets).</p>';
   if (type === 'email.verify' && !i.verifier) return '<p class="adminnote">Add a verifier (NeverBounce, ZeroBounce, MillionVerifier or Hunter) in Connections → Email verifier.</p>';
+  if (type === 'apify.run' && !i.apify) return '<p class="adminnote">Add your Apify API token in Connections → Apify first.</p>';
+  if (type === 'instagram.lookup' && !i.meta) return '<p class="adminnote">Connect Meta and Studio’s Instagram account in Connections first.</p>';
   if (type === 'email.find' && !i.finder) return '<p class="adminnote">Add AnyMail Finder or Hunter in Connections → Decision-maker email finder.</p>';
   if (type === 'notify.chat' && !i.slack && !i.telegram) return '<p class="adminnote">Connect Slack or Telegram in Connections first.</p>';
   if (type === 'email.send') return '<p class="flcost">Drafts wait in <b>Outbox</b> for you. Sends go out spaced over your sending hours, up to your daily limit, never to unsubscribed people (Workflow settings).</p>';
@@ -459,6 +490,28 @@ function tabsHead(actions) {
   const tab = (v, label) => `<button type="button" data-fl="tab" data-v="${v}" aria-pressed="${FL.tab === v}">${label}</button>`;
   return hd('Workflows', L.length ? String(L.length) : 'automations', 'Drag blocks, connect them, and Studio runs them by hand, on a schedule, by webhook or when a lead arrives.', actions || '') +
     `<div class="fltabs"><div class="sseg" role="group" aria-label="Workflows sections">${tab('flows', 'Workflows')}${tab('outbox', 'Outbox' + (drafts ? ` <small>${drafts}</small>` : ''))}${tab('settings', 'Settings')}</div></div>`;
+}
+
+// newSheet creates one Google Sheet with every tab and column this
+// workflow's sheet blocks use, then fills its link into all of them.
+async function newSheet() {
+  const tabs = [], heads = {}, add = (t, cols) => { if (!t) return; if (!heads[t]) { heads[t] = []; tabs.push(t); } cols.forEach(c => { if (c && !heads[t].includes(c)) heads[t].push(c); }); };
+  const seed = FL.g.seed;
+  if (seed) add(seed.tab, seed.headers || []);
+  FL.g.nodes.filter(n => n.type.startsWith('sheets.')).forEach(n => {
+    const tab = cfgv(n, 'tab') || 'Sheet1';
+    if (n.type === 'sheets.write') add(tab, String(cfgv(n, 'columns') || '').split('\n').map(l => l.split('=')[0].trim()));
+    else add(tab, String(cfgv(n, 'rules') || '').split('\n').filter(l => l.includes('|')).map(l => l.split('|')[0].trim()).concat(['Status']));
+  });
+  if (!tabs.length) return toast('This workflow has no sheet blocks.');
+  FL.sheetBusy = true; render();
+  try {
+    const r = await api('POST', '/api/flows/sheet', { title: (FL.rec && FL.rec.name || 'Studio workflow') + ' · Studio', tabs, headers: tabs.map(t => heads[t]), rows: seed && seed.tab === tabs[0] ? seed.rows || [] : [] });
+    FL.g.nodes.filter(n => n.type.startsWith('sheets.')).forEach(n => { n.cfg = n.cfg || {}; n.cfg.sheet = r.url; });
+    touch(); toast('Sheet created in your Google Drive and linked to every sheet block. Save the workflow to keep it.');
+    window.open(r.url, '_blank', 'noopener');
+  } catch (e) { toast(e.message); }
+  FL.sheetBusy = false; render(); checkGraph();
 }
 
 // ---------------- outbox ----------------
@@ -626,6 +679,7 @@ document.addEventListener('click', e => {
     if (a === 'tab') { if (FL.view === 'edit' && FL.dirty && !confirm('Leave without saving your changes?')) return; FL.view = 'list'; FL.rec = null; FL.tab = b.dataset.v; if (FL.tab === 'outbox') loadOutbox(); if (FL.tab === 'settings') loadSettings(); return render(); }
     if (a === 'hook') { api('GET', `/api/flows/${FL.rec._id}/hook`).then(r => { FL.hook = r.url; render(); }).catch(err => toast(err.message)); return; }
     if (a === 'copy-hook') { navigator.clipboard?.writeText(FL.hook).then(() => toast('Link copied.')); return; }
+    if (a === 'new-sheet') { newSheet(); return; }
     if (a === 'dup-node') { const n = FL.g.nodes.find(x => x.id === FL.sel); if (!n) return; const c = JSON.parse(JSON.stringify(n)); c.id = uid(); c.x += 30; c.y += 40; FL.g.nodes.push(c); FL.sel = c.id; touch(); render(); return checkGraph(); }
     if (a === 'rule-add' || a === 'rule-del') {
       const fs = b.closest('[data-flrules]'); if (!fs) return;

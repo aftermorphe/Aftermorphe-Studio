@@ -66,7 +66,7 @@ var Common = []Field{
 }
 
 var ruleOps = []string{"is empty", "is not empty", "equals", "does not equal", "contains", "does not contain", "starts with", "ends with",
-	"is one of", "matches pattern", "at least", "at most", "more than", "less than", "is a valid email", "is true", "is false"}
+	"is one of", "is not one of", "matches pattern", "at least", "at most", "more than", "less than", "is a valid email", "is true", "is false"}
 
 // RuleOps are the conditions a rule can use.
 func RuleOps() []string { return ruleOps }
@@ -124,6 +124,21 @@ var Blocks = []Block{
 			{Key: "skipNoSite", Label: "Drop items without a website", Kind: "bool", Default: false},
 			{Key: "text", Label: "Keep the page text (for AI)", Kind: "bool", Default: true, Adv: true}},
 		Gives: []string{"emails", "email", "phones", "siteTitle", "siteDescription", "siteText", "siteOk", "domain", "instagram", "facebook", "linkedin", "whatsapp", "youtube"}},
+	{Type: "apify.run", Group: "Find", Name: "Run an Apify scraper", Icon: "globe", Color: "sage", Outside: true,
+		Blurb: "Runs any Apify actor and turns its results into items: the Meta Ad Library, Google Maps, Instagram, LinkedIn and thousands more. Needs an Apify token in Connections.",
+		Cost:  "Billed by Apify per result or per run, depending on the actor",
+		Fields: []Field{{Key: "actor", Label: "Actor", Kind: "text", Default: "automation-lab/facebook-ads-library", Required: true, Hint: "username/actor-name from apify.com"},
+			{Key: "input", Label: "Input (JSON)", Kind: "textarea", Required: true, Hint: "The actor's input. Can use {{field}}: it runs once per incoming item with different input",
+				Default: "{\"searchQueries\": [\"{{Niche}}\"], \"country\": \"{{Country | default: IN}}\", \"activeStatus\": \"active\", \"maxAds\": 200, \"includeAdDetails\": true, \"sortBy\": \"impressions\"}"},
+			{Key: "max", Label: "Most results per run", Kind: "number", Default: 300, Hint: "Up to 1000"},
+			{Key: "keep", Label: "Keep the incoming item's fields", Kind: "bool", Default: true, Adv: true},
+			{Key: "wait", Label: "Wait up to (seconds)", Kind: "number", Default: 240, Adv: true, Hint: "30–290"}},
+		Gives: []string{"(the actor's fields)", "pageName", "pageId", "linkUrl", "startDate", "bodyText", "adDetails.advertiser.instagramUsername", "adDetails.advertiser.instagramFollowers"}},
+	{Type: "instagram.lookup", Group: "Find", Name: "Look up their Instagram", Icon: "image", Color: "sage",
+		Blurb: "Reads each item's public Instagram profile (business and creator accounts): followers, posts, engagement, how often they post, bio and website. Uses Studio's own Instagram connection; free.",
+		Fields: []Field{{Key: "field", Label: "Instagram username field", Kind: "text", Default: "instagram", Required: true, Hint: "A username, @handle or instagram.com link"},
+			{Key: "drop", Label: "Drop items whose profile can't be read", Kind: "bool", Default: false}},
+		Gives: []string{"igFollowers", "igPosts", "igEngagement", "igPerWeek", "igLastPost", "igBio", "igWebsite", "igName", "instagram"}},
 	{Type: "http.request", Group: "Find", Name: "HTTP request", Icon: "code", Color: "sage", Outside: true,
 		Blurb: "Calls any web API for each item. JSON answers are added to the item.",
 		Fields: []Field{{Key: "method", Label: "Method", Kind: "select", Options: []string{"GET", "POST", "PUT", "PATCH", "DELETE"}, Default: "GET"},
@@ -160,6 +175,13 @@ var Blocks = []Block{
 			{Key: "sheet", Label: "Also drop ones already in this sheet", Kind: "text", Hint: "Sheet link (optional)", Adv: true},
 			{Key: "tab", Label: "Sheet tab", Kind: "text", Adv: true},
 			{Key: "column", Label: "Sheet column to match", Kind: "text", Default: "Key", Adv: true}}},
+	{Type: "group", Group: "Shape", Name: "Group by", Icon: "list", Color: "lav",
+		Blurb: "Turns many items into one per value, e.g. one per advertiser from a list of ads, counting them and keeping the earliest and latest dates.",
+		Fields: []Field{{Key: "by", Label: "Group by", Kind: "text", Default: "{{pageId}}", Required: true, Hint: "A template; items with the same value become one"},
+			{Key: "count", Label: "Save the count as", Kind: "text", Default: "adsRunning"},
+			{Key: "min", Label: "Earliest of (field)", Kind: "text", Default: "startDate", Hint: "Saved as first + the field name, e.g. firstStartDate"},
+			{Key: "max", Label: "Latest of (field)", Kind: "text", Default: "startDate", Hint: "Saved as last + the field name"},
+			{Key: "list", Label: "Collect values of (field)", Kind: "text", Default: "bodyText", Hint: "Up to 5 different values, saved as a list with an s on the end"}}},
 	{Type: "sort", Group: "Shape", Name: "Sort", Icon: "sort", Color: "lav",
 		Blurb: "Orders the items, e.g. highest score first.",
 		Fields: []Field{{Key: "field", Label: "Field", Kind: "text", Default: "score", Required: true},

@@ -136,6 +136,16 @@ func (rt *flowRT) block(ctx context.Context, n flows.Node, in []flows.Item) (o o
 	case "http.request":
 		return rt.httpRequest(ctx, n, in)
 
+	case "apify.run":
+		return rt.apifyRun(ctx, n, in)
+
+	case "instagram.lookup":
+		return rt.igLookup(ctx, n, in)
+
+	case "group":
+		o := groupItems(n, in, rt.fill)
+		return o, 0, fmt.Sprintf("%d items → %d groups", len(in), len(o[""])), nil
+
 	case "filter":
 		rs, anyOf := flows.Rules(n)
 		o = outs{}

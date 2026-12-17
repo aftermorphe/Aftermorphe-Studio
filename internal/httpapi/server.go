@@ -74,6 +74,7 @@ type Deps struct {
 	TelegramBase   string           // tests only
 	SlackHost      string           // tests only
 	FinderBase     string           // tests only
+	ApifyBase      string           // tests only
 }
 
 type server struct {
@@ -290,6 +291,7 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("GET /api/flows/{id}/runs", s.flowRuns)
 	api.HandleFunc("GET /api/flows/{id}/hook", s.flowHookLink)
 	api.HandleFunc("GET /api/flows/settings", s.flowSettingsGet)
+	api.HandleFunc("POST /api/flows/sheet", s.flowNewSheet)
 	api.HandleFunc("PUT /api/flows/settings", s.flowSettingsPut)
 	api.HandleFunc("GET /api/outbox", s.outboxGet)
 	api.HandleFunc("POST /api/outbox/act", s.outboxAct)

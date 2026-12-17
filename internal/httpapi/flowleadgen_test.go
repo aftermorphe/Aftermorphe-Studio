@@ -69,6 +69,15 @@ func newFakeGoogle(t *testing.T) *fakeGoogle {
 			raw, _ := base64.RawURLEncoding.DecodeString(m.Raw)
 			f.mails = append(f.mails, string(raw))
 			_, _ = w.Write([]byte(`{"id":"m1"}`))
+		case p == "/sheets/spreadsheets" && r.Method == "POST":
+			var req struct {
+				Sheets []struct{ Properties struct{ Title string } }
+			}
+			_ = json.Unmarshal(b, &req)
+			for _, sh := range req.Sheets {
+				f.tabs[sh.Properties.Title] = nil
+			}
+			_, _ = w.Write([]byte(`{"spreadsheetId":"SHEET1234567890abcdefghij","spreadsheetUrl":"https://docs.google.com/spreadsheets/d/SHEET1234567890abcdefghij/edit"}`))
 		case p == "/sheets/spreadsheets/SHEET1234567890abcdefghij" && r.Method == "GET":
 			var sh []any
 			for _, name := range []string{"Sheet1", "Leads"} {
@@ -487,5 +496,80 @@ func TestWorkflowDecisionMakerAndSourceRow(t *testing.T) {
 	rows := g.tabs["Sheet1"]
 	if rows[1][2] != "Asha Rao" || rows[1][0] != "Ahmedabad" || rows[2][2] != "yes" {
 		t.Fatalf("source rows: %v", rows)
+	}
+}
+
+func TestWorkflowApifyGroupAndNewSheet(t *testing.T) {
+	var gotInput []string
+	apify := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v2/acts/automation-lab~facebook-ads-library/run-sync-get-dataset-items" || r.Header.Get("Authorization") != "Bearer tok" {
+			w.WriteHeader(404)
+			return
+		}
+		b, _ := io.ReadAll(r.Body)
+		gotInput = append(gotInput, string(b))
+		var in struct{ SearchQueries []string }
+		_ = json.Unmarshal(b, &in)
+		ad := func(page, id, start string, f float64) map[string]any {
+			return map[string]any{"pageName": page, "pageId": id, "startDate": start, "linkUrl": "https://www." + strings.ToLower(page) + ".in/p?x=1", "bodyText": "Ad from " + page + " " + start,
+				"adDetails": map[string]any{"advertiser": map[string]any{"instagramUsername": strings.ToLower(page), "instagramFollowers": f}}}
+		}
+		if in.SearchQueries[0] == "Skincare" {
+			_ = json.NewEncoder(w).Encode([]any{ad("Glowly", "1", "2026-11-01", 4200), ad("Glowly", "1", "2026-10-01", 4200), ad("Glowly", "1", "2026-12-01", 4200), ad("BigBrand", "2", "2026-12-10", 2e6)})
+			return
+		}
+		_ = json.NewEncoder(w).Encode([]any{ad("PumpGym", "3", "2026-12-14", 900)})
+	}))
+	defer apify.Close()
+	g := newFakeGoogle(t)
+	var srv *server
+	newHook = func(s *server) { srv = s }
+	defer func() { newHook = nil }()
+	e := setupWith(t, func(d *Deps) {
+		d.ApifyBase = apify.URL
+		d.Google = &google.Client{ClientID: "id", ClientSecret: "sec", Store: &google.MemStore{}, TokenURL: g.URL + "/token", SheetsURL: g.URL + "/sheets"}
+		_ = d.Google.Store.Save(context.Background(), google.Token{Refresh: "r", Email: "studio@aftermorphe.com"})
+	})
+	if err := srv.Keys.Set(t.Context(), "apify", map[string]string{"token": "tok"}); err != nil {
+		t.Fatal(err)
+	}
+	e.login(t)
+	gr := flows.Graph{Nodes: []flows.Node{
+		{ID: "t", Type: "trigger.manual", Cfg: map[string]any{"items": "Niche = Skincare\n\nNiche = Gym"}},
+		{ID: "a", Type: "apify.run"},
+		{ID: "s", Type: "set", Cfg: map[string]any{"fields": "igFollowers = {{adDetails.advertiser.instagramFollowers}}\ndomain = {{linkUrl | domain}}"}},
+		{ID: "g", Type: "group"},
+		{ID: "d", Type: "set", Cfg: map[string]any{"fields": "daysAdvertising = {{firstStartDate | days_since}}"}},
+		{ID: "f", Type: "filter", Cfg: map[string]any{"rules": "igFollowers | at least | 100\nigFollowers | at most | 10000\ndomain | is not one of | instagram.com, facebook.com"}},
+	}, Edges: []flows.Edge{{From: "t", To: "a"}, {From: "a", To: "s"}, {From: "s", To: "g"}, {From: "g", To: "d"}, {From: "d", To: "f"}}}
+	gb, _ := json.Marshal(gr)
+	_, rec := e.do(t, "POST", "/api/c/flows", map[string]any{"name": "Ads", "graph": string(gb), "trigger": "trigger.manual"}, true)
+	_, run := e.do(t, "POST", "/api/flows/"+rec["_id"].(string)+"/run", nil, true)
+	by := map[string]map[string]any{}
+	for _, x := range run["steps"].([]any) {
+		by[x.(map[string]any)["node"].(string)] = x.(map[string]any)
+	}
+	if run["status"] != "Done" || len(gotInput) != 2 || !strings.Contains(gotInput[0], `"country":"IN"`) || by["a"]["out"].(float64) != 5 || by["g"]["out"].(float64) != 3 || by["f"]["out"].(float64) != 2 {
+		t.Fatalf("run %v / inputs %v", run, gotInput)
+	}
+	var glowly map[string]any
+	for _, x := range by["f"]["sample"].([]any) {
+		if x.(map[string]any)["pageName"] == "Glowly" {
+			glowly = x.(map[string]any)
+		}
+	}
+	if glowly == nil || glowly["adsRunning"].(float64) != 3 || glowly["firstStartDate"] != "2026-10-01" || glowly["lastStartDate"] != "2026-12-01" || glowly["domain"] != "glowly.in" || glowly["daysAdvertising"].(float64) < 70 {
+		t.Fatalf("group: %v", glowly)
+	}
+
+	// A new sheet with the workflow's tabs and headers.
+	_, ns := e.do(t, "POST", "/api/flows/sheet", map[string]any{"title": "Ads leads", "tabs": []string{"Niches", "Brands"}, "headers": [][]string{{"Niche", "Country", "Status"}, {"Brand", "Email"}}, "rows": [][]any{{"Skincare", "IN", "run"}}}, true)
+	if ns["id"] == nil {
+		t.Fatalf("new sheet: %v", ns)
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if len(g.tabs["Niches"]) != 2 || g.tabs["Brands"][0][0] != "Brand" {
+		t.Fatalf("tabs: %v", g.tabs)
 	}
 }

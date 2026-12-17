@@ -89,7 +89,7 @@ var ist = func() *time.Location {
 }()
 
 // Filters lists the template filters, for the editor's help.
-var Filters = []string{"upper", "lower", "title", "trim", "first", "last", "default: text", "truncate: 200", "domain", "replace: old => new",
+var Filters = []string{"days_since", "upper", "lower", "title", "trim", "first", "last", "default: text", "truncate: 200", "domain", "replace: old => new",
 	"before: text", "after: text", "after_last: text", "join: , ", "count", "number", "round", "plus: 1", "times: 2", "url", "slug", "json", "email_name"}
 
 func applyFilter(v any, f string, it Item, extra map[string]any) any {
@@ -213,6 +213,11 @@ func applyFilter(v any, f string, it Item, extra map[string]any) any {
 	case "json":
 		j, _ := json.Marshal(v)
 		return string(j)
+	case "days_since": // a date → whole days ago
+		if t, ok := parseDate(s); ok {
+			return math.Floor(time.Since(t).Hours() / 24)
+		}
+		return ""
 	case "email_name": // "priya.shah@x.com" → "Priya"
 		local, _, _ := strings.Cut(s, "@")
 		parts := strings.FieldsFunc(local, func(r rune) bool { return r == '.' || r == '_' || r == '-' || r == '+' || unicode.IsDigit(r) })
@@ -397,6 +402,13 @@ func Keep(it Item, field, op, value string) bool {
 		return strings.HasPrefix(strings.ToLower(v), strings.ToLower(value))
 	case "ends with":
 		return strings.HasSuffix(strings.ToLower(v), strings.ToLower(value))
+	case "is not one of":
+		for _, o := range listOf(value) {
+			if strings.EqualFold(strings.TrimSpace(v), o) {
+				return false
+			}
+		}
+		return true
 	case "is one of":
 		for _, o := range listOf(value) {
 			if strings.EqualFold(strings.TrimSpace(v), o) {
@@ -581,3 +593,23 @@ func clock(s string, def int) int {
 	}
 	return hh*60 + mm
 }
+
+// parseDate reads the date formats APIs commonly send.
+func parseDate(s string) (time.Time, bool) {
+	s = strings.TrimSpace(s)
+	for _, f := range []string{time.RFC3339, "2006-01-02T15:04:05", "2006-01-02 15:04:05", "2006-01-02 15:04", "2006-01-02", "02/01/2006", "Jan 2, 2006", "2 Jan 2006"} {
+		if t, err := time.ParseInLocation(f, s, ist); err == nil {
+			return t, true
+		}
+	}
+	if n, err := strconv.ParseFloat(s, 64); err == nil && n > 1e9 { // unix seconds or ms
+		if n > 1e12 {
+			n /= 1000
+		}
+		return time.Unix(int64(n), 0), true
+	}
+	return time.Time{}, false
+}
+
+// ParseDate is parseDate for the server.
+func ParseDate(s string) (time.Time, bool) { return parseDate(s) }
