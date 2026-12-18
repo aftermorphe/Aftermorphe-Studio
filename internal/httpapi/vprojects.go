@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
@@ -1198,8 +1199,19 @@ func (s *server) saveShotFile(ctx context.Context, p, c coll.Rec) (string, error
 			return "", err
 		}
 		defer body.Close()
+		var src io.Reader = io.LimitReader(body, 1<<30)
+		// Index first, so the shot starts playing at once in Studio.
+		if render.Available() {
+			if fast, cleanup, err := faststartCopy(ctx, src); err == nil {
+				defer cleanup()
+				src = fast
+			} else {
+				s.Log.Warn("shot not prepared for streaming", "err", err)
+				return "", err
+			}
+		}
 		name := clipStr(fmt.Sprintf("%s – %s", recStr(p, "name"), recStr(c, "title")), 200-len(tag)-1) + " " + tag
-		f, err := s.Google.UploadTo(ctx, folder, name, "video/mp4", io.LimitReader(body, 1<<30))
+		f, err := s.Google.UploadTo(ctx, folder, name, "video/mp4", src)
 		if err != nil {
 			return "", err
 		}
@@ -1210,6 +1222,85 @@ func (s *server) saveShotFile(ctx context.Context, p, c coll.Rec) (string, error
 		return "", err
 	}
 	return found, nil
+}
+
+// faststartCopy saves a video to a temp file and remuxes it with its index
+// first (no re-encode). If the remux fails the original is used.
+func faststartCopy(ctx context.Context, r io.Reader) (io.Reader, func(), error) {
+	dir, err := os.MkdirTemp("", "shot-")
+	if err != nil {
+		return nil, nil, err
+	}
+	cleanup := func() { _ = os.RemoveAll(dir) }
+	in, out := filepath.Join(dir, "in.mp4"), filepath.Join(dir, "out.mp4")
+	f, err := os.Create(in) // #nosec G304 -- our own temp dir
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	if _, err := io.Copy(f, r); err != nil {
+		_ = f.Close()
+		cleanup()
+		return nil, nil, fmt.Errorf("couldn't download the shot from Meta: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	use := out
+	if err := render.Faststart(ctx, in, out); err != nil {
+		use = in
+	}
+	g, err := os.Open(use) // #nosec G304 -- our own temp dir
+	if err != nil {
+		cleanup()
+		return nil, nil, err
+	}
+	return g, func() { _ = g.Close(); cleanup() }, nil
+}
+
+// vpPoster serves a still frame of a video asset, so pages show shots
+// without downloading them. Cached like image thumbnails.
+func (s *server) vpPoster(w http.ResponseWriter, r *http.Request) {
+	a, ok := s.vpAsset(r.PathValue("aid"))
+	if !ok || recStr(a, "file") == "" || !strings.HasPrefix(recStr(a, "mime"), "video/") {
+		writeErr(w, http.StatusNotFound, "no such video")
+		return
+	}
+	key := "poster:" + recStr(a, "file")
+	b, ok := s.thumbs.get(key)
+	if !ok {
+		if !render.Available() {
+			writeErr(w, http.StatusNotFound, "no ffmpeg on this server")
+			return
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+		defer cancel()
+		body, _, _, err := s.Google.Open(ctx, recStr(a, "file"))
+		if err != nil {
+			s.googleErr(w, err)
+			return
+		}
+		rd, cleanup, err := faststartCopy(ctx, io.LimitReader(body, 1<<30))
+		_ = body.Close()
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		defer cleanup()
+		path := ""
+		if f, ok := rd.(*os.File); ok {
+			path = f.Name()
+		}
+		if b, err = render.Poster(ctx, path, 640); err != nil {
+			writeErr(w, http.StatusBadGateway, err.Error())
+			return
+		}
+		s.thumbs.put(key, b)
+	}
+	w.Header().Set("Content-Type", "image/jpeg")
+	w.Header().Set("Cache-Control", "private, max-age=604800")
+	_, _ = w.Write(b)
 }
 
 // ---------- voices ----------

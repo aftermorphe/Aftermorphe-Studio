@@ -142,7 +142,7 @@ function pVProj() {
 // ---------- assets ----------
 function thumb(a, size) {
   if (isImg(a) && a.file) return `<img src="/api/images/thumb/${esc(a.file)}?w=${size || 480}" alt="" loading="lazy" onerror="this.src='${media(a)}'">`;
-  if (isVid(a)) return `<video src="${media(a)}#t=0.1" preload="metadata" muted playsinline controls></video>`;
+  if (isVid(a)) return `<video src="${media(a)}" poster="/api/vp/poster/${esc(a._id)}" preload="none" muted playsinline controls></video>`;
   if (isAud(a)) return `<span class="vpaud"><span class="vpwave" aria-hidden="true"></span><audio src="${media(a)}" preload="none" controls></audio></span>`;
   return '';
 }
@@ -258,6 +258,19 @@ const vpill = (p, icon, label) => `<button type="button" class="gpill${VP.pop ==
 const vopt = (k, v, label, cur, sub, lead) => `<button type="button" class="gopt" data-vp="set" data-k="${k}" data-v="${esc(v)}" aria-pressed="${String(cur) === String(v)}">${lead || ''}<span><b>${esc(label)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${String(cur) === String(v) ? `<i>${IC.check}</i>` : ''}</button>`;
 const RDESC = { '9:16': 'Reels, Stories, Shorts', '16:9': 'YouTube, landscape', '1:1': 'Square feed', '4:3': 'Classic', '3:4': 'Portrait', '21:9': 'Cinematic' };
 
+// A reference tile above the prompt, with × to take it out of the prompt
+// (the asset stays in the project).
+const refTile = a => `<span class="vpref"><button type="button" class="gref2" data-vp="pop" data-p="assets" title="@${esc(a.name)} · ${esc(a.kind)}">${isImg(a) && a.file ? `<img src="/api/images/thumb/${esc(a.file)}?w=160" alt="">` : isVid(a) ? `<img src="/api/vp/poster/${esc(a._id)}" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'vpreficon',textContent:'▶'}))">` : `<span class="vpreficon">♪</span>`}<span class="gtag">@${esc(a.name)}</span></button><button type="button" class="vprefx" data-vp="unref" data-n="${esc(a.name)}" aria-label="Remove @${esc(a.name)} from the prompt" title="Remove from the prompt">×</button></span>`;
+
+// removeName takes every mention of @name out of the prompt.
+function removeName(n) {
+  const t = $('#vpPrompt'); if (t) VP.comp.prompt = t.value;
+  const safe = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  VP.comp.prompt = VP.comp.prompt.replace(new RegExp('(^|[^A-Za-z0-9_.@])@' + safe + '(?![A-Za-z0-9_-])[ \\t]?', 'gi'), '$1').replace(/[ \t]{2,}/g, ' ').replace(/^ +/, '');
+  render(); estimateSoon();
+  const n2 = $('#vpPrompt'); if (n2) n2.focus();
+}
+
 // The assets the prompt mentions, in order.
 function mentioned() {
   const names = [], re = /(^|[^A-Za-z0-9_.@])@([A-Za-z][A-Za-z0-9_-]{0,39})\b/g; let m;
@@ -296,7 +309,7 @@ function vpopover(inGen) {
 
 function composer(inGen) {
   const p = proj(), c = VP.comp, caps = VP.caps || {};
-  const refs = mentioned().map(a => `<button type="button" class="gref2" data-vp="pop" data-p="assets" title="@${esc(a.name)} · ${esc(a.kind)}">${isImg(a) && a.file ? `<img src="/api/images/thumb/${esc(a.file)}?w=160" alt="">` : `<span class="vpreficon">${isVid(a) ? '▶' : '♪'}</span>`}<span class="gtag">@${esc(a.name)}</span></button>`).join('');
+  const refs = mentioned().map(refTile).join('');
   const add = `<button type="button" class="gadd2" data-vp="pop" data-p="assets">${IC.at}<span>Assets</span></button><label class="gadd2">${IC.upload}<span>${VP.uploading ? 'Uploading…' : 'Upload'}</span><input type="file" multiple hidden data-vp-up accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,audio/mpeg,audio/wav,audio/x-wav"${VP.uploading ? ' disabled' : ''}></label>`;
   const after = c.after && shots().find(s => s._id === c.after);
   const est = VP.est, cost = est && est.ok ? usd(est.cost) : usd(+c.seconds * (caps.pricePerSecond || .08));
@@ -314,7 +327,7 @@ function composer(inGen) {
 
 function shotEntry(s) {
   const a = s.asset && assetById(s.asset), pend = s.status === 'Queued' || s.status === 'Rendering';
-  const vis = a ? `<span class="gthumb vpgthumb r${esc(String(s.ratio || '9:16').replace(':', 'x'))}"><video src="${media(a)}" preload="metadata" controls playsinline></video></span>`
+  const vis = a ? `<span class="gthumb vpgthumb r${esc(String(s.ratio || '9:16').replace(':', 'x'))}"><video src="${media(a)}" poster="/api/vp/poster/${esc(a._id)}" preload="none" controls playsinline></video></span>`
     : `<span class="gthumb gthumb-x vpgthumb r${esc(String(s.ratio || '9:16').replace(':', 'x'))}">${s.status === 'Failed' ? 'Failed' : `<b data-shot-prog="${esc(s._id)}">${shotPct(s)}%</b>`}</span>`;
   let refs = {}; try { refs = JSON.parse(s.refs || '{}'); } catch (_) { }
   const names = [].concat(refs.images || [], refs.videos || [], refs.audios || []);
@@ -405,7 +418,7 @@ async function estimate() {
   if (cost && est && est.ok) cost.textContent = usd(est.cost);
   // the reference tiles follow the @names in the prompt
   const refs = document.querySelector('.vpbar .gbar-refs');
-  if (refs) { const keep = refs.querySelectorAll('.gadd2'); refs.innerHTML = mentioned().map(a => `<button type="button" class="gref2" data-vp="pop" data-p="assets" title="@${esc(a.name)}">${isImg(a) && a.file ? `<img src="/api/images/thumb/${esc(a.file)}?w=160" alt="">` : `<span class="vpreficon">${isVid(a) ? '▶' : '♪'}</span>`}<span class="gtag">@${esc(a.name)}</span></button>`).join(''); keep.forEach(k => refs.appendChild(k)); }
+  if (refs) { const keep = refs.querySelectorAll('.gadd2'); refs.innerHTML = mentioned().map(refTile).join(''); keep.forEach(k => refs.appendChild(k)); }
 }
 const shotBody = () => ({ prompt: VP.comp.prompt, seconds: +VP.comp.seconds, ratio: VP.comp.ratio || proj().ratio, after: VP.comp.after, title: VP.comp.title });
 
@@ -520,7 +533,7 @@ function boardTab() {
     <div class="vpacts"><button type="button" class="sbtn ghost" data-vp="bsave"${VP.dirty && VP.busy !== 'bsave' ? '' : ' disabled'}>${VP.busy === 'bsave' ? 'Saving…' : VP.dirty ? 'Save storyboard' : 'Saved'}</button>
     <button type="button" class="sbtn" data-vp="render"${b.items.length && caps.render && !VP.rend ? '' : ' disabled'}>${VP.rend ? 'Rendering…' : 'Render video'}</button>
     <span class="note" id="vpRend">${VP.rend ? esc(VP.rend) : caps.render ? 'Renders a 720p MP4 (24 fps) into 09 Renders. A minute of video takes a few minutes.' : 'Rendering needs ffmpeg on the server (included from the next deploy).'}</span></div></div>`;
-  h += `<div class="spanel"><h2>Renders</h2>${renders.length ? `<div class="vpshots">${renders.map(a => `<div class="vpshot"><span class="vpvis r${esc(String(b.ratio || proj().ratio || '9:16').replace(':', 'x'))}"><video src="${media(a)}" preload="metadata" controls playsinline></video></span><span class="vpameta"><b>@${esc(a.name)}</b><small>${esc(fdt(a.created))}${a.seconds ? ' · ' + (+a.seconds).toFixed(1) + ' s' : ''}</small><span class="vprow vpbtns"><a class="lnk" href="${media(a)}" download="${esc(proj().name)}.mp4">Download</a><a class="lnk" href="https://drive.google.com/file/d/${esc(a.file)}/view" target="_blank" rel="noopener">Open in Drive ↗</a></span></span></div>`).join('')}</div>` : '<p class="sempty">No renders yet.</p>'}</div>`;
+  h += `<div class="spanel"><h2>Renders</h2>${renders.length ? `<div class="vpshots">${renders.map(a => `<div class="vpshot"><span class="vpvis r${esc(String(b.ratio || proj().ratio || '9:16').replace(':', 'x'))}"><video src="${media(a)}" poster="/api/vp/poster/${esc(a._id)}" preload="none" controls playsinline></video></span><span class="vpameta"><b>@${esc(a.name)}</b><small>${esc(fdt(a.created))}${a.seconds ? ' · ' + (+a.seconds).toFixed(1) + ' s' : ''}</small><span class="vprow vpbtns"><a class="lnk" href="${media(a)}" download="${esc(proj().name)}.mp4">Download</a><a class="lnk" href="https://drive.google.com/file/d/${esc(a.file)}/view" target="_blank" rel="noopener">Open in Drive ↗</a></span></span></div>`).join('')}</div>` : '<p class="sempty">No renders yet.</p>'}</div>`;
   return h;
 }
 
@@ -581,6 +594,7 @@ document.addEventListener('click', e => {
   if (VP.pop && !e.target.closest('.gpop') && !e.target.closest('[data-vp="pop"]')) { VP.pop = null; render(); }
   const b = e.target.closest('[data-vp]'); if (!b || b.tagName === 'INPUT') return;
   const a = b.dataset.vp, id = b.dataset.id;
+  if (a === 'unref') { VP.pop = null; return removeName(b.dataset.n); }
   if (a === 'pop') { VP.pop = VP.pop === b.dataset.p ? null : b.dataset.p; return render(); }
   if (a === 'set') {
     const k = b.dataset.k, v = b.dataset.v; VP.pop = null;
