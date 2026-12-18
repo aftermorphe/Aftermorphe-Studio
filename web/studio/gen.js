@@ -637,7 +637,7 @@ document.addEventListener('keydown', e => {
 // Drop images on the prompt bar: the first becomes the product if there is
 // none yet, the rest become references.
 ['dragover', 'drop'].forEach(ev => document.addEventListener(ev, e => {
-  if (P.page() !== 'gen') return; const dz = e.target.closest && e.target.closest('.gbar'); if (!dz) return;
+  if (P.page() !== 'gen') return; const dz = e.target.closest && e.target.closest('.gbar'); if (!dz || dz.classList.contains('vpbar')) return;
   e.preventDefault(); if (ev === 'drop') addFiles(e.dataTransfer.files, GN.product ? 'ref' : 'product');
 }));
 
@@ -645,7 +645,7 @@ document.addEventListener('keydown', e => {
 // reference tagged @Image1, @Image2, @Video1… in paste order, and the tag
 // is typed where the cursor is so the brief can point at it.
 document.addEventListener('paste', async e => {
-  const t = e.target; if (!t || !t.classList || !t.classList.contains('gbar-in')) return;
+  const t = e.target; if (!t || !t.classList || !t.classList.contains('gbar-in') || t.id === 'vpPrompt') return; // Video mode has its own
   const files = [...(e.clipboardData && e.clipboardData.files || [])].filter(f => /^(image|video)\//.test(f.type));
   if (!files.length) return;
   e.preventDefault();

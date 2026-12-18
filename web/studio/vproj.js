@@ -170,25 +170,58 @@ function assetCard(a) {
     <span class="vprow vpbtns"><button type="button" class="lnk" data-vp="use" data-n="${esc(a.name)}">Use in a shot</button>${a.kind !== 'Render' && a.kind !== 'Clip' ? `<button type="button" class="lnk" data-vp="note" data-id="${esc(a._id)}">Describe</button>` : ''}<button type="button" class="lnk warn" data-vp="rm" data-id="${esc(a._id)}">${VP.busy === 'rm:' + a._id ? 'Sure?' : 'Remove'}</button></span></span></div>`;
 }
 
-async function uploadFiles(list) {
-  list = [...(list || [])]; if (!list.length || VP.uploading) return;
+async function uploadFiles(list, kind) {
+  list = [...(list || [])]; if (!list.length || VP.uploading) return [];
+  const made = [];
   const big = list.find(f => f.size > 100 * 1048576); if (big) return toast(big.name + ' is over 100 MB.');
   let done = 0;
   for (const f of list) {
     VP.uploading = `Uploading ${done + 1} of ${list.length}…`; render();
-    const fd = new FormData(); fd.append('kind', VP.upKind);
+    const fd = new FormData(); fd.append('kind', kind || VP.upKind);
     fd.append('file', f, f.name);
     try {
       const r = await fetch('/api/vp/' + enc(VP.id) + '/assets', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Studio': '1' } });
       const out = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(out.error || 'Upload failed');
-      VP.data.assets.push(...out); done++;
+      VP.data.assets.push(...out); made.push(...out); done++;
     } catch (e) { toast(e.message); break; }
   }
   VP.uploading = '';
-  if (done) { toast(`Added ${done} asset${done === 1 ? '' : 's'}. Rename them to something you'll type, like @maya or @bottle.`); loadProj(VP.id, true); }
+  if (done && !kind) { toast(`Added ${done} asset${done === 1 ? '' : 's'}. Rename them to something you'll type, like @maya or @bottle.`); loadProj(VP.id, true); }
   render();
+  return made;
 }
+
+// Paste or drop pictures, videos or audio into the shot prompt: each is
+// uploaded to the project as an asset and its @name typed where the cursor
+// was, like references in Image mode.
+const MEDIA = /^(image\/(png|jpeg|webp|gif)|video\/(mp4|quicktime)|audio\/(mpeg|mp3|wav|x-wav|wave|mp4|x-m4a))$/;
+async function addToPrompt(files) {
+  files = [...(files || [])].filter(f => MEDIA.test(f.type));
+  if (!files.length || !VP.id) return false;
+  const t = $('#vpPrompt'), at = t ? t.selectionStart : VP.comp.prompt.length, end = t ? t.selectionEnd : at;
+  if (t) VP.comp.prompt = t.value;
+  const before = VP.comp.prompt.slice(0, at), after = VP.comp.prompt.slice(end);
+  const made = await uploadFiles(files, 'Auto');
+  if (!made.length) return true;
+  const ins = (before && !/\s$/.test(before) ? ' ' : '') + made.map(a => '@' + a.name).join(' ') + ' ';
+  VP.comp.prompt = before + ins + after;
+  render();
+  const n = $('#vpPrompt'); if (n) { n.focus(); n.setSelectionRange(before.length + ins.length, before.length + ins.length); }
+  estimateSoon();
+  toast(made.length === 1 ? `Added @${made[0].name} to the project. Click its name on the Assets tab to rename it.` : `Added ${made.map(a => '@' + a.name).join(', ')} to the project.`);
+  return true;
+}
+document.addEventListener('paste', e => {
+  const t = e.target; if (!t || t.id !== 'vpPrompt') return;
+  const files = [...(e.clipboardData && e.clipboardData.files || [])].filter(f => MEDIA.test(f.type));
+  if (!files.length) return;
+  e.preventDefault(); addToPrompt(files);
+});
+['dragover', 'drop'].forEach(ev => document.addEventListener(ev, e => {
+  const bar = e.target.closest && e.target.closest('.vpbar'); if (!bar) return;
+  e.preventDefault(); if (ev === 'drop') addToPrompt(e.dataTransfer.files);
+}));
 
 function fromGenModal() {
   const p = proj(), D = P.D(), mine = String(p.client || '').toLowerCase();
@@ -266,7 +299,7 @@ function composer(inGen) {
   return `<div class="gbar vpbar" id="gbar">${vpopover(inGen)}
   <div class="gbar-top"><div class="gbar-refs">${refs}${add}</div>
   <div class="gbar-tr">${inGen ? `<button type="button" class="gpill${VP.pop === 'project' ? ' on' : ''}" data-vp="pop" data-p="project" title="Project">${IC.film}<span>${esc(p.name)}</span></button>` : ''}<button type="button" class="gpill gsq${VP.pop === 'assets' ? ' on' : ''}" data-vp="pop" data-p="assets" aria-label="Project assets">${IC.sliders}</button></div></div>
-  <div class="vpta"><textarea class="gbar-in" id="vpPrompt" data-vp-prompt maxlength="20000" rows="2" aria-label="Shot prompt" placeholder="Describe the shot. Type @ for assets: Maya from @maya picks up @bottle on a foggy balcony, slow push-in…">${esc(c.prompt)}</textarea><div class="vpac" id="vpAc" hidden></div></div>
+  <div class="vpta"><textarea class="gbar-in" id="vpPrompt" data-vp-prompt maxlength="20000" rows="2" aria-label="Shot prompt" placeholder="Describe the shot. Type @ for assets, or paste images, videos and voice clips: Maya from @maya picks up @bottle on a foggy balcony…">${esc(c.prompt)}</textarea><div class="vpac" id="vpAc" hidden></div></div>
   ${err}
   <div class="gbar-bot">${vpill('model', museLogo, 'Muse Video 2')}${vpill('ratio', IC.rect, esc(c.ratio || p.ratio || '9:16'))}${vpill('seconds', IC.clock, +c.seconds + 's')}${vpill('after', IC.chain, after ? 'After ' + esc(after.title) : 'New shot')}
   <span class="gsp"></span><span class="gspend" title="Estimated cost of this shot">${IC.film}<span id="vpCost">${cost}</span></span>${go}</div></div>`;
@@ -603,7 +636,7 @@ document.addEventListener('change', e => {
   const t = e.target, d = t.dataset || {};
   if (d.vpf) { VP.newF[d.vpf] = t.value; if (d.vpf === 'client') render(); }
   if (d.vpKind !== undefined) VP.upKind = t.value;
-  if (d.vpUp !== undefined) { const l = [...t.files]; t.value = ''; return uploadFiles(l); }
+  if (d.vpUp !== undefined) { const l = [...t.files]; t.value = ''; return t.closest('.vpbar') ? addToPrompt(l) : uploadFiles(l); }
   if (d.vpStatus !== undefined) return api('PUT', '/api/vp/' + enc(VP.id), { status: t.value }).then(p => { VP.data.project = p; const i = (VP.list || []).findIndex(x => x._id === p._id); if (i >= 0) VP.list[i] = p; toast('Status: ' + p.status); }).catch(err => toast(err.message));
   if (d.vpC && d.vpC !== 'title') { VP.comp[d.vpC] = t.value; estimateSoon(); if (d.vpC === 'after') render(); }
   if (d.vpVo) { VP.vo[d.vpVo] = t.value; if (d.vpVo === 'provider' || d.vpVo === 'voice') render(); }
