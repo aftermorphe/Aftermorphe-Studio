@@ -10,6 +10,7 @@ import (
 	"io"
 	"mime"
 	"net/http"
+	"os"
 	"path"
 	"regexp"
 	"sort"
@@ -523,7 +524,18 @@ func (s *server) vpUpload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		lr := &io.LimitedReader{R: part, N: maxAssetUpload + 1}
-		f, err := s.Google.UploadTo(r.Context(), folder, fname, ctype, lr)
+		var src io.Reader = lr
+		// Videos and audio are also written to a temp file so ffprobe can
+		// read their length (Muse prices input video by the second).
+		var tmp *os.File
+		if render.Available() && (strings.HasPrefix(ctype, "video/") || strings.HasPrefix(ctype, "audio/")) {
+			if tmp, err = os.CreateTemp("", "asset-*"); err == nil {
+				defer os.Remove(tmp.Name())
+				defer tmp.Close()
+				src = io.TeeReader(lr, tmp)
+			}
+		}
+		f, err := s.Google.UploadTo(r.Context(), folder, fname, ctype, src)
 		if err != nil {
 			s.googleErr(w, err)
 			return
@@ -544,7 +556,11 @@ func (s *server) vpUpload(w http.ResponseWriter, r *http.Request) {
 		}
 		rec := coll.Rec{"name": uniqueName(assets, base, ""), "project": str(p["_id"]), "kind": kind, "file": f.ID, "mime": ctype,
 			"note": clipStr(fields["note"], 2000), "source": "Upload", "created": today()}
-		if secs := parseSeconds(fields["seconds"]); secs > 0 && len(out) == 0 {
+		if tmp != nil {
+			if pr, err := render.ProbeFile(r.Context(), tmp.Name()); err == nil && pr.Seconds > 0 {
+				rec["seconds"] = float64(int(pr.Seconds*10+.5)) / 10
+			}
+		} else if secs := parseSeconds(fields["seconds"]); secs > 0 && len(out) == 0 {
 			rec["seconds"] = secs
 		}
 		saved, err := s.Coll.Create(r.Context(), "passets", rec)
@@ -981,7 +997,7 @@ func (s *server) vpShotCreate(w http.ResponseWriter, r *http.Request) {
 	if str(p["status"]) == "Planning" {
 		_, _ = s.patchRec(saveCtx, "projects", str(p["_id"]), coll.Rec{"status": "In progress"})
 	}
-	s.Log.Info("muse shot started", "project", logStr(str(p["_id"])), "job", logStr(job.ID), "seconds", in.Seconds, "cost", pl.cost)
+	s.Log.Info("muse shot started", "job", logStr(job.ID))
 	writeJSON(w, http.StatusCreated, out)
 }
 

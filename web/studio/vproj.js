@@ -170,15 +170,6 @@ function assetCard(a) {
     <span class="vprow vpbtns"><button type="button" class="lnk" data-vp="use" data-n="${esc(a.name)}">Use in a shot</button>${a.kind !== 'Render' && a.kind !== 'Clip' ? `<button type="button" class="lnk" data-vp="note" data-id="${esc(a._id)}">Describe</button>` : ''}<button type="button" class="lnk warn" data-vp="rm" data-id="${esc(a._id)}">${VP.busy === 'rm:' + a._id ? 'Sure?' : 'Remove'}</button></span></span></div>`;
 }
 
-async function readDuration(file) {
-  if (!/^(video|audio)\//.test(file.type)) return 0;
-  return new Promise(res => {
-    const el = document.createElement(file.type.startsWith('video') ? 'video' : 'audio'), u = URL.createObjectURL(file);
-    el.preload = 'metadata'; el.onloadedmetadata = () => { URL.revokeObjectURL(u); res(isFinite(el.duration) ? el.duration : 0); };
-    el.onerror = () => { URL.revokeObjectURL(u); res(0); }; el.src = u;
-  });
-}
-
 async function uploadFiles(list) {
   list = [...(list || [])]; if (!list.length || VP.uploading) return;
   const big = list.find(f => f.size > 100 * 1048576); if (big) return toast(big.name + ' is over 100 MB.');
@@ -186,7 +177,6 @@ async function uploadFiles(list) {
   for (const f of list) {
     VP.uploading = `Uploading ${done + 1} of ${list.length}…`; render();
     const fd = new FormData(); fd.append('kind', VP.upKind);
-    const d = await readDuration(f); if (d) fd.append('seconds', d.toFixed(2));
     fd.append('file', f, f.name);
     try {
       const r = await fetch('/api/vp/' + enc(VP.id) + '/assets', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Studio': '1' } });
