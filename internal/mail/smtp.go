@@ -5,6 +5,7 @@ package mail
 import (
 	"context"
 	"crypto/tls"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"mime"
@@ -97,8 +98,8 @@ func (m SMTP) Send(ctx context.Context, to, subject, body string) error {
 		"To: " + toA.String() + "\r\n" +
 		"Subject: " + mime.QEncoding.Encode("utf-8", clean(subject)) + "\r\n" +
 		"Date: " + time.Now().Format(time.RFC1123Z) + "\r\n" +
-		"MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n" +
-		strings.ReplaceAll(body, "\n", "\r\n") + "\r\n"
+		"MIME-Version: 1.0\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" +
+		encodeBody(body)
 	if _, err := w.Write([]byte(msg)); err != nil {
 		return err
 	}
@@ -106,4 +107,25 @@ func (m SMTP) Send(ctx context.Context, to, subject, body string) error {
 		return err
 	}
 	return c.Quit()
+}
+
+// encodeBody sends the text as base64 in 76-character lines, so nothing in
+// it (stray CR or LF, a lone ".", header-like lines) can reach the SMTP
+// conversation or the message headers. Control characters other than tab
+// and newline are dropped first.
+func encodeBody(body string) string {
+	body = strings.Map(func(r rune) rune {
+		if r == '\n' || r == '\t' || (r >= 0x20 && r != 0x7f) {
+			return r
+		}
+		return -1
+	}, body)
+	enc := base64.StdEncoding.EncodeToString([]byte(strings.ReplaceAll(body, "\n", "\r\n")))
+	var b strings.Builder
+	for len(enc) > 76 {
+		b.WriteString(enc[:76] + "\r\n")
+		enc = enc[76:]
+	}
+	b.WriteString(enc + "\r\n")
+	return b.String()
 }

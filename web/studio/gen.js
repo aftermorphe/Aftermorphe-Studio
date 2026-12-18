@@ -67,6 +67,8 @@ function readVideo(file) {
       const durl = c.toDataURL('image/jpeg', 0.9);
       resolve({ name: file.name || 'video', url: durl, data: durl.split(',')[1], video: true });
     };
+    // Only ever a blob: URL made from the chosen file, never page text.
+    if (!url.startsWith('blob:')) return fail();
     v.src = url;
   });
 }
