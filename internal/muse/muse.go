@@ -19,6 +19,7 @@ import (
 	"net/http"
 	"net/textproto"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -233,8 +234,7 @@ func (r Request) Check() error {
 		return fmt.Errorf("Muse takes at most %d images, %d videos and %d audio clips", MaxImages, MaxVideos, MaxAudios)
 	}
 	for _, tag := range tagRe.FindAllStringSubmatch(r.Prompt, -1) {
-		n := 0
-		fmt.Sscan(tag[2], &n)
+		n, _ := strconv.Atoi(tag[2])
 		have := map[string]int{"Image": len(r.Images), "Video": len(r.Videos), "Audio": len(r.Audios)}[tag[1]]
 		if n < 1 || n > have {
 			return fmt.Errorf("the prompt mentions @%s%s but there's no such reference", tag[1], tag[2])
@@ -332,7 +332,7 @@ func (c *Client) Content(ctx context.Context, id string) (io.ReadCloser, int64, 
 	}
 	if resp.StatusCode/100 != 2 {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-		resp.Body.Close()
+		_ = resp.Body.Close()
 		return nil, 0, &APIError{Status: resp.StatusCode, Message: strings.TrimSpace(string(b))}
 	}
 	return resp.Body, resp.ContentLength, nil
