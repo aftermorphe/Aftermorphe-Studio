@@ -933,6 +933,33 @@ func (c *Client) Open(ctx context.Context, id string) (io.ReadCloser, string, in
 	return res.Body, res.Header.Get("Content-Type"), res.ContentLength, nil
 }
 
+// Stream starts reading a file for a browser, passing on a Range header so
+// video players can seek. The caller copies the headers and body and closes it.
+func (c *Client) Stream(ctx context.Context, id, rng string) (*http.Response, error) {
+	c.init()
+	tok, _, err := c.accessToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.DriveURL+"/files/"+url.PathEscape(strings.TrimSpace(id))+"?alt=media", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+tok)
+	if rng != "" {
+		req.Header.Set("Range", rng)
+	}
+	res, err := (&http.Client{Transport: c.HTTP.Transport}).Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("google: %w", err)
+	}
+	if res.StatusCode/100 != 2 && res.StatusCode != http.StatusRequestedRangeNotSatisfiable {
+		_ = res.Body.Close()
+		return nil, &APIError{Status: res.StatusCode, Message: res.Status}
+	}
+	return res, nil
+}
+
 // Trash moves a Studio file to Drive's bin (restorable for 30 days).
 func (c *Client) Trash(ctx context.Context, id string) error {
 	c.init()

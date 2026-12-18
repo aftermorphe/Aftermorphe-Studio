@@ -5,6 +5,7 @@ package httpapi
 // Generations log; everything else is entered in the Expenses collection.
 
 import (
+	"fmt"
 	"net/http"
 	"regexp"
 	"sort"
@@ -150,6 +151,22 @@ func (s *server) expensesGet(w http.ResponseWriter, r *http.Request) {
 		rate := rateOn(k)
 		items = append(items, expItem{Date: k, Title: str(g["title"]), Category: "AI & APIs", Vendor: "OpenAI", Client: str(g["client"]),
 			Model: strings.TrimSpace(str(g["model"]) + " " + str(g["quality"])), Images: n, Currency: "USD", Amount: cost, USD: cost, INR: cost * rate, Rate: rate, Auto: true})
+	}
+	// Muse Video shots: Meta bills per second of video in and out. Failed
+	// jobs aren't billed.
+	if shots, err := s.listColl(ctx, "clips"); err == nil {
+		for _, c := range shots {
+			cost, _ := c["cost"].(float64)
+			day, ok := parseDay(str(c["created"]))
+			if cost <= 0 || str(c["status"]) == "Failed" || !ok || day.Before(from) || day.After(to) {
+				continue
+			}
+			k := day.Format("2006-01-02")
+			rate := rateOn(k)
+			secs, _ := c["seconds"].(float64)
+			items = append(items, expItem{Date: k, Title: str(c["title"]), Category: "AI & APIs", Vendor: "Meta", Client: str(c["client"]),
+				Model: fmt.Sprintf("Muse Video 2 · %.0f s", secs), Currency: "USD", Amount: cost, USD: cost, INR: cost * rate, Rate: rate, Auto: true})
+		}
 	}
 	manual, err := s.listColl(ctx, "expenses")
 	if err != nil {

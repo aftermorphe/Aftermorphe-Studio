@@ -23,6 +23,7 @@ import (
 	"github.com/aftermorphe/aftermorphe-studio/internal/ai"
 	"github.com/aftermorphe/aftermorphe-studio/internal/auth"
 	"github.com/aftermorphe/aftermorphe-studio/internal/coll"
+	"github.com/aftermorphe/aftermorphe-studio/internal/eleven"
 	"github.com/aftermorphe/aftermorphe-studio/internal/fx"
 	"github.com/aftermorphe/aftermorphe-studio/internal/gemini"
 	"github.com/aftermorphe/aftermorphe-studio/internal/google"
@@ -31,6 +32,7 @@ import (
 	"github.com/aftermorphe/aftermorphe-studio/internal/leads"
 	"github.com/aftermorphe/aftermorphe-studio/internal/ledger"
 	"github.com/aftermorphe/aftermorphe-studio/internal/meta"
+	"github.com/aftermorphe/aftermorphe-studio/internal/muse"
 	"github.com/aftermorphe/aftermorphe-studio/internal/ratelimit"
 )
 
@@ -51,6 +53,8 @@ type Deps struct {
 	Images        *imagegen.Client    // OpenAI Image API; nil or no key: image generation off
 	Gemini        *gemini.Client      // Gemini API for the post assistant; nil or no key: off
 	Meta          *meta.Client        // Graph API for audits; nil or no token: audits use uploaded exports only
+	Muse          *muse.Client        // Meta Model API (Muse Video 2); nil: built from Keys
+	Eleven        *eleven.Client      // ElevenLabs voices; nil: built from Keys
 	ImageCapUSD   float64             // monthly image spend cap in USD (0 = no cap)
 	ImageDaily    int                 // most images a day (0 = no limit)
 	Site          fs.FS               // public website files
@@ -102,6 +106,7 @@ type server struct {
 	anCache     sync.Map   // analytics by range
 	embeds      embedCache // search-by-meaning vectors
 	igNames     sync.Map   // Instagram account ID -> @username
+	shotBusy    sync.Map   // video shots being checked with Meta right now
 }
 
 // New returns the root handler.
@@ -123,6 +128,12 @@ func New(d Deps) (http.Handler, error) {
 	}
 	if d.Razorpay == nil {
 		d.Razorpay = &razorpay.Client{KeyID: d.Keys.Getter("razorpay", "keyId"), KeySecret: d.Keys.Getter("razorpay", "keySecret"), WebhookSecret: d.Keys.Getter("razorpay", "webhookSecret")}
+	}
+	if d.Muse == nil {
+		d.Muse = &muse.Client{Key: d.Keys.Getter("muse", "key")}
+	}
+	if d.Eleven == nil {
+		d.Eleven = &eleven.Client{Key: d.Keys.Getter("elevenlabs", "key")}
 	}
 	if d.Ledger == nil {
 		d.Ledger = &ledger.Memory{}
@@ -280,6 +291,23 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("POST /api/audits/{id}/upload", s.auditUpload)
 	api.HandleFunc("POST /api/audits/{id}/analyze", s.auditAnalyze)
 	api.HandleFunc("POST /api/audits/{id}/deck", s.auditDeck)
+	api.HandleFunc("GET /api/vp", s.vpList)
+	api.HandleFunc("POST /api/vp", s.vpCreate)
+	api.HandleFunc("GET /api/vp/voices", s.vpVoices)
+	api.HandleFunc("GET /api/vp/{id}", s.vpGet)
+	api.HandleFunc("PUT /api/vp/{id}", s.vpUpdate)
+	api.HandleFunc("POST /api/vp/{id}/assets", s.vpUpload)
+	api.HandleFunc("POST /api/vp/{id}/import", s.vpImport)
+	api.HandleFunc("POST /api/vp/{id}/estimate", s.vpEstimate)
+	api.HandleFunc("POST /api/vp/{id}/shots", s.vpShotCreate)
+	api.HandleFunc("POST /api/vp/{id}/voiceover", s.vpVoiceover)
+	api.HandleFunc("POST /api/vp/{id}/render", s.vpRender)
+	api.HandleFunc("GET /api/vp/shots/{sid}", s.vpShotGet)
+	api.HandleFunc("PUT /api/vp/assets/{aid}", s.vpAssetUpdate)
+	api.HandleFunc("DELETE /api/vp/assets/{aid}", s.vpAssetDelete)
+	api.HandleFunc("POST /api/vp/assets/{aid}/clone", s.vpClone)
+	api.HandleFunc("GET /api/vp/media/{aid}", s.vpMedia)
+	api.HandleFunc("HEAD /api/vp/media/{aid}", s.vpMedia)
 	mux.Handle("/api/", s.requireAuth(api))
 
 	mux.HandleFunc("GET /studio/login", func(w http.ResponseWriter, r *http.Request) {
@@ -466,6 +494,7 @@ func securityHeaders(next http.Handler) http.Handler {
 		"style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
 		"font-src 'self' https://fonts.gstatic.com",
 		"img-src 'self' data: blob: https:",
+		"media-src 'self' data: blob: https://storage.googleapis.com", // ElevenLabs voice previews
 		"connect-src 'self'",
 		"frame-ancestors 'none'",
 		"base-uri 'self'",
@@ -493,7 +522,8 @@ func (g gzipWriter) Write(b []byte) (int, error) { return g.gz.Write(b) }
 func gzipper(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Streams (image progress) go out uncompressed so each line arrives at once.
-		if !strings.HasPrefix(r.URL.Path, "/api/") || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") || wantsStream(r) {
+		// Media goes out as stored, so Range requests (seeking a video) work.
+		if !strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/api/vp/media/") || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") || wantsStream(r) {
 			next.ServeHTTP(w, r)
 			return
 		}

@@ -14,7 +14,9 @@ const GN = {
   usage: null, loading: false, client: '', campaign: '', product: null, protect: '', refs: [],
   direction: 'Luxury editorial', aspect: '4:5', n: 2, model: 'flare', quality: 'medium', brief: '',
   busy: '', msg: '', pending: null, pop: null, page: 1, view: null, local: {}, warn: '',
+  mode: 'image', project: '', vproject: '', // Video mode: shots for a project (vproj.js)
 };
+try { if (localStorage.getItem('am-gen-mode') === 'video') GN.mode = 'video'; } catch (_) { }
 const MAXREF = 8, MAXSIDE = 1536;
 const TAGN = { Image: 0, Video: 0 }; // paste order: @Image1, @Image2, @Video1…
 const usd = v => '$' + (+v || 0).toFixed(2);
@@ -83,8 +85,10 @@ const campaignNames = () => [...new Set(P.D().camps.map(c => String(c.name || ''
 const opts = (list, cur, none) => `<option value="">${esc(none)}</option>` + list.map(v => `<option${v === cur ? ' selected' : ''}>${esc(v)}</option>`).join('');
 
 function header() {
-  return hd('Generate', 'studio', 'Product photo in, campaign visuals out. Saved to Drive and logged against the campaign.', '');
+  const sw = `<div class="sseg" role="group" aria-label="Make"><button type="button" data-ga="mode" data-v="image" aria-pressed="${GN.mode === 'image'}">Image</button><button type="button" data-ga="mode" data-v="video" aria-pressed="${GN.mode === 'video'}">Video</button></div>`;
+  return hd('Generate', 'studio', GN.mode === 'video' ? 'Shots with Muse Video 2 from a project’s @assets: characters, products, places, reference videos and voices.' : 'Product photo in, campaign visuals out. Saved to Drive and logged against the campaign.', sw);
 }
+const vpList = () => (window.AMV ? window.AMV.projects() : []).filter(p => p.status !== 'Archived');
 
 // ---------- models (each with its maker's logo) ----------
 // Logos load from /studio/logos/<maker>.svg (add the official file there);
@@ -148,7 +152,11 @@ function popover() {
   if (p === 'n') h = `<h4>Variations</h4>` + [1, 2, 4].map(n => optRow('n', n, n + (n > 1 ? ' images' : ' image'), GN.n)).join('');
   if (p === 'direction') h = `<h4>Direction</h4>` + ((GN.usage && GN.usage.directions) || []).map(d => optRow('direction', d, d, GN.direction)).join('');
   if (p === 'skill') h = `<h4>Creative director</h4><p class="gpnote">A skill reads your brief and photos, writes the art direction and the final prompt, then GPT Image makes the images. It replaces the Direction presets.</p>` + optRow('skill', '', 'Studio template (no skill)', GN.skill, 'Studio writes the prompt from your settings') + ((GN.usage && GN.usage.skills) || []).map(k => optRow('skill', k.id, k.name, GN.skill)).join('');
-  if (p === 'settings') h = `<h4>Client and campaign</h4><div class="dform gpform"><label>Client<select data-ga="field" data-k="client">${opts(clientNames(), GN.client, 'Aftermorphe (own brand)')}</select></label><label>Campaign<select data-ga="field" data-k="campaign">${opts(campaignNames(), GN.campaign, 'No campaign')}</select></label></div><p class="gpnote">The campaign also filters the history below.</p>`;
+  if (p === 'settings') {
+    if (window.AMV && !window.AMV.projects().length) window.AMV.load();
+    const vps = vpList().filter(x => String(x.client || '').toLowerCase() === String(GN.client || '').toLowerCase());
+    h = `<h4>Client and campaign</h4><div class="dform gpform"><label>Client<select data-ga="field" data-k="client">${opts(clientNames(), GN.client, 'Aftermorphe (own brand)')}</select></label><label>Campaign<select data-ga="field" data-k="campaign">${opts(campaignNames(), GN.campaign, 'No campaign')}</select></label><label class="full">Also add to project<select data-ga="field" data-k="project"><option value="">No project</option>${vps.map(x => `<option value="${esc(x._id)}"${x._id === GN.project ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select></label></div><p class="gpnote">The campaign also filters the history below. With a project chosen, new images become its assets, ready to use as @references in video shots.</p>`;
+  }
   if (p === 'product' && GN.product) h = `<h4>Product photo</h4><p class="gpnote">Kept as the subject. ${esc(GN.product.name)}</p><label class="gprot">Don’t change<input data-ga="field" data-k="protect" value="${esc(GN.protect)}" placeholder="e.g. bottle, label, cap" maxlength="200"></label><div class="gprow"><label class="sbtn ghost sm2">Replace<input type="file" accept="image/png,image/jpeg,image/webp" hidden data-ga="up-product"></label><button type="button" class="sbtn ghost sm2" data-ga="prod-rm">Remove</button></div>`;
   if (p.startsWith('ref')) {
     const i = +p.slice(3), r = GN.refs[i];
@@ -366,6 +374,7 @@ function historySection() {
 }
 
 function pGen() {
+  if (GN.mode === 'video') return `<div class="gpage">` + header() + (window.AMV ? window.AMV.genVideo(GN.vproject, id => { GN.vproject = id; render(); }) : '') + `</div>`;
   if (!GN.usage) { loadUsage(); return hd('Generate', 'studio', 'Loading…'); }
   if (GN.usage.error) return hd('Generate', 'studio', '') + `<div class="spanel"><p class="sempty">${esc(GN.usage.error)}</p></div>`;
   if (!GN.usage.enabled) return header() + `<div class="spanel"><h2>Turn on image generation</h2><p style="max-width:66ch">Add your OpenAI API key to the server as <code>OPENAI_API_KEY</code> (in Google Cloud: Secret Manager, then reference it in the Cloud Run service), and redeploy. Optional limits: <code>IMAGE_MONTHLY_CAP_USD</code> (default 25) and <code>IMAGE_DAILY_LIMIT</code> (default 50).</p></div>${historySection()}`;
@@ -440,6 +449,11 @@ async function run(path, body, busy, label) {
     }
     if (out.warning) GN.warn = out.warning;
     if (out.usage && GN.usage) GN.usage.usage = out.usage;
+    if (GN.project && g._id) {
+      const ids = fileIds(g).map(f => f.id).filter(Boolean);
+      if (ids.length) api('POST', '/api/vp/' + encodeURIComponent(GN.project) + '/import', { files: ids, kind: 'Image' })
+        .then(r => toast(`Added ${r.length} image${r.length === 1 ? '' : 's'} to the project.`)).catch(e => toast('Not added to the project: ' + e.message));
+    }
   } catch (e) {
     if (saved && !GN.brief && !GN.product && !GN.refs.length) Object.assign(GN, saved);
     if (e.status === 409 && e.data && e.data.needsApproval) { progStop(); GN.busy = ''; render(); return approve(path, body, busy, e.data, label); }
@@ -552,6 +566,7 @@ document.addEventListener('click', e => {
   if (GN.pop && P.page() === 'gen' && !e.target.closest('.gpop') && !e.target.closest('[data-ga="pop"]')) { GN.pop = null; render(); }
   const b = e.target.closest('[data-ga]'); if (!b || b.tagName === 'INPUT' || b.tagName === 'SELECT' || b.tagName === 'TEXTAREA') return;
   const a = b.dataset.ga;
+  if (a === 'mode') { GN.mode = b.dataset.v; GN.pop = null; try { localStorage.setItem('am-gen-mode', GN.mode); } catch (_) { } return render(); }
   if (a === 'pop') { GN.pop = GN.pop === b.dataset.p ? null : b.dataset.p; return render(); }
   if (a === 'set') { const k = b.dataset.k, v = b.dataset.v; GN[k] = k === 'n' ? +v : v; if (k === 'model' && v === 'sunburst' && GN.quality === 'low') GN.quality = 'high'; GN.pop = null; return render(); }
   if (a === 'role-set') { const r = GN.refs[+b.dataset.i]; if (r) r.role = b.dataset.v; GN.pop = null; return render(); }
@@ -606,7 +621,7 @@ document.addEventListener('change', e => {
   const t = e.target, a = t.dataset && t.dataset.ga; if (!a) return;
   if (a === 'up-product' || a === 'up-ref') { const fl = [...t.files]; t.value = ''; return addFiles(fl, a === 'up-product' ? 'product' : 'ref'); }
   if (a === 'role') { const r = GN.refs[+t.dataset.i]; if (r) r.role = t.value; return; }
-  if (a === 'field') { GN[t.dataset.k] = t.value; if (t.dataset.k === 'campaign') { GN.page = 1; render(); } else if (t.dataset.k === 'client') render(); }
+  if (a === 'field') { GN[t.dataset.k] = t.value; if (t.dataset.k === 'campaign') { GN.page = 1; render(); } else if (t.dataset.k === 'client') { GN.project = ''; render(); } }
 });
 document.addEventListener('input', e => { const t = e.target; if (t.dataset && t.dataset.ga === 'field') GN[t.dataset.k] = t.value; if (t.id === 'gvEdit' && GN.view) GN.view.text = t.value; });
 document.addEventListener('change', e => { if (e.target.id === 'gvSun' && GN.view) GN.view.sun = e.target.checked; if (e.target.id === 'gvFm' && GN.view) { GN.view.fm = e.target.value; render(); } });
@@ -647,5 +662,5 @@ document.addEventListener('paste', async e => {
 });
 
 window.AMC.pages.gen = pGen;
-window.AMG = { setClient: name => { GN.client = name || ''; GN.campaign = ''; GN.page = 1; } };
+window.AMG = { setClient: name => { GN.client = name || ''; GN.campaign = ''; GN.project = ''; GN.page = 1; } };
 }

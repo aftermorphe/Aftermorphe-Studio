@@ -31,7 +31,7 @@ const NAV = [
   ['Clients', [['Leads', 'leads', 'funnel'], ['Clients', 'clients', 'users'], ['Ads', 'ads', 'target'], ['Campaigns', 'camps', 'megaphone'], ['Audits', 'audits', 'search']]],
   ['Money', [['Numbers', 'numbers', 'trend'], ['Invoices', 'inv', 'receipt']]],
   ['Website', [['Testimonials', 'site-t', 'quote'], ['Work', 'site-w', 'grid'], ['Prices', 'site-p', 'tag']]],
-  ['Create', [['Generate', 'gen', 'sparkle'], ['Decks & carousels', 'decks', 'layers'], ['Files', 'files', 'folder'], ['Skills', 'skills', 'book']]],
+  ['Create', [['Generate', 'gen', 'sparkle'], ['Projects', 'vp', 'film'], ['Decks & carousels', 'decks', 'layers'], ['Files', 'files', 'folder'], ['Skills', 'skills', 'book']]],
   ['Connect', [['Connections', 'conn', 'plug'], ['Claude', 'ai', 'chat']]],
 ];
 // Line icons for the side rail (24px grid, drawn with currentColor).
@@ -56,6 +56,7 @@ const ICONS = {
   tag: '<path d="M3.5 12.5V4h8.5l8.5 8.5-8 8z"/><circle cx="8" cy="8.5" r="1.3"/>',
   sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z"/><path d="M18.5 15.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z"/>',
   layers: '<path d="M12 4l8.5 4.5L12 13 3.5 8.5z"/><path d="M3.5 12.5L12 17l8.5-4.5"/><path d="M3.5 16.5L12 21l8.5-4.5"/>',
+  film: '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M7.5 5v14M16.5 5v14M3.5 9.5h4M3.5 14.5h4M16.5 9.5h4M16.5 14.5h4"/>',
   folder: '<path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
   book: '<path d="M5 4.5h10a3 3 0 0 1 3 3V20H8a3 3 0 0 1-3-3z"/><path d="M5 17a3 3 0 0 1 3-3h10"/>',
   plug: '<path d="M9 3v5"/><path d="M15 3v5"/><path d="M6.5 8h11v3a5.5 5.5 0 0 1-11 0z"/><path d="M12 16.5V21"/>',
@@ -66,11 +67,11 @@ const ICONS = {
   panel: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/>',
 };
 const icon = n => `<svg class="ico" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICONS[n] || ''}</svg>`;
-const HIDDEN = { project: 'clients', 'inv-edit': 'inv', keys: 'conn' }; // pages reached from another page -> the nav item they belong to
+const HIDDEN = { project: 'clients', 'inv-edit': 'inv', keys: 'conn', vproj: 'vp' }; // pages reached from another page -> the nav item they belong to
 const PAGES = [...NAV.flatMap(g => g[1].map(x => x[1])), ...Object.keys(HIDDEN)];
 
 let SPECS = {};          // key -> spec from /api/specs
-let D = { clients: [], camps: [], inv: [], posts: [], tasks: [], testimonials: [], work: [], prices: [], skills: [], designs: [], gens: [], audits: [], expenses: [], biz: [] };
+let D = { clients: [], camps: [], inv: [], posts: [], tasks: [], testimonials: [], work: [], prices: [], skills: [], designs: [], gens: [], audits: [], expenses: [], biz: [], projects: [], passets: [], clips: [] };
 let loaded = false, loadErr = '';
 let [page, parg] = location.hash.slice(1).split('/').map(decodeURIComponent);
 if (!PAGES.includes(page)) [page, parg] = ['home', ''];

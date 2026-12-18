@@ -75,6 +75,23 @@ var Providers = []Provider{
 			}
 			return probe(ctx, c, base+"/models", map[string]string{"Authorization": "Bearer " + v("key")})
 		}},
+	{ID: "muse", Name: "Meta Muse (Model API)", Blurb: "Muse Video 2 for project videos: clips from your @images, @videos and @voice references, with sound. Billed by Meta per second of video.",
+		Docs:   "https://dev.meta.ai",
+		Caps:   []Cap{{Label: "Video (Muse Video 2)", Live: true}, {Label: "Voice in the video", Live: true}},
+		Fields: []Field{{Key: "key", Label: "API key", Secret: true, Env: "META_MODEL_API_KEY", Hint: "LLM_..."}},
+		test: func(ctx context.Context, c *http.Client, v func(string) string) error {
+			base := strings.TrimRight(v("base"), "/")
+			if base == "" {
+				base = "https://api.meta.ai/v1"
+			}
+			// Asking for a job that doesn't exist costs nothing: a 404 means
+			// the key was accepted.
+			err := probe(ctx, c, base+"/videos/studio-key-check", map[string]string{"Authorization": "Bearer " + v("key")})
+			if err != nil && strings.Contains(err.Error(), "404") {
+				return nil
+			}
+			return err
+		}},
 	{ID: "meta", Name: "Meta (Instagram & Ads)", Blurb: "Aftermorphe's system user token: audits, and posting to Instagram from Studio and Claude.",
 		Docs: "https://business.facebook.com/latest/settings/system_users",
 		Caps: []Cap{{Label: "Audits", Live: true}, {Label: "Instagram publishing", Live: true}, {Label: "Instagram insights", Live: true}},
@@ -100,9 +117,9 @@ var Providers = []Provider{
 			}
 			return probe(ctx, c, base+"/models?pageSize=1", map[string]string{"x-goog-api-key": v("key")})
 		}},
-	{ID: "elevenlabs", Name: "ElevenLabs", Blurb: "Voiceovers, music and sound effects.",
+	{ID: "elevenlabs", Name: "ElevenLabs", Blurb: "Project voices: stock voices, cloned voices (a paid ElevenLabs plan) and voiceovers. The key needs Voices and Text to Speech access.",
 		Docs:   "https://elevenlabs.io/app/settings/api-keys",
-		Caps:   []Cap{{Label: "Voice"}, {Label: "Music"}, {Label: "Sound effects"}},
+		Caps:   []Cap{{Label: "Voiceovers", Live: true}, {Label: "Voice cloning", Live: true}, {Label: "Music"}, {Label: "Sound effects"}},
 		Fields: []Field{{Key: "key", Label: "API key", Secret: true, Env: "ELEVENLABS_API_KEY"}},
 		test: func(ctx context.Context, c *http.Client, v func(string) string) error {
 			base := strings.TrimRight(v("base"), "/")
