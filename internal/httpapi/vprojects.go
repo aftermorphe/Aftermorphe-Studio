@@ -206,7 +206,7 @@ func uniqueName(assets []coll.Rec, base, except string) string {
 			taken[strings.ToLower(str(a["name"]))] = true
 		}
 	}
-	if !taken[base] {
+	if !taken[strings.ToLower(base)] {
 		return base
 	}
 	for i := 2; ; i++ {
@@ -214,7 +214,20 @@ func uniqueName(assets []coll.Rec, base, except string) string {
 		if len(n) > 40 {
 			n = fmt.Sprintf("%s-%d", base[:40-len(fmt.Sprint(i))-1], i)
 		}
-		if !taken[n] {
+		if !taken[strings.ToLower(n)] {
+			return n
+		}
+	}
+}
+
+// nextNumbered returns the next free Image1, Image2… (or Video1, Audio1…).
+func nextNumbered(assets []coll.Rec, prefix string) string {
+	taken := map[string]bool{}
+	for _, a := range assets {
+		taken[strings.ToLower(recStr(a, "name"))] = true
+	}
+	for i := 1; ; i++ {
+		if n := fmt.Sprintf("%s%d", prefix, i); !taken[strings.ToLower(n)] {
 			return n
 		}
 	}
@@ -546,15 +559,22 @@ func (s *server) vpUpload(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		s.assets.add(f.ID)
-		base := fields["name"]
-		if base == "" || len(out) > 0 {
-			base = slugName(fname)
+		var name string
+		if fields["numbered"] != "" {
+			// From the prompt bar: named like Image mode's references.
+			name = nextNumbered(assets, map[string]string{"image": "Image", "video": "Video", "audio": "Audio"}[museKind(kind, ctype)])
+		} else {
+			base := fields["name"]
+			if base == "" || len(out) > 0 {
+				base = slugName(fname)
+			}
+			base = strings.TrimPrefix(base, "@")
+			if !muse.ValidName(base) {
+				base = slugName(base)
+			}
+			name = uniqueName(assets, base, "")
 		}
-		base = strings.TrimPrefix(strings.ToLower(base), "@")
-		if !muse.ValidName(base) {
-			base = slugName(base)
-		}
-		rec := coll.Rec{"name": uniqueName(assets, base, ""), "project": str(p["_id"]), "kind": kind, "file": f.ID, "mime": ctype,
+		rec := coll.Rec{"name": name, "project": str(p["_id"]), "kind": kind, "file": f.ID, "mime": ctype,
 			"note": clipStr(fields["note"], 2000), "source": "Upload", "created": today()}
 		if tmp != nil {
 			if pr, err := render.ProbeFile(r.Context(), tmp.Name()); err == nil && pr.Seconds > 0 {
@@ -675,9 +695,9 @@ func (s *server) vpAssetUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	up := coll.Rec{}
 	if in.Name != nil {
-		n := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(*in.Name)), "@")
+		n := strings.TrimPrefix(strings.TrimSpace(*in.Name), "@")
 		if !muse.ValidName(n) {
-			writeErr(w, http.StatusBadRequest, "Names are lowercase letters, digits, - and _, starting with a letter (like maya or red-bottle).")
+			writeErr(w, http.StatusBadRequest, "Names are letters, digits, - and _, starting with a letter (like Image1, maya or red-bottle).")
 			return
 		}
 		if uniqueName(s.vpAssets(str(a["project"])), n, str(a["_id"])) != n {
@@ -1238,7 +1258,7 @@ func (s *server) vpVoiceover(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	assets := s.vpAssets(str(p["_id"]))
-	base := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(in.Name)), "@")
+	base := strings.TrimPrefix(strings.TrimSpace(in.Name), "@")
 	if !muse.ValidName(base) {
 		base = "voiceover"
 	}

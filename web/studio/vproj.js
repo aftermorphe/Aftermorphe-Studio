@@ -178,6 +178,7 @@ async function uploadFiles(list, kind) {
   for (const f of list) {
     VP.uploading = `Uploading ${done + 1} of ${list.length}…`; render();
     const fd = new FormData(); fd.append('kind', kind || VP.upKind);
+    if (kind) fd.append('numbered', '1'); // from the prompt bar: @Image1, @Image2…
     fd.append('file', f, f.name);
     try {
       const r = await fetch('/api/vp/' + enc(VP.id) + '/assets', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Studio': '1' } });
@@ -259,9 +260,9 @@ const RDESC = { '9:16': 'Reels, Stories, Shorts', '16:9': 'YouTube, landscape', 
 
 // The assets the prompt mentions, in order.
 function mentioned() {
-  const names = [], re = /(^|[^A-Za-z0-9_.@])@([a-z][a-z0-9_-]{0,39})\b/g; let m;
-  while ((m = re.exec(VP.comp.prompt))) if (!names.includes(m[2])) names.push(m[2]);
-  return names.map(n => assets().find(a => a.name === n)).filter(Boolean);
+  const names = [], re = /(^|[^A-Za-z0-9_.@])@([A-Za-z][A-Za-z0-9_-]{0,39})\b/g; let m;
+  while ((m = re.exec(VP.comp.prompt))) { const n = m[2].toLowerCase(); if (!names.includes(n)) names.push(n); }
+  return names.map(n => assets().find(a => String(a.name).toLowerCase() === n)).filter(Boolean);
 }
 
 function vpopover(inGen) {
@@ -342,7 +343,7 @@ function suggest(t) {
   const box = $('#vpAc'); if (!box) return;
   const m = /(^|[^A-Za-z0-9_.@])@([a-z0-9_-]*)$/i.exec(t.value.slice(0, t.selectionStart));
   if (!m) { box.hidden = true; return; }
-  const q = m[2].toLowerCase(), list = assets().filter(a => a.kind !== 'Render' && a.name.startsWith(q)).slice(0, 8);
+  const q = m[2].toLowerCase(), list = assets().filter(a => a.kind !== 'Render' && String(a.name).toLowerCase().startsWith(q)).slice(0, 8);
   if (!list.length) { box.hidden = true; return; }
   box.innerHTML = list.map((a, i) => `<button type="button" data-vp="ac" data-n="${esc(a.name)}"${i === 0 ? ' class="on"' : ''}>@${esc(a.name)} <small>${esc(a.kind)}</small></button>`).join('');
   box.hidden = false;
@@ -619,7 +620,7 @@ document.addEventListener('click', e => {
 
 async function renameSave(id) {
   const i = document.querySelector(`[data-vp-rename="${CSS.escape(id)}"]`); if (!i) return;
-  const v = i.value.trim().replace(/^@/, '').toLowerCase();
+  const v = i.value.trim().replace(/^@/, '');
   try { const r = await api('PUT', '/api/vp/assets/' + enc(id), { name: v }); Object.assign(assetById(id), r); VP.rename = ''; render(); }
   catch (e) { toast(e.message); }
 }
