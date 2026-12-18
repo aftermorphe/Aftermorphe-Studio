@@ -71,7 +71,7 @@ const proj = () => VP.data && VP.data.project;
 const KORDER = GROUPS.flatMap(g => g[2]);
 const assets = () => (VP.data && VP.data.assets) || [];
 const sorted = list => list.slice().sort((a, b) => KORDER.indexOf(a.kind) - KORDER.indexOf(b.kind) || String(a.name).localeCompare(String(b.name)));
-const shots = () => (VP.data && VP.data.shots) || [];
+const shots = () => ((VP.data && VP.data.shots) || []).filter(x => !x.hidden);
 const assetById = id => assets().find(a => a._id === id);
 
 // ---------- the projects list ----------
@@ -342,7 +342,7 @@ function shotEntry(s) {
   const t = s.at ? new Date(s.at) : null, time = t && !isNaN(t) ? t.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
   const live = pend ? `<p class="note" style="margin:0" data-shot-phase="${esc(s._id)}">${esc(shotPhase(s))}</p><div class="gpbar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100"><i data-shot-bar="${esc(s._id)}" style="width:${shotPct(s)}%"></i></div>` : '';
   return `<article class="gent${pend ? ' glive' : ''}"><div class="gent-imgs n1">${vis}</div><div class="gent-meta"><p class="gent-txt"><b>${esc(s.title || 'Shot')}</b> · ${esc(s.prompt || '')}</p>${live}${s.error || s._warning ? `<p class="vperr" style="margin:0">${esc(s.error || ('Checking with Meta: ' + s._warning))}</p>` : ''}<div class="gchips2">${chips}</div>
-  <div class="gent-acts">${time ? `<span class="note">${time}</span>` : ''}<button type="button" class="gtxt" data-vp="again" data-id="${esc(s._id)}">Reuse prompt</button>${s.status === 'Done' ? `<button type="button" class="gtxt" data-vp="cont" data-id="${esc(s._id)}">Continue from it</button><button type="button" class="gtxt" data-vp="toboard" data-id="${esc(s.asset)}">Add to storyboard</button>${s.file ? `<a class="gtxt" href="https://drive.google.com/file/d/${esc(s.file)}/view" target="_blank" rel="noopener">Drive ↗</a>` : ''}` : ''}${pend ? `<button type="button" class="gtxt" data-vp="check">Check now</button>` : ''}</div></div></article>`;
+  <div class="gent-acts">${time ? `<span class="note">${time}</span>` : ''}<button type="button" class="gtxt" data-vp="again" data-id="${esc(s._id)}">Reuse prompt</button>${s.status === 'Done' ? `<button type="button" class="gtxt" data-vp="cont" data-id="${esc(s._id)}">Continue from it</button><button type="button" class="gtxt" data-vp="toboard" data-id="${esc(s.asset)}">Add to storyboard</button>${s.file ? `<a class="gtxt" href="https://drive.google.com/file/d/${esc(s.file)}/view" target="_blank" rel="noopener">Drive ↗</a>` : ''}` : ''}${pend ? `<button type="button" class="gtxt" data-vp="check">Check now</button>` : ''}<button type="button" class="gtxt gdel" data-vp="sdel" data-id="${esc(s._id)}">Delete</button></div></div></article>`;
 }
 
 // Progress while Meta renders. Meta reports a percentage only now and then
@@ -643,6 +643,27 @@ document.addEventListener('click', e => {
   if (a === 'again') { const s = shots().find(x => x._id === id); if (s) { VP.comp.prompt = s.prompt || ''; VP.comp.seconds = +s.seconds || 8; VP.comp.ratio = s.ratio || VP.comp.ratio; estimateSoon(); render(); window.scrollTo(0, 0); } return; }
   if (a === 'cont') { VP.comp.after = id; VP.comp.prompt = VP.comp.prompt || 'Continue seamlessly from the previous video: '; estimateSoon(); render(); const t = $('#vpPrompt'); if (t) t.focus(); return; }
   if (a === 'check') return poll(true);
+  if (a === 'sdel') {
+    const x = shots().find(z => z._id === id); if (!x) return;
+    const pend = x.status === 'Queued' || x.status === 'Rendering', txt = String(x.prompt || '');
+    const used = x.asset && JSON.stringify(VP.board || {}).includes('"' + x.asset + '"');
+    $('#sform').innerHTML = `<h3>Delete ${esc(x.title || 'this shot')} from the history?</h3><p style="grid-column:1/-1;margin:0">${esc(txt.slice(0, 140))}${txt.length > 140 ? '…' : ''}</p>
+      ${x.file ? `<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="vpdelTrash"${used ? ' disabled' : ''}> Also move its video to the Drive bin and remove it from the project's assets <span class="note">(${used ? 'it’s on the storyboard, so it’s kept' : 'restorable for 30 days'})</span></label>` : ''}
+      ${pend ? '<p class="note" style="grid-column:1/-1;margin:0">It’s still rendering at Meta and can’t be stopped there; Studio won’t save it.</p>' : ''}
+      <p class="note" style="grid-column:1/-1;margin:0">Its cost (${usd(x.cost)}) stays in Expenses.</p>
+      <div class="row"><button type="button" class="sbtn warn" data-vp="sdel-go" data-id="${esc(x._id)}">Delete</button><button type="button" class="sbtn ghost" data-pa="mclose">Cancel</button></div>`;
+    $('#smodal').hidden = false; return;
+  }
+  if (a === 'sdel-go') {
+    const trash = !!($('#vpdelTrash') || {}).checked; b.disabled = true;
+    return api('POST', '/api/vp/shots/' + enc(id) + '/remove', { trash }).then(r => {
+      $('#smodal').hidden = true;
+      const x = (VP.data.shots || []).find(z => z._id === id); if (x) x.hidden = true;
+      if (VP.comp.after === id) VP.comp.after = '';
+      toast('Deleted from the history.' + (r.trashed ? ' Video moved to the Drive bin.' : '') + (r.keptForBoard ? ' The video is kept because the storyboard uses it.' : ''));
+      loadProj(VP.id, true);
+    }).catch(err => { b.disabled = false; toast(err.message); });
+  }
   if (a === 'toboard') { if (!VP.board) VP.board = parseBoard(''); VP.board.items.push({ asset: id }); VP.dirty = true; toast('Added to the storyboard.'); return render(); }
   if (a === 'clone') {
     const ok = document.querySelector(`[data-vp-consent="${CSS.escape(id)}"]`);

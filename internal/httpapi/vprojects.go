@@ -1050,7 +1050,7 @@ func (s *server) vpShotGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st := str(c["status"])
-	if st == "Done" || st == "Failed" || recStr(c, "job") == "" || !s.Muse.Enabled() {
+	if st == "Done" || st == "Failed" || recStr(c, "job") == "" || !s.Muse.Enabled() || c["hidden"] == true {
 		writeJSON(w, http.StatusOK, c)
 		return
 	}
@@ -1085,7 +1085,7 @@ func (s *server) checkPendingShots(ctx context.Context) int {
 	}
 	n := 0
 	for _, c := range list {
-		if st := str(c["status"]); (st != "Queued" && st != "Rendering") || recStr(c, "job") == "" {
+		if st := str(c["status"]); (st != "Queued" && st != "Rendering") || recStr(c, "job") == "" || c["hidden"] == true {
 			continue
 		}
 		id := str(c["_id"])
@@ -1301,6 +1301,57 @@ func (s *server) vpPoster(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("Cache-Control", "private, max-age=604800")
 	_, _ = w.Write(b)
+}
+
+// vpShotRemove takes a shot out of the history after the user confirms.
+// Its cost stays in Expenses. With trash, its video goes to Drive's bin
+// (restorable for 30 days) and its clip leaves the project's assets, unless
+// the storyboard uses it. A shot still rendering is left to finish at Meta
+// (it's already paid for) but isn't saved.
+func (s *server) vpShotRemove(w http.ResponseWriter, r *http.Request) {
+	c, ok := s.vpShot(r.PathValue("sid"))
+	if !ok {
+		writeErr(w, http.StatusNotFound, "That shot no longer exists.")
+		return
+	}
+	var in struct {
+		Trash bool `json:"trash"`
+	}
+	if r.ContentLength != 0 {
+		if err := readJSON(w, r, &in, 4096); err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	out := map[string]any{}
+	if in.Trash {
+		aid, file := recStr(c, "asset"), recStr(c, "file")
+		p, _ := s.vpProject(recStr(c, "project"))
+		if aid != "" && p != nil && strings.Contains(recStr(p, "board"), `"`+aid+`"`) {
+			out["keptForBoard"] = true
+		} else {
+			if file != "" {
+				if err := s.Google.Trash(r.Context(), file); err != nil {
+					s.googleErr(w, err)
+					return
+				}
+				out["trashed"] = true
+			}
+			if aid != "" {
+				if err := s.Coll.Delete(r.Context(), "passets", aid); err != nil {
+					s.collErr(w, err)
+					return
+				}
+			}
+		}
+	}
+	rec, err := s.patchRec(r.Context(), "clips", str(c["_id"]), coll.Rec{"hidden": true})
+	if err != nil {
+		s.collErr(w, err)
+		return
+	}
+	out["shot"] = rec
+	writeJSON(w, http.StatusOK, out)
 }
 
 // ---------- voices ----------
