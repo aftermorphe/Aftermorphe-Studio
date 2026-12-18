@@ -340,6 +340,7 @@ func (s *server) schedulerLoop(every time.Duration) {
 	for range t.C {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
 		s.publishDue(ctx)
+		s.checkPendingShots(ctx)
 		cancel()
 	}
 }
@@ -358,7 +359,8 @@ func (s *server) cronPublish(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 10*time.Minute)
 	defer cancel()
 	done, failed := s.publishDue(ctx)
-	writeJSON(w, http.StatusOK, map[string]any{"published": done, "failed": failed})
+	shots := s.checkPendingShots(ctx)
+	writeJSON(w, http.StatusOK, map[string]any{"published": done, "failed": failed, "shotsFinished": shots})
 }
 
 func (s *server) postPublish(w http.ResponseWriter, r *http.Request) {
