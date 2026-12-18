@@ -1071,6 +1071,39 @@ func (s *server) vpShotGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// checkPendingShots finishes shots Meta has made while nobody had the page
+// open: it runs with the scheduler (and the cron call), so finished shots
+// reach Drive without waiting for someone to look.
+func (s *server) checkPendingShots(ctx context.Context) int {
+	if !s.Muse.Enabled() {
+		return 0
+	}
+	list, err := s.Coll.List("clips")
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, c := range list {
+		if st := str(c["status"]); (st != "Queued" && st != "Rendering") || recStr(c, "job") == "" {
+			continue
+		}
+		id := str(c["_id"])
+		if _, busy := s.shotBusy.LoadOrStore(id, true); busy {
+			continue
+		}
+		out, err := s.checkShot(ctx, c)
+		s.shotBusy.Delete(id)
+		if err != nil {
+			s.Log.Warn("shot check", "shot", logStr(id), "err", err)
+			continue
+		}
+		if str(out["status"]) == "Done" || str(out["status"]) == "Failed" {
+			n++
+		}
+	}
+	return n
+}
+
 func (s *server) checkShot(ctx context.Context, c coll.Rec) (coll.Rec, error) {
 	id := str(c["_id"])
 	job, err := s.Muse.Get(ctx, recStr(c, "job"))
@@ -1096,29 +1129,87 @@ func (s *server) checkShot(ctx context.Context, c coll.Rec) (coll.Rec, error) {
 	if !ok {
 		return nil, errors.New("the shot's project no longer exists")
 	}
-	body, _, err := s.Muse.Content(ctx, recStr(c, "job"))
+	fileID, err := s.saveShotFile(ctx, p, c)
 	if err != nil {
 		return nil, err
 	}
-	defer body.Close()
+	// The asset may exist from an earlier check that stopped part-way.
+	assets := s.vpAssets(str(p["_id"]))
+	var a coll.Rec
+	for _, x := range assets {
+		if recStr(x, "file") == fileID {
+			a = x
+		}
+	}
+	if a == nil {
+		a, err = s.Coll.Create(ctx, "passets", coll.Rec{"name": uniqueName(assets, slugName(recStr(c, "title")), ""), "project": str(p["_id"]),
+			"kind": "Clip", "file": fileID, "mime": "video/mp4", "seconds": numOf(c["seconds"]), "note": clipStr(recStr(c, "prompt"), 2000),
+			"source": "Muse Video 2", "created": today()})
+		if err != nil {
+			_, _ = s.patchRec(ctx, "clips", id, coll.Rec{"error": clipStr("Saved to Drive, but couldn't add it to the project: "+err.Error(), 1000)})
+			return nil, err
+		}
+	}
+	return s.patchRec(ctx, "clips", id, coll.Rec{"status": "Done", "progress": 100.0, "file": fileID, "asset": str(a["_id"]), "error": ""})
+}
+
+// saveShotFile puts a finished shot in the project's Shots folder exactly
+// once. The file name carries Meta's job id, and the Drive id is kept on the
+// shot as soon as it's uploaded, so a check that stops part-way, or two
+// checks at once on different servers, never upload it again.
+func (s *server) saveShotFile(ctx context.Context, p, c coll.Rec) (string, error) {
+	if f := recStr(c, "file"); f != "" {
+		return f, nil
+	}
 	folder, err := s.vpFolder(ctx, p, vpFolderFor("Clip"))
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	name := clipStr(fmt.Sprintf("%s – %s %s.mp4", recStr(p, "name"), recStr(c, "title"), time.Now().In(ist).Format("2006-01-02 1504")), 200)
-	f, err := s.Google.UploadTo(ctx, folder, name, "video/mp4", io.LimitReader(body, 1<<30))
+	job := recStr(c, "job")
+	tag := "(" + job + ").mp4"
+	files, err := s.Google.FilesIn(ctx, []string{folder})
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	s.assets.add(f.ID)
-	assets := s.vpAssets(str(p["_id"]))
-	a, err := s.Coll.Create(ctx, "passets", coll.Rec{"name": uniqueName(assets, slugName(recStr(c, "title")), ""), "project": str(p["_id"]),
-		"kind": "Clip", "file": f.ID, "mime": "video/mp4", "seconds": numOf(c["seconds"]), "note": clipStr(recStr(c, "prompt"), 2000),
-		"source": "Muse Video 2", "created": today()})
-	if err != nil {
-		return nil, err
+	var found string
+	// Copies saved before file names carried the job id, by an earlier
+	// version that kept re-uploading the same shot: keep one, bin the rest.
+	legacy := recStr(p, "name") + " – " + recStr(c, "title") + " 2"
+	var dupes []string
+	for _, f := range files {
+		switch {
+		case strings.HasSuffix(f.Name, tag):
+			found = f.ID
+		case strings.HasPrefix(f.Name, legacy) && strings.HasSuffix(f.Name, ".mp4") && !strings.Contains(f.Name, "("):
+			dupes = append(dupes, f.ID)
+		}
 	}
-	return s.patchRec(ctx, "clips", id, coll.Rec{"status": "Done", "progress": 100.0, "file": f.ID, "asset": str(a["_id"]), "error": ""})
+	if found == "" && len(dupes) > 0 {
+		found, dupes = dupes[len(dupes)-1], dupes[:len(dupes)-1] // the oldest (newest first)
+	}
+	for _, d := range dupes {
+		if err := s.Google.Trash(ctx, d); err != nil {
+			s.Log.Warn("duplicate shot not binned", "err", err)
+		}
+	}
+	if found == "" {
+		body, _, err := s.Muse.Content(ctx, job)
+		if err != nil {
+			return "", err
+		}
+		defer body.Close()
+		name := clipStr(fmt.Sprintf("%s – %s", recStr(p, "name"), recStr(c, "title")), 200-len(tag)-1) + " " + tag
+		f, err := s.Google.UploadTo(ctx, folder, name, "video/mp4", io.LimitReader(body, 1<<30))
+		if err != nil {
+			return "", err
+		}
+		found = f.ID
+	}
+	s.assets.add(found)
+	if _, err := s.patchRec(ctx, "clips", str(c["_id"]), coll.Rec{"file": found}); err != nil {
+		return "", err
+	}
+	return found, nil
 }
 
 // ---------- voices ----------

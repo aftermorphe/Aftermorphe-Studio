@@ -124,6 +124,15 @@ func (f *memDrive) serve(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, `{"error":{"message":"not found"}}`, 404)
 			return
 		}
+		var body struct {
+			Trashed bool `json:"trashed"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Trashed {
+			delete(f.items, it.ID)
+			json.NewEncoder(w).Encode(it.json())
+			return
+		}
 		add, rm := r.URL.Query().Get("addParents"), r.URL.Query().Get("removeParents")
 		var ps []string
 		for _, p := range it.Parents {

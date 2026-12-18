@@ -240,8 +240,14 @@ function previewPanel() {
   return `<div class="dprev"><div class="dprevh"><h2 style="margin:0">Preview · ${pv.pages.length} slides</h2>${DK.pvStale ? '<span class="note">Slides changed since this preview. <button type="button" class="linkbtn" data-ca="d-preview">Refresh</button></span>' : '<span class="note">Exactly what the PowerPoint will hold. Click a slide to enlarge.</span>'}<button type="button" class="sbtn ghost sm2" data-ca="d-pvclose">Hide preview</button></div>
     <div class="dgrid${pv.heightPt > pv.widthPt ? ' tall' : ''}">${pv.pages.map((pg, i) => `<button type="button" class="dthumb" data-ca="d-pvopen" data-i="${i}" aria-label="Slide ${i + 1}">${slideHTML(pv, pg)}<small>${i + 1}</small></button>`).join('')}</div></div>`;
 }
-function openSlide(i) {
-  const pv = DK.pv; if (!pv) return; i = Math.max(0, Math.min(pv.pages.length - 1, parseInt(i, 10) || 0)); DK.pvOpen = i;
+function openSlide(want) {
+  const pv = DK.pv; if (!pv || !pv.pages.length) return;
+  // The index comes from the page (data-i); match it against our own slide
+  // numbers so nothing read from the page goes into the HTML below.
+  const n = Math.max(0, Math.min(pv.pages.length - 1, Math.trunc(Number(want)) || 0));
+  let i = 0;
+  for (let k = 0; k < pv.pages.length; k++) if (k === n) i = k;
+  DK.pvOpen = i;
   $('#sform').innerHTML = `<h3>Slide ${i + 1} of ${pv.pages.length}</h3><div class="full">${slideHTML(pv, pv.pages[i], true)}</div><div class="row"><button type="button" class="sbtn ghost" data-ca="d-pvnav" data-d="-1"${i ? '' : ' disabled'}>← Previous</button><button type="button" class="sbtn ghost" data-ca="d-pvnav" data-d="1"${i < pv.pages.length - 1 ? '' : ' disabled'}>Next →</button><button type="button" class="sbtn" data-pa="mclose">Close</button></div>`;
   $('#smodal').hidden = false; const f = $('#sform'); if (f) f.classList.add('wide');
 }

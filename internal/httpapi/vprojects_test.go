@@ -3,6 +3,9 @@ package httpapi
 import (
 	"bufio"
 	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -195,6 +198,19 @@ func TestVideoProjects(t *testing.T) {
 	if resp.StatusCode != 201 || fm.uploads != 3 || fm.jobs[1]["previous_video"].(map[string]any)["video_id"] != "video-1" {
 		t.Fatalf("continue %d uploads %d job %v", resp.StatusCode, fm.uploads, fm.jobs[1])
 	}
+	// Nobody looks at the page: the scheduler's cron call finishes the shot.
+	m := hmac.New(sha256.New, []byte(strings.Repeat("s", 32)))
+	m.Write([]byte("cron|publish"))
+	cr, err := e.c.Post(e.srv.URL+"/cron/publish/"+hex.EncodeToString(m.Sum(nil))[:32], "", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cron map[string]any
+	_ = json.NewDecoder(cr.Body).Decode(&cron)
+	cr.Body.Close()
+	if cron["shotsFinished"] != 1.0 {
+		t.Fatalf("cron %v", cron)
+	}
 	if resp, _ := e.do(t, "POST", "/api/vp/"+pid+"/shots", map[string]any{"prompt": "@nobody waves", "seconds": 5, "ratio": "9:16", "approved": true}, true); resp.StatusCode != 400 {
 		t.Fatal("unknown @name should be refused")
 	}
@@ -239,7 +255,7 @@ func TestVideoProjects(t *testing.T) {
 		t.Fatalf("Image1 names in a prompt: %v", est)
 	}
 	_, got := e.do(t, "GET", "/api/vp/"+pid, nil, true)
-	if len(got["assets"].([]any)) != 8 || len(got["shots"].([]any)) != 2 {
+	if len(got["assets"].([]any)) != 9 || len(got["shots"].([]any)) != 2 {
 		t.Fatalf("project %d assets, %d shots", len(got["assets"].([]any)), len(got["shots"].([]any)))
 	}
 }
@@ -290,5 +306,56 @@ func TestVideoRender(t *testing.T) {
 	}
 	if got := fd.path(a["file"].(string)); !strings.Contains(got, "Render test/09 Renders/Aftermorphe – Render test – final 9x16") {
 		t.Fatalf("render saved to %q", got)
+	}
+}
+
+// TestShotSavedOnce: a long prompt (over the 2,000-character description)
+// still finishes, checking again never uploads again, and copies left by the
+// old re-uploading bug are reduced to one.
+func TestShotSavedOnce(t *testing.T) {
+	fm := newFakeMuse(t)
+	fm.status = "completed"
+	e, fd := driveEnv(t, func(d *Deps) { d.Muse = &muse.Client{Key: func() string { return "k" }, Base: fm.URL} })
+	_, p := e.do(t, "POST", "/api/vp", map[string]any{"name": "Ad", "client": ""}, true)
+	pid := p["_id"].(string)
+	e.uploadAsset(t, pid, map[string]string{"kind": "Product", "numbered": "1"}, "a.png", "image/png", []byte("PNG"))
+	inShots := func() []string {
+		var out []string
+		for _, it := range fd.items {
+			if strings.Contains(fd.path(it.ID), "Ad/08 Shots/") {
+				out = append(out, it.Name)
+			}
+		}
+		return out
+	}
+	long := "@Image1 on gold. " + strings.Repeat("Slow push-in, warm light. ", 120)
+	_, s1 := e.do(t, "POST", "/api/vp/"+pid+"/shots", map[string]any{"prompt": long, "seconds": 20, "ratio": "9:16", "approved": true}, true)
+	for range 3 {
+		_, s1 = e.do(t, "GET", "/api/vp/shots/"+s1["_id"].(string), nil, true)
+	}
+	if s1["status"] != "Done" || s1["asset"] == nil {
+		t.Fatalf("long-prompt shot %v", s1["status"])
+	}
+	if names := inShots(); len(names) != 1 || !strings.HasSuffix(names[0], "(video-1).mp4") {
+		t.Fatalf("shots folder %v", names)
+	}
+
+	// The old bug's copies: one kept, the others binned, nothing uploaded.
+	_, s2 := e.do(t, "POST", "/api/vp/"+pid+"/shots", map[string]any{"prompt": "@Image1 spins", "seconds": 5, "ratio": "9:16", "approved": true, "title": "Hero"}, true)
+	folder := ""
+	for _, it := range fd.items {
+		if strings.HasSuffix(fd.path(it.ID), "Ad/08 Shots") {
+			folder = it.ID
+		}
+	}
+	for _, n := range []string{"Ad – Hero 2026-12-18 2237.mp4", "Ad – Hero 2026-12-18 2239.mp4", "Ad – Hero 2026-12-18 2240.mp4"} {
+		fd.add(n, "video/mp4", []string{folder}, []byte("MP4"))
+	}
+	_, s2 = e.do(t, "GET", "/api/vp/shots/"+s2["_id"].(string), nil, true)
+	if s2["status"] != "Done" {
+		t.Fatalf("legacy shot %v", s2)
+	}
+	if names := inShots(); len(names) != 2 {
+		t.Fatalf("after clean-up %v", names)
 	}
 }

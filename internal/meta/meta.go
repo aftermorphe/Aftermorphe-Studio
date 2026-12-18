@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -68,6 +69,9 @@ func (c *Client) base() string {
 	return strings.TrimRight(b, "/") + "/" + v
 }
 
+// graphPath is what a Graph API path may hold.
+var graphPath = regexp.MustCompile(`^[A-Za-z0-9_.\-]+(/[A-Za-z0-9_.\-]+)*$`)
+
 // get calls GET path with params and decodes the JSON reply into out.
 func (c *Client) get(ctx context.Context, path string, params url.Values, out any) error {
 	return c.do(ctx, http.MethodGet, path, params, out)
@@ -96,7 +100,18 @@ func (c *Client) do(ctx context.Context, method, path string, params url.Values,
 		}
 		u = pu.String()
 	} else {
-		u = c.base() + "/" + strings.TrimLeft(path, "/")
+		// Graph paths are IDs and edges (act_123/insights, me, 1784…/media):
+		// nothing that could change the host or climb out of the version.
+		path = strings.TrimLeft(path, "/")
+		if !graphPath.MatchString(path) || strings.Contains(path, "..") {
+			return errors.New("refusing an unexpected Meta path")
+		}
+		bu, err := url.Parse(c.base())
+		if err != nil || bu.Host == "" {
+			return errors.New("the Meta address is invalid")
+		}
+		bu.Path = strings.TrimRight(bu.Path, "/") + "/" + path
+		u = bu.String()
 		if method == http.MethodGet {
 			u += "?" + params.Encode()
 		} else {

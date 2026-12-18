@@ -271,7 +271,13 @@ function vpopover(inGen) {
   let h = '';
   if (p === 'model') h = `<h4>Model</h4>` + vopt('model', 'muse', 'Muse Video 2', 'muse', 'Meta · 720p with sound · 4–30 s · up to 20 images, 5 videos and 5 audio clips as references', museLogo);
   if (p === 'ratio') h = `<h4>Aspect ratio</h4>` + (caps.ratios || ['9:16']).map(r => vopt('ratio', r, r, c.ratio || pr.ratio, RDESC[r])).join('');
-  if (p === 'seconds') h = `<h4>Length</h4><p class="gpnote">Around 10 seconds a shot works best. Meta charges $${(caps.pricePerSecond || .08).toFixed(2)} a second.</p>` + DURS.map(d => vopt('seconds', d, d + ' seconds', c.seconds, usd(d * (caps.pricePerSecond || .08)))).join('');
+  if (p === 'seconds') {
+    const mn = caps.minSeconds || 4, mx = caps.maxSeconds || 30, pps = caps.pricePerSecond || .08;
+    h = `<h4>Length</h4><div class="vplen"><b id="vpLenV">${+c.seconds} seconds · ${usd(+c.seconds * pps)}</b>
+      <input type="range" min="${mn}" max="${mx}" step="1" value="${+c.seconds}" data-vp-len aria-label="Shot length in seconds">
+      <span class="vplenax"><small>${mn} s</small><small>${mx} s</small></span></div>
+      <p class="gpnote">Muse Video 2 makes ${mn} to ${mx} seconds a shot. Around 10 seconds keeps characters most consistent; for longer films, chain shots with “Continue from”. Meta charges ${usd(pps)} a second.</p>`;
+  }
   if (p === 'after') {
     const done = shots().filter(s => s.status === 'Done');
     h = `<h4>Continue from</h4><p class="gpnote">Starts from the last frame of a finished shot. Write “Continue seamlessly…” or “Hard cut to…” in the prompt.</p>` + vopt('after', '', 'A new shot', c.after) + done.map(s => vopt('after', s._id, s.title, c.after, `${+s.seconds || 0} s · ${String(s.prompt || '').slice(0, 70)}`)).join('');
@@ -309,7 +315,7 @@ function composer(inGen) {
 function shotEntry(s) {
   const a = s.asset && assetById(s.asset), pend = s.status === 'Queued' || s.status === 'Rendering';
   const vis = a ? `<span class="gthumb vpgthumb r${esc(String(s.ratio || '9:16').replace(':', 'x'))}"><video src="${media(a)}" preload="metadata" controls playsinline></video></span>`
-    : `<span class="gthumb gthumb-x vpgthumb r${esc(String(s.ratio || '9:16').replace(':', 'x'))}">${s.status === 'Failed' ? 'Failed' : `<b data-shot-prog="${esc(s._id)}">${Math.round(+s.progress || 0)}%</b>`}</span>`;
+    : `<span class="gthumb gthumb-x vpgthumb r${esc(String(s.ratio || '9:16').replace(':', 'x'))}">${s.status === 'Failed' ? 'Failed' : `<b data-shot-prog="${esc(s._id)}">${shotPct(s)}%</b>`}</span>`;
   let refs = {}; try { refs = JSON.parse(s.refs || '{}'); } catch (_) { }
   const names = [].concat(refs.images || [], refs.videos || [], refs.audios || []);
   const chips = [
@@ -318,12 +324,38 @@ function shotEntry(s) {
     `<span class="gchip2">${+s.seconds || 0}s</span>`, `<span class="gchip2">${esc(s.ratio || '')}</span>`,
     s.status !== 'Failed' ? `<span class="gchip2">${usd(s.cost)}</span>` : '',
     s.after ? `<span class="gchip2">${IC.chain}after ${esc((shots().find(x => x._id === s.after) || {}).title || 'a shot')}</span>` : '',
-    ...names.map(n => `<span class="gchip2">${IC.at}${esc(n)}</span>`),
+    ...names.map(n => `<span class="gchip2">${IC.at}${esc((assets().find(a => String(a.name).toLowerCase() === String(n).toLowerCase()) || { name: n }).name)}</span>`),
   ].join('');
   const t = s.at ? new Date(s.at) : null, time = t && !isNaN(t) ? t.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
-  return `<article class="gent"><div class="gent-imgs n1">${vis}</div><div class="gent-meta"><p class="gent-txt"><b>${esc(s.title || 'Shot')}</b> · ${esc(s.prompt || '')}</p>${s.error ? `<p class="vperr" style="margin:0">${esc(s.error)}</p>` : ''}<div class="gchips2">${chips}</div>
+  const live = pend ? `<p class="note" style="margin:0" data-shot-phase="${esc(s._id)}">${esc(shotPhase(s))}</p><div class="gpbar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100"><i data-shot-bar="${esc(s._id)}" style="width:${shotPct(s)}%"></i></div>` : '';
+  return `<article class="gent${pend ? ' glive' : ''}"><div class="gent-imgs n1">${vis}</div><div class="gent-meta"><p class="gent-txt"><b>${esc(s.title || 'Shot')}</b> · ${esc(s.prompt || '')}</p>${live}${s.error || s._warning ? `<p class="vperr" style="margin:0">${esc(s.error || ('Checking with Meta: ' + s._warning))}</p>` : ''}<div class="gchips2">${chips}</div>
   <div class="gent-acts">${time ? `<span class="note">${time}</span>` : ''}<button type="button" class="gtxt" data-vp="again" data-id="${esc(s._id)}">Reuse prompt</button>${s.status === 'Done' ? `<button type="button" class="gtxt" data-vp="cont" data-id="${esc(s._id)}">Continue from it</button><button type="button" class="gtxt" data-vp="toboard" data-id="${esc(s.asset)}">Add to storyboard</button>${s.file ? `<a class="gtxt" href="https://drive.google.com/file/d/${esc(s.file)}/view" target="_blank" rel="noopener">Drive ↗</a>` : ''}` : ''}${pend ? `<button type="button" class="gtxt" data-vp="check">Check now</button>` : ''}</div></div></article>`;
 }
+
+// Progress while Meta renders. Meta reports a percentage only now and then
+// (often 0 until near the end), so between reports the bar follows the time
+// a shot of this length usually takes: about a minute plus 6 s per second.
+const since = s => { const t = Date.parse(s.at || ''); return isNaN(t) ? 0 : Math.max(0, (Date.now() - t) / 1000); };
+function shotPct(s) {
+  const typical = 60 + 6 * (+s.seconds || 10), el = since(s);
+  const est = 95 * (1 - Math.exp(-1.6 * el / typical));
+  return Math.min(99, Math.round(Math.max(+s.progress || 0, est)));
+}
+function shotPhase(s) {
+  const el = Math.round(since(s)), m = Math.floor(el / 60), t = m + ':' + String(el % 60).padStart(2, '0');
+  const typical = Math.round((60 + 6 * (+s.seconds || 10)) / 60);
+  return (s.status === 'Queued' ? 'Waiting in Meta’s queue' : 'Muse is rendering') + ` · ${t} · usually about ${typical} min for ${+s.seconds || 10} s`;
+}
+setInterval(() => {
+  if (!VP.data || !['vproj', 'gen'].includes(P.page())) return;
+  for (const s of shots()) {
+    if (s.status !== 'Queued' && s.status !== 'Rendering') continue;
+    const id = CSS.escape(s._id), pct = shotPct(s) + '%';
+    const a = document.querySelector(`[data-shot-prog="${id}"]`); if (a) a.textContent = pct;
+    const b = document.querySelector(`[data-shot-bar="${id}"]`); if (b) b.style.width = pct;
+    const c = document.querySelector(`[data-shot-phase="${id}"]`); if (c) c.textContent = shotPhase(s);
+  }
+}, 1000);
 
 function shotHistory() {
   const L = shots(); let body = '', day = '';
@@ -409,16 +441,16 @@ async function poll(force) {
   for (const s of pend) {
     try {
       const n = await api('GET', '/api/vp/shots/' + enc(s._id));
-      if (n.status !== s.status || n.asset !== s.asset) changed = true;
+      if (n.status !== s.status || n.asset !== s.asset || (n._warning || '') !== (s._warning || '')) changed = true;
+      if (!n._warning) delete s._warning;
       Object.assign(s, n);
-      const el = document.querySelector(`[data-shot-prog="${CSS.escape(s._id)}"]`); if (el) el.textContent = Math.round(+n.progress || 0) + '%';
       if (n.status === 'Done') toast(`${n.title} is ready.`);
       if (n.status === 'Failed') toast(`${n.title} failed: ${n.error || 'Muse couldn’t make it'}`);
     } catch (_) { }
   }
   if (changed || force) loadProj(VP.id, true);
 }
-setInterval(() => poll(false), 15000);
+setInterval(() => poll(false), 5000);
 
 // ---------- voices ----------
 async function loadVoices() {
@@ -627,6 +659,13 @@ async function renameSave(id) {
 
 document.addEventListener('input', e => {
   const t = e.target, d = t.dataset || {};
+  if (d.vpLen !== undefined) {
+    VP.comp.seconds = +t.value; const pps = (VP.caps && VP.caps.pricePerSecond) || .08;
+    const v = $('#vpLenV'); if (v) v.textContent = `${t.value} seconds · ${usd(t.value * pps)}`;
+    const pill = document.querySelector('[data-vp="pop"][data-p="seconds"] span'); if (pill) pill.textContent = t.value + 's';
+    const cost = $('#vpCost'); if (cost) cost.textContent = usd(t.value * pps);
+    return estimateSoon();
+  }
   if (d.vpf) VP.newF[d.vpf] = t.value;
   if (d.vpPrompt !== undefined) { VP.comp.prompt = t.value; suggest(t); estimateSoon(); }
   if (d.vpC === 'title') VP.comp.title = t.value;

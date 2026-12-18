@@ -42,9 +42,14 @@ func str(v any) string {
 	return fmt.Sprint(v)
 }
 
+// clipStr shortens s to at most n characters, ending in "…" when cut, so
+// the result always fits a field of n characters.
 func clipStr(s string, n int) string {
 	if r := []rune(s); len(r) > n {
-		return string(r[:n]) + "…"
+		if n < 1 {
+			return ""
+		}
+		return string(r[:n-1]) + "…"
 	}
 	return s
 }
