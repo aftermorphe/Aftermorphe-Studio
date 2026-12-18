@@ -23,13 +23,18 @@ func TestTranslate(t *testing.T) {
 		t.Fatalf("unknown name: %v", err)
 	}
 	if _, err := Translate("opens on @Image1", assets, nil); err == nil {
-		t.Fatal("Muse tags in the prompt should be refused")
+		t.Fatal("@Image1 with no asset of that name should be refused")
+	}
+	// Assets named like Image mode's references, in any order and case.
+	tr2, err := Translate("@Image2 next to @image1, voice @Audio1", []Named{{"Image1", KindImage}, {"Image2", KindImage}, {"Audio1", KindAudio}}, nil)
+	if err != nil || tr2.Prompt != "@Image1 next to @Image2, voice @Audio1" || strings.Join(tr2.Images, ",") != "image2,image1" {
+		t.Fatalf("Image1 names: %+v %v", tr2, err)
 	}
 	tr, _ = Translate("email me at hi@studio.com about @maya", assets, nil)
 	if tr.Prompt != "email me at hi@studio.com about @Image1" {
 		t.Fatalf("email kept: %q", tr.Prompt)
 	}
-	if !ValidName("red-bottle_2") || ValidName("Red") || ValidName("2cool") || ValidName("a b") {
+	if !ValidName("red-bottle_2") || !ValidName("Image1") || ValidName("2cool") || ValidName("a b") || ValidName("@x") {
 		t.Fatal("names")
 	}
 	if c := Cost(10, 5); c < 1.19 || c > 1.21 {

@@ -118,7 +118,7 @@ func TestVideoProjects(t *testing.T) {
 	}
 
 	resp, a := e.uploadAsset(t, pid, map[string]string{"kind": "Character", "name": "Maya", "note": "the hero"}, "maya.png", "image/png", []byte("PNG"))
-	if resp.StatusCode != 201 || a[0]["name"] != "maya" || a[0]["kind"] != "Character" {
+	if resp.StatusCode != 201 || a[0]["name"] != "Maya" || a[0]["kind"] != "Character" {
 		t.Fatalf("upload %v", a)
 	}
 	if got := fd.path(a[0]["file"].(string)); !strings.HasSuffix(got, "Diwali launch/01 Characters/maya.png") {
@@ -139,7 +139,7 @@ func TestVideoProjects(t *testing.T) {
 	if resp, _ := e.do(t, "PUT", "/api/vp/assets/"+a2[0]["_id"].(string), map[string]any{"name": "maya"}, true); resp.StatusCode != 409 {
 		t.Fatal("duplicate name should be refused")
 	}
-	if resp, out := e.do(t, "PUT", "/api/vp/assets/"+a2[0]["_id"].(string), map[string]any{"name": "@Bottle"}, true); resp.StatusCode != 200 || out["name"] != "bottle" {
+	if resp, out := e.do(t, "PUT", "/api/vp/assets/"+a2[0]["_id"].(string), map[string]any{"name": "@Bottle"}, true); resp.StatusCode != 200 || out["name"] != "Bottle" {
 		t.Fatalf("rename %d %v", resp.StatusCode, out)
 	}
 
@@ -228,8 +228,18 @@ func TestVideoProjects(t *testing.T) {
 	if resp.StatusCode != 200 || !strings.Contains(up["board"].(string), "Light up") {
 		t.Fatalf("board %d %v", resp.StatusCode, up)
 	}
+	// Pasted into the prompt bar: named like Image mode's references.
+	_, n1 := e.uploadAsset(t, pid, map[string]string{"kind": "Auto", "numbered": "1"}, "image.png", "image/png", []byte("P1"))
+	_, n2 := e.uploadAsset(t, pid, map[string]string{"kind": "Auto", "numbered": "1"}, "image.png", "image/png", []byte("P2"))
+	_, n3 := e.uploadAsset(t, pid, map[string]string{"kind": "Auto", "numbered": "1"}, "clip.wav", "audio/wav", []byte("RIFF"))
+	if n1[0]["name"] != "Image1" || n2[0]["name"] != "Image2" || n3[0]["name"] != "Audio1" {
+		t.Fatalf("numbered names %v %v %v", n1[0]["name"], n2[0]["name"], n3[0]["name"])
+	}
+	if _, est := e.do(t, "POST", "/api/vp/"+pid+"/estimate", map[string]any{"prompt": "@Image2 beside @image1", "seconds": 5, "ratio": "9:16"}, true); est["ok"] != true || est["prompt"] != "@Image1 beside @Image2" {
+		t.Fatalf("Image1 names in a prompt: %v", est)
+	}
 	_, got := e.do(t, "GET", "/api/vp/"+pid, nil, true)
-	if len(got["assets"].([]any)) != 5 || len(got["shots"].([]any)) != 2 {
+	if len(got["assets"].([]any)) != 8 || len(got["shots"].([]any)) != 2 {
 		t.Fatalf("project %d assets, %d shots", len(got["assets"].([]any)), len(got["shots"].([]any)))
 	}
 }

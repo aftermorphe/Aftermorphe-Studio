@@ -13,9 +13,9 @@ var tagRe = regexp.MustCompile(`@(Image|Video|Audio)(\d+)\b`)
 // @voice_1. Names are lowercase letters, digits, - and _, starting with a
 // letter, up to 40 characters.
 // The @ must start a word, so email addresses aren't read as names.
-var NameRe = regexp.MustCompile(`(^|[^A-Za-z0-9_.@])@([a-z][a-z0-9_-]{0,39})\b`)
+var NameRe = regexp.MustCompile(`(^|[^A-Za-z0-9_.@])@([A-Za-z][A-Za-z0-9_-]{0,39})\b`)
 
-var nameOnly = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,39}$`)
+var nameOnly = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]{0,39}$`)
 
 // ValidName reports whether s can be an asset name.
 func ValidName(s string) bool { return nameOnly.MatchString(s) }
@@ -54,30 +54,30 @@ type Translated struct {
 	Audios []string
 }
 
+// Names match whatever their case (@Image1 is @image1). An asset may be
+// called Image1 like Muse's own tags: Studio numbers what it sends anyway,
+// so @Image1 in a prompt always means the project's asset of that name.
+//
 // Translate rewrites @names in a prompt to Muse's @Image1, @Video1 and
 // @Audio1 tags, numbering each kind in the order the names first appear.
 // extra lists assets to send even though the prompt doesn't name them (they
 // come after the named ones). Unknown names are an error, so a typo doesn't
-// quietly drop a reference. Muse's own tags in the prompt are refused, as
-// their numbering would clash.
+// quietly drop a reference.
 func Translate(prompt string, assets []Named, extra []string) (Translated, error) {
-	if m := tagRe.FindString(prompt); m != "" {
-		return Translated{}, fmt.Errorf("use your assets' @names instead of %s; Studio numbers them for Muse", m)
-	}
 	byName := map[string]Named{}
 	for _, a := range assets {
 		byName[strings.ToLower(a.Name)] = a
 	}
 	var t Translated
 	tag := map[string]string{}
-	use := func(name string) (string, error) {
-		name = strings.ToLower(name)
+	use := func(orig string) (string, error) {
+		name := strings.ToLower(orig)
 		if s, ok := tag[name]; ok {
 			return s, nil
 		}
 		a, ok := byName[name]
 		if !ok {
-			return "", fmt.Errorf("there's no asset called @%s in this project", name)
+			return "", fmt.Errorf("there's no asset called @%s in this project", orig)
 		}
 		switch a.Kind {
 		case KindImage:
@@ -90,7 +90,7 @@ func Translate(prompt string, assets []Named, extra []string) (Translated, error
 			t.Audios = append(t.Audios, name)
 			tag[name] = fmt.Sprintf("@Audio%d", len(t.Audios))
 		default:
-			return "", fmt.Errorf("@%s can't be used as a reference", name)
+			return "", fmt.Errorf("@%s can't be used as a reference", orig)
 		}
 		return tag[name], nil
 	}
