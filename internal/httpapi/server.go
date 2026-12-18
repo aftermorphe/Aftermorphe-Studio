@@ -303,10 +303,12 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("POST /api/vp/{id}/voiceover", s.vpVoiceover)
 	api.HandleFunc("POST /api/vp/{id}/render", s.vpRender)
 	api.HandleFunc("GET /api/vp/shots/{sid}", s.vpShotGet)
+	api.HandleFunc("POST /api/vp/shots/{sid}/remove", s.vpShotRemove)
 	api.HandleFunc("PUT /api/vp/assets/{aid}", s.vpAssetUpdate)
 	api.HandleFunc("DELETE /api/vp/assets/{aid}", s.vpAssetDelete)
 	api.HandleFunc("POST /api/vp/assets/{aid}/clone", s.vpClone)
 	api.HandleFunc("GET /api/vp/media/{aid}", s.vpMedia)
+	api.HandleFunc("GET /api/vp/poster/{aid}", s.vpPoster)
 	api.HandleFunc("HEAD /api/vp/media/{aid}", s.vpMedia)
 	mux.Handle("/api/", s.requireAuth(api))
 

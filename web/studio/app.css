@@ -1040,3 +1040,8 @@ span.adname{cursor:default}.adname small{font-weight:400;margin-left:4px}
 .vplen input[type=range]{width:100%;accent-color:var(--ink);min-height:32px}
 .vplenax{display:flex;justify-content:space-between;color:var(--mute)}
 .gpop-seconds{width:min(340px,92vw)}
+.vpref{position:relative;flex:none;display:inline-flex}
+.vpref .gref2 img[src*="/poster/"]{object-fit:cover}
+.vprefx{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:1.5px solid var(--paper);background:rgba(20,19,18,.88);color:#fff;font:600 14px/1 var(--tx);display:grid;place-items:center;cursor:pointer;padding:0;opacity:.9}
+.vprefx:hover,.vprefx:focus-visible{opacity:1;background:#C0392B}
+.vpbar .gbar-refs{padding-top:6px;padding-right:6px}
