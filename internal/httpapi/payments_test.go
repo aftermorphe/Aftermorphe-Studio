@@ -128,7 +128,7 @@ func payFixture(t *testing.T) payEnv {
 	doc := map[string]any{"to": map[string]any{"name": "Tallyfield", "state": "19 West Bengal", "email": "info@tallyfield.in"}, "supply": "19 West Bengal",
 		"items": []any{map[string]any{"name": "Meta ads", "qty": 1, "rate": 10000, "gst": 18}}, "words": true, "upi": true}
 	raw, _ := json.Marshal(doc)
-	_, inv := e.do(t, "POST", "/api/c/inv", map[string]any{"number": "INV-2026-009", "client": "Tallyfield", "cur": "INR", "status": "Sent", "issued": "2026-12-01", "due": "2026-12-16", "amount": 1, "doc": string(raw)}, true)
+	_, inv := e.do(t, "POST", "/api/c/inv", map[string]any{"number": "INV-2026-009", "client": "Tallyfield", "cur": "INR", "status": "Sent", "issued": "2026-12-01", "due": time.Now().AddDate(0, 1, 0).Format("2006-01-02"), "amount": 1, "doc": string(raw)}, true)
 	id := inv["_id"].(string)
 	_, l := e.do(t, "GET", "/api/inv/"+id+"/link", nil, true)
 	u := l["url"].(string)

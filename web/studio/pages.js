@@ -29,7 +29,6 @@ const NAV = [
   ['Insights', [['Analytics', 'analytics', 'chart'], ['Expenses', 'expenses', 'wallet']]],
   ['Plan', [['Calendar', 'cal', 'clock'], ['Content planner', 'plan', 'calendar'], ['Instagram', 'insta', 'camera'], ['Tasks', 'tasks', 'check']]],
   ['Clients', [['Leads', 'leads', 'funnel'], ['Clients', 'clients', 'users'], ['Ads', 'ads', 'target'], ['Campaigns', 'camps', 'megaphone'], ['Audits', 'audits', 'search']]],
-  ['Automate', [['Workflows', 'flows', 'flow']]],
   ['Money', [['Numbers', 'numbers', 'trend'], ['Invoices', 'inv', 'receipt']]],
   ['Website', [['Testimonials', 'site-t', 'quote'], ['Work', 'site-w', 'grid'], ['Prices', 'site-p', 'tag']]],
   ['Create', [['Generate', 'gen', 'sparkle'], ['Decks & carousels', 'decks', 'layers'], ['Files', 'files', 'folder'], ['Skills', 'skills', 'book']]],

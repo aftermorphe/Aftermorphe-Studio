@@ -716,7 +716,6 @@ func (s *server) toolCreateLead(ctx context.Context, a map[string]any) (any, err
 	if err != nil {
 		return nil, err
 	}
-	s.onNewLead(saved)
 	return map[string]any{"created": leadRow(saved)}, nil
 }
 

@@ -212,21 +212,6 @@ var Specs = []Spec{
 		{Key: "tags", Prop: "Tags", Kind: Text, Max: 300}, {Key: "notes", Prop: "Why it works", Kind: Text, Max: 4000},
 		{Key: "added", Prop: "Saved", Kind: Date},
 	}},
-	{Key: "flows", Title: "Workflows", Fields: []Field{
-		{Key: "name", Prop: "Workflow", Kind: Title, Max: 160}, {Key: "on", Prop: "On", Kind: Checkbox},
-		{Key: "trigger", Prop: "Starts", Kind: Text, Max: 40},
-		{Key: "graph", Prop: "Blocks (JSON)", Kind: Text, Max: 32000},
-		{Key: "lastSlot", Prop: "Last scheduled run", Kind: Text, Max: 20},
-		{Key: "lastRun", Prop: "Last run", Kind: Text, Max: 40}, {Key: "lastStatus", Prop: "Last result", Kind: Text, Max: 300},
-		{Key: "notes", Prop: "Notes", Kind: Text, Max: 2000},
-	}},
-	{Key: "flowruns", Title: "Workflow runs", Fields: []Field{
-		{Key: "title", Prop: "Run", Kind: Title, Max: 200}, {Key: "flow", Prop: "Workflow ID", Kind: Text, Max: 60},
-		{Key: "status", Prop: "Result", Kind: Select, Options: []string{"Done", "Failed", "Nothing to do"}},
-		{Key: "started", Prop: "Started", Kind: Text, Max: 40}, {Key: "why", Prop: "Started by", Kind: Text, Max: 60},
-		{Key: "items", Prop: "Items", Kind: Number}, {Key: "secs", Prop: "Seconds", Kind: Number},
-		{Key: "log", Prop: "Steps (JSON)", Kind: Text, Max: 32000},
-	}},
 	{Key: "audits", Title: "Audits", Fields: []Field{
 		{Key: "title", Prop: "Audit", Kind: Title, Max: 160}, {Key: "client", Prop: "Client", Kind: Text, Max: 120},
 		{Key: "handle", Prop: "Instagram", Kind: Text, Max: 60},
