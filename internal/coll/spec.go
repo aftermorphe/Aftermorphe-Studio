@@ -194,6 +194,36 @@ var Specs = []Spec{
 		// Removed from Generate's history; the run (and its cost) still counts.
 		{Key: "hidden", Prop: "Removed from history", Kind: Checkbox},
 	}},
+	// Video projects: a folder of reusable assets (characters, products,
+	// places, voices…) named with @names, the shots Muse Video makes from
+	// them, and a storyboard that becomes the final render.
+	{Key: "projects", Title: "Video projects", Fields: []Field{
+		{Key: "name", Prop: "Project", Kind: Title, Max: 120}, {Key: "client", Prop: "Client", Kind: Text, Max: 120},
+		{Key: "status", Prop: "Status", Kind: Select, Options: ProjectStatuses},
+		{Key: "ratio", Prop: "Aspect ratio", Kind: Text, Max: 10}, {Key: "folder", Prop: "Drive folder", Kind: Text, Max: 80},
+		{Key: "notes", Prop: "Brief", Kind: Text, Max: 8000}, {Key: "board", Prop: "Storyboard (JSON)", Kind: Text, Max: 32000},
+		{Key: "created", Prop: "Created", Kind: Date},
+	}},
+	{Key: "passets", Title: "Project assets", Fields: []Field{
+		{Key: "name", Prop: "Name", Kind: Title, Max: 40}, {Key: "project", Prop: "Project ID", Kind: Text, Max: 60},
+		{Key: "kind", Prop: "Kind", Kind: Select, Options: AssetKinds},
+		{Key: "file", Prop: "Drive file", Kind: Text, Max: 80}, {Key: "mime", Prop: "File type", Kind: Text, Max: 80},
+		{Key: "museFile", Prop: "Meta file ID", Kind: Text, Max: 80}, {Key: "voice", Prop: "ElevenLabs voice ID", Kind: Text, Max: 80},
+		{Key: "seconds", Prop: "Seconds", Kind: Number}, {Key: "note", Prop: "Description", Kind: Text, Max: 2000},
+		{Key: "source", Prop: "Source", Kind: Text, Max: 40}, {Key: "created", Prop: "Created", Kind: Date},
+	}},
+	{Key: "clips", Title: "Video shots", Fields: []Field{
+		{Key: "title", Prop: "Shot", Kind: Title, Max: 160}, {Key: "project", Prop: "Project ID", Kind: Text, Max: 60},
+		{Key: "client", Prop: "Client", Kind: Text, Max: 120},
+		{Key: "prompt", Prop: "Prompt", Kind: Text, Max: 20000}, {Key: "sent", Prop: "Prompt sent to Muse", Kind: Text, Max: 20000},
+		{Key: "refs", Prop: "References", Kind: Text, Max: 2000}, {Key: "seconds", Prop: "Seconds", Kind: Number},
+		{Key: "ratio", Prop: "Aspect ratio", Kind: Text, Max: 10}, {Key: "after", Prop: "Continues shot", Kind: Text, Max: 60},
+		{Key: "status", Prop: "Status", Kind: Select, Options: ShotStatuses},
+		{Key: "job", Prop: "Muse job ID", Kind: Text, Max: 80}, {Key: "progress", Prop: "Progress", Kind: Number},
+		{Key: "asset", Prop: "Asset ID", Kind: Text, Max: 60}, {Key: "file", Prop: "Drive file", Kind: Text, Max: 80},
+		{Key: "cost", Prop: "Cost (USD)", Kind: Number}, {Key: "error", Prop: "Error", Kind: Text, Max: 1000},
+		{Key: "at", Prop: "Time", Kind: Text, Max: 40}, {Key: "created", Prop: "Created", Kind: Date},
+	}},
 	{Key: "prospects", Title: "Prospects", Fields: []Field{
 		{Key: "name", Prop: "Brand", Kind: Title, Max: 160}, {Key: "handle", Prop: "Instagram", Kind: Text, Max: 60},
 		{Key: "status", Prop: "Status", Kind: Select, Options: ProspectStatuses},
@@ -240,6 +270,16 @@ var Specs = []Spec{
 		{Key: "data", Prop: "Breakdown (JSON)", Kind: Text, Max: 32000},
 	}},
 }
+
+// ProjectStatuses are the steps of a video project.
+var ProjectStatuses = []string{"Planning", "In progress", "Review", "Delivered", "Archived"}
+
+// AssetKinds sort a project's assets into folders. Character, Product, Place
+// and Style are images; Voice is a sample of someone speaking.
+var AssetKinds = []string{"Character", "Product", "Place", "Style", "Image", "Video", "Voice", "Voiceover", "Music", "Audio", "Clip", "Render"}
+
+// ShotStatuses: Muse renders take one to four minutes.
+var ShotStatuses = []string{"Queued", "Rendering", "Done", "Failed"}
 
 // ExpenseCategories group manual expenses on the Expenses page.
 var ExpenseCategories = []string{"AI & APIs", "Software", "Ads", "Hosting", "Freelancers", "Equipment", "Travel", "Other"}
