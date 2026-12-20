@@ -94,7 +94,82 @@ func (s *server) filesBrowse(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"folder": path[len(path)-1], "path": path, "items": items, "loose": loose})
+	locked := map[string]string{}
+	for _, f := range items {
+		if f.MimeType == google.FolderMime {
+			if why := folderLock(path, f.Name); why != "" {
+				locked[f.ID] = why
+			}
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"folder": path[len(path)-1], "path": path, "items": items, "loose": loose, "locked": locked})
+}
+
+// folderLock says why a folder can't be renamed: Studio finds it by its
+// name (the brand areas, prospects' folders and the standard subfolders),
+// so a new name would make Studio start an empty one. parent is the path
+// from the Studio folder down to the folder's parent.
+func folderLock(parent []crumb, name string) string {
+	if len(parent) == 1 && (name == areaOwn || name == areaProspects || name == areaClients) {
+		return "Studio keeps each brand's work in this folder by name, so it can't be renamed."
+	}
+	if len(parent) == 2 && parent[1].Name == areaProspects {
+		return "Studio finds a prospect's folder by their name; rename the prospect instead."
+	}
+	std := []string{vpArea}
+	for _, f := range ProjectFolders {
+		std = append(std, f.Name)
+	}
+	for _, f := range vpFolders {
+		std = append(std, f.Name)
+	}
+	for _, n := range std {
+		if name == n {
+			return "Studio saves into this folder by name, so it can't be renamed."
+		}
+	}
+	return ""
+}
+
+// filesRename: POST /api/google/folders/{id}/rename {name}
+func (s *server) filesRename(w http.ResponseWriter, r *http.Request) {
+	if !s.needGoogle(w) {
+		return
+	}
+	var in struct{ Name string }
+	if err := readJSON(w, r, &in, 4<<10); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	name := safeFolder(in.Name)
+	if name == "" {
+		writeErr(w, http.StatusBadRequest, "Give the folder a name.")
+		return
+	}
+	path, err := s.studioPath(r.Context(), r.PathValue("id"))
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	if len(path) < 2 {
+		writeErr(w, http.StatusBadRequest, "The Studio folder itself can't be renamed.")
+		return
+	}
+	cur := path[len(path)-1]
+	if why := folderLock(path[:len(path)-1], cur.Name); why != "" {
+		writeErr(w, http.StatusConflict, why)
+		return
+	}
+	if folderLock(path[:len(path)-1], name) != "" {
+		writeErr(w, http.StatusConflict, "That name is one Studio uses for its own folders; choose another.")
+		return
+	}
+	f, err := s.Google.Rename(r.Context(), cur.ID, name)
+	if err != nil {
+		s.googleErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, f)
 }
 
 // filesNewFolder: POST /api/google/folders {parent, name}

@@ -125,9 +125,13 @@ func (f *memDrive) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var body struct {
-			Trashed bool `json:"trashed"`
+			Trashed bool   `json:"trashed"`
+			Name    string `json:"name"`
 		}
 		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.Name != "" {
+			it.Name = body.Name
+		}
 		if body.Trashed {
 			delete(f.items, it.ID)
 			json.NewEncoder(w).Encode(it.json())

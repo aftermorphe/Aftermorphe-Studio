@@ -278,6 +278,7 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("GET /api/payments/status", s.paymentsStatus)
 	api.HandleFunc("GET /api/google/browse", s.filesBrowse)
 	api.HandleFunc("POST /api/google/folders", s.filesNewFolder)
+	api.HandleFunc("POST /api/google/folders/{id}/rename", s.filesRename)
 	api.HandleFunc("POST /api/google/tidy", s.filesTidy)
 	api.HandleFunc("GET /api/inv/{id}/link", s.invLinkGet)
 	api.HandleFunc("GET /api/inv/{id}/ledger", s.invLedger)
