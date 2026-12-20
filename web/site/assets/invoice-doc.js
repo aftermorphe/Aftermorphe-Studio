@@ -49,7 +49,7 @@ const money = (v, cur, dp = 2) => (cur === 'USD' ? '$' : '₹') + (+v || 0).toLo
 const fdate = s => { if (!s) return '—'; const d = new Date(s + 'T00:00:00'); return isNaN(d) ? s : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' }); };
 const stateName = s => String(s || '').replace(/^\d{2}\s*/, '');
 const lines = a => a.filter(Boolean).map(esc).join('<br>');
-const MARK = '<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#141312"/><polyline points="17,47 32,16 47,47" fill="none" stroke="#F3EFE7" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><circle cx="32" cy="41" r="4.2" fill="#FFD84D"/></svg>';
+const MARK = '<svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="16" fill="#141312"/><clipPath id="ivmk"><rect width="64" height="46"/></clipPath><polyline points="11,52 32,18.5 53,52" fill="none" stroke="#F3EFE7" stroke-width="4" stroke-linejoin="miter" stroke-miterlimit="10" clip-path="url(#ivmk)"/></svg>';
 
 // render(x): x = { number, kind, status, cur, issued, due, doc, biz, totals? } → HTML.
 function render(x) {
