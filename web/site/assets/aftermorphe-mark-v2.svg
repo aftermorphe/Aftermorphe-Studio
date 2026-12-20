@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="Aftermorphe">
+  <rect width="64" height="64" rx="16" fill="#141312"/>
+  <!-- The A of the AFTERMORPHE wordmark: a thin chevron, sharp apex, feet cut flat on the baseline -->
+  <clipPath id="b"><rect x="0" y="0" width="64" height="46"/></clipPath>
+  <polyline points="11,52 32,18.5 53,52" fill="none" stroke="#F3EFE7" stroke-width="4" stroke-linejoin="miter" stroke-miterlimit="10" clip-path="url(#b)"/>
+</svg>
