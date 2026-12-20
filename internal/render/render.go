@@ -380,3 +380,35 @@ func clip(s string, n int) string {
 	}
 	return s[:n] + "…"
 }
+
+// Faststart rewrites an MP4 with its index at the front, without
+// re-encoding, so a browser can start playing before it has the whole file.
+func Faststart(ctx context.Context, in, out string) error {
+	if !Available() {
+		return ErrNoFFmpeg
+	}
+	// #nosec G204 -- fixed binary, no shell; temp paths Studio made
+	if b, err := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-nostdin", "-y", "-loglevel", "error", "-i", in, "-map", "0", "-c", "copy", "-movflags", "+faststart", out).CombinedOutput(); err != nil {
+		return fmt.Errorf("couldn't prepare the video for streaming: %s", clip(strings.TrimSpace(string(b)), 200))
+	}
+	return nil
+}
+
+// Poster grabs a JPEG still from a video, about a second in (or the first
+// frame of a shorter clip), at most width pixels wide.
+func Poster(ctx context.Context, in string, width int) ([]byte, error) {
+	if !Available() {
+		return nil, ErrNoFFmpeg
+	}
+	seek := "1"
+	if p, err := ProbeFile(ctx, in); err == nil && p.Seconds < 2 {
+		seek = "0"
+	}
+	// #nosec G204 -- fixed binary, no shell; temp paths Studio made
+	b, err := exec.CommandContext(ctx, "ffmpeg", "-hide_banner", "-nostdin", "-loglevel", "error", "-ss", seek, "-i", in,
+		"-frames:v", "1", "-vf", fmt.Sprintf("scale='min(%d,iw)':-2", width), "-q:v", "4", "-f", "image2", "-c:v", "mjpeg", "pipe:1").Output()
+	if err != nil || len(b) < 100 {
+		return nil, errors.New("couldn't read a frame from the video")
+	}
+	return b, nil
+}

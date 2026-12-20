@@ -223,6 +223,7 @@ var Specs = []Spec{
 		{Key: "asset", Prop: "Asset ID", Kind: Text, Max: 60}, {Key: "file", Prop: "Drive file", Kind: Text, Max: 80},
 		{Key: "cost", Prop: "Cost (USD)", Kind: Number}, {Key: "error", Prop: "Error", Kind: Text, Max: 1000},
 		{Key: "at", Prop: "Time", Kind: Text, Max: 40}, {Key: "created", Prop: "Created", Kind: Date},
+		{Key: "hidden", Prop: "Removed from history", Kind: Checkbox},
 	}},
 	{Key: "prospects", Title: "Prospects", Fields: []Field{
 		{Key: "name", Prop: "Brand", Kind: Title, Max: 160}, {Key: "handle", Prop: "Instagram", Kind: Text, Max: 60},

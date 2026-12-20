@@ -2,6 +2,7 @@ package render
 
 import (
 	"context"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -74,5 +75,27 @@ func TestRender(t *testing.T) {
 	}
 	if last < .9 {
 		t.Fatalf("progress %v", last)
+	}
+}
+
+func TestFaststartAndPoster(t *testing.T) {
+	if !Available() {
+		t.Skip("no ffmpeg")
+	}
+	dir := t.TempDir()
+	in, out := filepath.Join(dir, "in.mp4"), filepath.Join(dir, "out.mp4")
+	if b, err := exec.Command("ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "lavfi", "-i", "testsrc2=s=720x1280:r=24:d=3", "-f", "lavfi", "-i", "sine=d=3", "-shortest", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", in).CombinedOutput(); err != nil {
+		t.Fatalf("%v %s", err, b)
+	}
+	if err := Faststart(t.Context(), in, out); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(out)
+	if i, j := strings.Index(string(b[:4096]), "moov"), strings.Index(string(b), "mdat"); i < 0 || i > j {
+		t.Fatalf("moov not before mdat (%d, %d)", i, j)
+	}
+	jpg, err := Poster(t.Context(), out, 320)
+	if err != nil || jpg[0] != 0xFF || jpg[1] != 0xD8 {
+		t.Fatalf("poster %v", err)
 	}
 }
