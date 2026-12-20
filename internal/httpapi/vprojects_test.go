@@ -358,4 +358,23 @@ func TestShotSavedOnce(t *testing.T) {
 	if names := inShots(); len(names) != 2 {
 		t.Fatalf("after clean-up %v", names)
 	}
+
+	// Delete from the history: hidden, video binned, clip asset gone, cost kept.
+	if resp, out := e.do(t, "POST", "/api/vp/shots/"+s2["_id"].(string)+"/remove", map[string]any{"trash": true}, true); resp.StatusCode != 200 || out["trashed"] != true {
+		t.Fatalf("remove %d %v", resp.StatusCode, out)
+	}
+	if names := inShots(); len(names) != 1 {
+		t.Fatalf("after delete %v", names)
+	}
+	_, got := e.do(t, "GET", "/api/vp/"+pid, nil, true)
+	for _, x := range got["shots"].([]any) {
+		if m := x.(map[string]any); m["_id"] == s2["_id"] && (m["hidden"] != true || m["cost"].(float64) == 0) {
+			t.Fatalf("removed shot %v", m)
+		}
+	}
+	for _, x := range got["assets"].([]any) {
+		if x.(map[string]any)["_id"] == s2["asset"] {
+			t.Fatal("clip asset should be gone")
+		}
+	}
 }

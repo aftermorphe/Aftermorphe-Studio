@@ -8,7 +8,31 @@ const { esc, hd, api, toast, pill, fdt, clientNames } = P;
 const $ = s => document.querySelector(s);
 const render = () => P.render();
 const IG = { info: null, err: '', loading: false, confirm: '', busy: '', del: '', deleting: '' };
-const CP = { open: false, id: '', v: {}, lib: null, libFor: null, libErr: '', sel: [], busy: '' };
+const CP = { open: false, id: '', v: {}, lib: null, libFor: null, libErr: '', sel: [], busy: '', src: 'brand' };
+// "All Studio files": browse any folder of the Studio Drive folder for media.
+const FBM = { id: '', data: null, err: '', busy: false, names: {} };
+async function loadFB(id) {
+  FBM.id = id || ''; FBM.busy = true; FBM.err = ''; if (CP.open) renderComposer();
+  try {
+    FBM.data = await api('GET', '/api/media/browse' + (FBM.id ? '?folder=' + encodeURIComponent(FBM.id) : ''));
+    for (const f of FBM.data.files) FBM.names[f.id] = f;
+  } catch (e) { FBM.err = e.message; FBM.data = null; }
+  FBM.busy = false; if (CP.open) renderComposer();
+}
+function tile(f) {
+  const k = CP.sel.indexOf(f.id), vid = (f.mimeType || '').startsWith('video/');
+  return `<button type="button" class="igpk${k >= 0 ? ' on' : ''}" data-ig="pick" data-id="${esc(f.id)}" title="${esc(f.name)}">${vid ? '<span class="igvid">▶ video</span>' : thumb(f.id)}${k >= 0 ? `<em>${k + 1}</em>` : ''}</button>`;
+}
+function filesPicker() {
+  if (FBM.busy && !FBM.data) return '<p class="note">Loading Studio files…</p>';
+  if (FBM.err) return `<p class="note">${esc(FBM.err)}</p>`;
+  const d = FBM.data; if (!d) return '';
+  const crumbs = d.path.map((c, i) => i === d.path.length - 1 ? `<b>${esc(i ? c.name : 'Studio files')}</b>` : `<button type="button" class="lnk" data-ig="fbgo" data-id="${esc(c.id)}">${esc(i ? c.name : 'Studio files')}</button>`).join(' <span aria-hidden="true">›</span> ');
+  const folders = d.folders.map(f => `<button type="button" class="igfold" data-ig="fbgo" data-id="${esc(f.id)}"><span aria-hidden="true">📁</span>${esc(f.name)}</button>`).join('');
+  return `<p class="igcrumbs">${crumbs}${FBM.busy ? ' <span class="note">Loading…</span>' : ''}</p>
+    ${folders ? `<div class="igfolds">${folders}</div>` : ''}
+    ${d.files.length ? `<div class="igpick">${d.files.slice(0, 120).map(tile).join('')}</div>` : `<p class="note">${d.folders.length ? 'Open a folder to see its images and videos.' : 'No images or videos in this folder.'}</p>`}`;
+}
 const EC = { by: {}, media: '', slide: 2, busy: false, msg: '' }; // end card per brand
 const ST = { Idea: 'bg', Drafting: 'sky', Ready: 'lav', Scheduled: 'butter', Publishing: 'peach', Posted: 'sage', Failed: 'pink' };
 const FMT = ['Static', 'Carousel', 'Reel', 'Story'];
@@ -151,6 +175,8 @@ function openComposer(id) {
   CP.as = { busy: '', err: '', review: null, opts: null, sources: [], notes: [], angle: '', search: false, script: '', style: '', voice: AS.voice, sec: 15, audio: null, q: '', hits: null };
   CP.v = p ? Object.assign({}, p) : { title: '', brand: OWN, platform: 'Instagram', format: 'Static', status: 'Drafting', notes: '', date: '', time: '', ai: false, endCard: true };
   CP.sel = ids(CP.v.media);
+  try { CP.src = localStorage.getItem('am-ig-src') === 'files' ? 'files' : 'brand'; } catch (_) { }
+  if (CP.src === 'files' && !FBM.data && !FBM.busy) loadFB(FBM.id);
   const brand = CP.v.brand || OWN;
   if (CP.libFor !== brand) loadLib(brand);
   if (EC.by[brand] === undefined) loadEC(brand);
@@ -169,7 +195,9 @@ function renderComposer() {
   const brands = [OWN, ...clientNames().filter(n => n !== OWN)];
   const lib = CP.lib === null ? '<p class="note">Loading media from Drive…</p>' : CP.libErr ? `<p class="note">${esc(CP.libErr)}</p>` : !CP.lib.length ? `<p class="note">No images or videos in ${esc(CP.libFor)}’s folders yet. Generate some, or upload them on the client’s project page.</p>` :
     `<div class="igpick">${libOrder().slice(0, 60).map(f => { const k = CP.sel.indexOf(f.id); const vid = (f.mimeType || '').startsWith('video/'); return `<button type="button" class="igpk${k >= 0 ? ' on' : ''}${CP.as && CP.as.hits && CP.as.hits.includes(f.id) ? ' hit' : ''}" data-ig="pick" data-id="${esc(f.id)}" title="${esc(f.name)}">${vid ? '<span class="igvid">▶ video</span>' : thumb(f.id)}${k >= 0 ? `<em>${k + 1}</em>` : ''}</button>`; }).join('')}</div>`;
-  const extra = CP.sel.filter(id => !(CP.lib || []).some(f => f.id === id));
+  const extra = CP.sel.filter(id => !(CP.lib || []).some(f => f.id === id) && !FBM.names[id]);
+  const srcSw = `<div class="sseg igsrc" role="group" aria-label="Pick media from"><button type="button" data-ig="src" data-v="brand" aria-pressed="${CP.src === 'brand'}">${esc(v.brand || OWN)}’s folders</button><button type="button" data-ig="src" data-v="files" aria-pressed="${CP.src === 'files'}">All Studio files</button></div>`;
+  const chosen = CP.sel.length ? `<div class="igchosen" aria-label="Selected media, in order">${CP.sel.map((id, i) => { const f = (CP.lib || []).find(x => x.id === id) || FBM.names[id] || {}; const vid = (f.mimeType || '').startsWith('video/'); return `<button type="button" class="igpk on sm" data-ig="pick" data-id="${esc(id)}" title="Remove ${esc(f.name || '')}">${vid ? '<span class="igvid">▶</span>' : thumb(id)}<em>${i + 1}</em></button>`; }).join('')}</div>` : '';
   const fmtHint = CP.sel.length > 1 ? 'Carousel' : '';
   $('#sform').innerHTML = `<h3>${CP.id ? 'Edit post' : 'New Instagram post'}</h3>
     <div class="dform">
@@ -181,7 +209,7 @@ function renderComposer() {
       ${(() => { const ec = EC.by[v.brand || OWN]; const off = v.format === 'Reel' || v.format === 'Story'; return `<label class="full">End card<span class="igeccp">${ec && ec.set ? thumb(ec.id, 'igecmini') : ''}<input type="checkbox" data-cp="endCard"${v.endCard ? ' checked' : ''}${ec && ec.set && !off ? '' : ' disabled'} style="width:20px;height:20px"> ${ec === undefined ? 'Checking…' : !ec.set ? 'This brand has no end card yet (set one on the Instagram page)' : off ? 'Not added to reels or stories' : 'Add the end card as the last slide when it’s published'}</span></label>`; })()}
       <label>Date<input type="date" data-cp="date" value="${esc(v.date || '')}"></label>
       <label>Time (India)<input type="time" data-cp="time" value="${esc(v.time || '')}"></label>
-      <div class="full"><b style="font-size:13px">Media</b> <span class="note">${CP.sel.length ? CP.sel.length + ' selected · tap to add or remove, in order' : 'Pick up to 10 images (carousel) or one video (reel)'}</span>${AS.enabled ? `<div class="asfind"><input type="search" data-as-f="q" value="${esc(CP.as.q)}" placeholder="Find an image by what’s in it, e.g. sprinter on a blue track" aria-label="Find images by description"><button type="button" class="sbtn ghost sm2" data-as="search"${CP.as.busy ? ' disabled' : ''}>${CP.as.busy === 'search' ? 'Finding…' : 'Find'}</button>${CP.as.hits ? `<button type="button" class="sbtn ghost sm2" data-as="clear">Clear</button><span class="note">${CP.as.hits.length ? CP.as.hits.length + ' match' + (CP.as.hits.length === 1 ? '' : 'es') + ', shown first' : 'No matches among images made in Generate'}</span>` : ''}</div>` : ''}${lib}${extra.length ? `<p class="note">Also attached: ${extra.length} file${extra.length === 1 ? '' : 's'} from elsewhere in Drive.</p>` : ''}</div>
+      <div class="full"><b style="font-size:13px">Media</b> <span class="note">${CP.sel.length ? CP.sel.length + ' selected · tap to add or remove, in order' : 'Pick up to 10 images (carousel) or one video (reel)'}</span>${AS.enabled ? `<div class="asfind"><input type="search" data-as-f="q" value="${esc(CP.as.q)}" placeholder="Find an image by what’s in it, e.g. sprinter on a blue track" aria-label="Find images by description"><button type="button" class="sbtn ghost sm2" data-as="search"${CP.as.busy ? ' disabled' : ''}>${CP.as.busy === 'search' ? 'Finding…' : 'Find'}</button>${CP.as.hits ? `<button type="button" class="sbtn ghost sm2" data-as="clear">Clear</button><span class="note">${CP.as.hits.length ? CP.as.hits.length + ' match' + (CP.as.hits.length === 1 ? '' : 'es') + ', shown first' : 'No matches among images made in Generate'}</span>` : ''}</div>` : ''}${chosen}${srcSw}${CP.src === 'files' ? filesPicker() : lib}${extra.length ? `<p class="note">Also attached: ${extra.length} file${extra.length === 1 ? '' : 's'} from elsewhere in Drive.</p>` : ''}</div>
       ${assistPanel()}
     </div>
     <p class="smsg" id="cpmsg"></p>
@@ -237,6 +265,8 @@ document.addEventListener('click', e => {
       .then(r => { EC.by[OWN] = r; toast('End card saved to Drive.'); })
       .catch(err => { EC.msg = err.message; }).finally(() => { EC.busy = false; render(); });
   }
+  if (a === 'src') { CP.src = b.dataset.v; try { localStorage.setItem('am-ig-src', CP.src); } catch (_) { } if (CP.src === 'files' && !FBM.data && !FBM.busy) loadFB(FBM.id); return renderComposer(); }
+  if (a === 'fbgo') return loadFB(b.dataset.id);
   if (a === 'pick') {
     const id = b.dataset.id, k = CP.sel.indexOf(id);
     if (k >= 0) CP.sel.splice(k, 1); else if (CP.sel.length < 10) CP.sel.push(id); else return cpmsg('At most 10.');

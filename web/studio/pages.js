@@ -349,11 +349,17 @@ function pConn() {
 
 const fsize = b => { b = +b || 0; return b > 1048576 ? (b / 1048576).toFixed(1) + ' MB' : b > 1024 ? Math.round(b / 1024) + ' KB' : b ? b + ' B' : ''; };
 // Files: a folder browser for the "Aftermorphe Studio" Drive folder.
-const FB = { id: '', data: null, q: '', newDir: false, dirName: '', tidy: null };
+const FB = { id: '', data: null, q: '', newDir: false, dirName: '', tidy: null, menu: '', ren: '' };
+let fbSeq = 0;
 async function loadFiles(id) {
   if (id !== undefined) FB.id = id;
-  try { FB.data = await api('GET', '/api/google/browse' + (FB.id ? '?folder=' + encodeURIComponent(FB.id) : '')); G.files = FB.data.items; }
-  catch (e) { FB.data = { error: e.message, path: [], items: [] }; }
+  const seq = ++fbSeq, want = FB.id; // only the latest request may fill the page
+  FB.loading = true;
+  let data;
+  try { data = await api('GET', '/api/google/browse' + (want ? '?folder=' + encodeURIComponent(want) : '')); }
+  catch (e) { data = { error: e.message, path: [], items: [] }; }
+  if (seq !== fbSeq) return;
+  FB.loading = false; FB.data = data; if (data.items && !data.error) G.files = data.items;
   if (page === 'files') render();
 }
 const FOLDER_ICON = '<span class="ctile fbdir" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M3.5 7.5A2 2 0 0 1 5.5 5.5h4l2 2h7a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/></svg></span>';
@@ -361,20 +367,28 @@ const kindOf = f => { const m = f.mimeType || '', n = (f.name || '').toLowerCase
 const FTINT = { Image: 'pink', Video: 'lav', Audio: 'butter', Sheet: 'sage', Deck: 'peach', Data: 'sky', PDF: 'peach', File: 'sky' };
 function pFiles() {
   if (!G.connected) return hd('Studio', 'files', '') + gNeed('Files');
-  if (!FB.data) { loadFiles(); return hd('Studio', 'files', 'Loading from Drive…'); }
+  if (!FB.data) { if (!FB.loading) loadFiles(); return hd('Studio', 'files', 'Loading from Drive…'); }
   const d = FB.data;
   if (d.error) return hd('Studio', 'files', '') + `<div class="spanel"><p>${esc(d.error)}</p><button type="button" class="sbtn" data-pa="fb-go" data-id="">Back to the top</button></div>`;
   const items = d.items || [], dirs = items.filter(f => kindOf(f) === 'Folder'), files = items.filter(f => kindOf(f) !== 'Folder');
   const atTop = d.path.length <= 1;
-  const crumbs = `<nav class="fbpath" aria-label="Folder">${d.path.map((c, i) => i === d.path.length - 1 ? `<b aria-current="page">${esc(i ? c.name : 'Studio files')}</b>` : `<button type="button" class="lnk" data-pa="fb-go" data-id="${esc(i ? c.id : '')}">${esc(i ? c.name : 'Studio files')}</button><span aria-hidden="true">›</span>`).join('')}</nav>`;
+  const parent = d.path.length > 1 ? d.path[d.path.length - 2] : null;
+  const upBtn = parent ? `<button type="button" class="fbup" data-pa="fb-go" data-id="${esc(d.path.length > 2 ? parent.id : '')}" aria-label="Up to ${esc(d.path.length > 2 ? parent.name : 'Studio files')}" title="Up to ${esc(d.path.length > 2 ? parent.name : 'Studio files')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>` : '';
+  const crumbs = `<nav class="fbpath" aria-label="Folder">${upBtn}${d.path.map((c, i) => i === d.path.length - 1 ? `<b aria-current="page">${esc(i ? c.name : 'Studio files')}</b>` : `<button type="button" class="lnk" data-pa="fb-go" data-id="${esc(i ? c.id : '')}">${esc(i ? c.name : 'Studio files')}</button><span aria-hidden="true">›</span>`).join('')}</nav>`;
   const up = `<label class="sbtn${G.uploading ? ' busy' : ''}">${G.uploading ? 'Uploading…' : '+ Upload'}<input type="file" multiple hidden data-pa="upload"${G.uploading ? ' disabled' : ''}></label>`;
   const acts = `<button type="button" class="sbtn ghost" data-pa="fb-new">+ New folder</button><button type="button" class="sbtn ghost" data-pa="files-refresh">Refresh</button>` + up;
   const q = FB.q.trim().toLowerCase(), hit = f => !q || f.name.toLowerCase().includes(q);
+  const locked = d.locked || {};
+  const menu = f => { const why = locked[f.id];
+    return `<span class="fbmorew"><button type="button" class="fbmore" data-pa="fb-menu" data-id="${esc(f.id)}" aria-haspopup="menu" aria-expanded="${FB.menu === f.id}" aria-label="More for ${esc(f.name)}"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>${FB.menu === f.id ? `<span class="fbmenu" role="menu">
+      <button type="button" role="menuitem" data-pa="fb-ren" data-id="${esc(f.id)}"${why ? ` disabled title="${esc(why)}"` : ''}>Rename${why ? `<small>${esc(why)}</small>` : ''}</button>
+      ${f.webViewLink ? `<a role="menuitem" href="${esc(f.webViewLink)}" target="_blank" rel="noopener">Open in Drive ↗</a>` : ''}</span>` : ''}</span>`; };
   const row = f => { const k = kindOf(f), dir = k === 'Folder';
+    if (dir && FB.ren === f.id) return `<div class="fbrow dir fbrenrow">${FOLDER_ICON}<input class="fbrenin" id="fbRen" data-fbren="${esc(f.id)}" value="${esc(f.name)}" maxlength="120" aria-label="New name for ${esc(f.name)}"><span class="fbrenacts"><button type="button" class="sbtn sm2" data-pa="fb-ren-save" data-id="${esc(f.id)}">Save</button><button type="button" class="sbtn ghost sm2" data-pa="fb-ren-cancel">Cancel</button></span></div>`;
     return `<div class="fbrow${dir ? ' dir' : ''}" data-q="${esc(f.name.toLowerCase())}"${hit(f) ? '' : ' hidden'}>${dir ? `<button type="button" class="fbopen" data-pa="fb-go" data-id="${esc(f.id)}">` : `<a class="fbopen" href="${esc(f.webViewLink)}" target="_blank" rel="noopener">`}
       ${dir ? FOLDER_ICON : f.thumbnailLink && k === 'Image' ? `<span class="ctile fbthumb" aria-hidden="true"><img src="${esc(f.thumbnailLink)}" alt="" loading="lazy" referrerpolicy="no-referrer"></span>` : `<span class="ctile" style="background:var(--${FTINT[k]})" aria-hidden="true">${esc(k.slice(0, 2).toUpperCase())}</span>`}
       <span class="cmain"><b>${esc(f.name)}</b><span class="csub">${dir ? 'Folder' : esc(k) + (f.size ? ' · ' + fsize(f.size) : '')} · ${esc(new Date(f.modifiedTime).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }))}</span></span>${dir ? '</button>' : '</a>'}
-      ${atTop && dir ? '<span></span>' : `<button type="button" class="sm fbdel" data-pa="file-del" data-id="${esc(f.id)}" aria-label="Delete ${esc(f.name)}">${G.delId === f.id ? 'Confirm' : 'Delete'}</button>`}</div>`; };
+      <span class="fbtail">${atTop && dir ? '' : `<button type="button" class="sm fbdel" data-pa="file-del" data-id="${esc(f.id)}" aria-label="Delete ${esc(f.name)}">${G.delId === f.id ? 'Confirm' : 'Delete'}</button>`}${dir ? menu(f) : ''}</span></div>`; };
   const tidy = atTop && d.loose ? `<div class="spanel pjsetup"><div><h2>${d.loose} loose file${d.loose === 1 ? '' : 's'} at the top</h2><p style="margin:0;max-width:70ch">Move them into their brand’s folders: audits into <b>06 Audits</b>, decks into <b>05 Decks &amp; docs</b>, sheets into <b>07 Exports</b>, images into <b>02 Images</b>.</p></div><button type="button" class="sbtn" data-pa="fb-tidy"${FB.tidy === 'busy' ? ' disabled' : ''}>${FB.tidy === 'busy' ? 'Tidying…' : 'Tidy up'}</button></div>` : '';
   const newDir = FB.newDir ? `<div class="spanel fbnew"><label class="ivf"><span>New folder in ${esc(atTop ? 'Studio files' : d.folder.name)}</span><input id="fbName" data-pa-in="dirName" value="${esc(FB.dirName)}" placeholder="e.g. Reels — January"></label><button type="button" class="sbtn" data-pa="fb-make">Create</button><button type="button" class="sbtn ghost" data-pa="fb-new">Cancel</button></div>` : '';
   const help = atTop ? `<p class="note">Each brand has its own folder: <b>Aftermorphe</b> for our own work, <b>Clients</b> and <b>Prospects</b> for everyone else. Inside, Studio makes 01 Brand assets, 02 Images, 03 Videos, 04 Audio, 05 Decks &amp; docs, 06 Audits and 07 Exports the first time something needs them. Files uploaded here at the top go to Aftermorphe’s folder for their type.</p>` : '';
@@ -383,6 +397,27 @@ function pFiles() {
     `<div class="drop" id="drop">Drop files here to upload to ${esc(atTop ? 'Aftermorphe’s folders' : d.folder.name)}</div>` +
     (items.length ? `${dirs.length ? `<section class="cgroup"><h2 class="ch">Folders <small>${dirs.length}</small></h2><div class="clist">${dirs.map(row).join('')}</div></section>` : ''}${files.length ? `<section class="cgroup"><h2 class="ch">Files <small>${files.length}</small></h2><div class="clist">${files.map(row).join('')}</div></section>` : ''}` : '<div class="spanel"><p class="sempty">This folder is empty.</p></div>') + help;
 }
+async function renameFolder(id) {
+  const i = $('#fbRen'); const name = ((i && i.value) || '').trim();
+  if (!name) return toast('Give the folder a name.');
+  const it = ((FB.data && FB.data.items) || []).find(f => f.id === id);
+  if (it && it.name === name) { FB.ren = ''; return render(); }
+  try {
+    const f = await api('POST', '/api/google/folders/' + encodeURIComponent(id) + '/rename', { name });
+    if (it) it.name = f.name || name;
+    FB.ren = ''; toast('Renamed to ' + (f.name || name) + '.'); render();
+  } catch (e) { toast(e.message); }
+}
+// Enter saves a rename, Escape cancels; clicking elsewhere closes a ⋯ menu.
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && FB.menu) { FB.menu = ''; return render(); }
+  const t = e.target; if (!t || !t.dataset || !t.dataset.fbren) return;
+  if (e.key === 'Enter') { e.preventDefault(); renameFolder(t.dataset.fbren); }
+  if (e.key === 'Escape') { FB.ren = ''; render(); }
+});
+document.addEventListener('click', e => {
+  if (FB.menu && !e.target.closest('.fbmorew')) { FB.menu = ''; render(); }
+}, true);
 async function uploadFiles(list) {
   if (!list || !list.length || G.uploading) return;
   const fd = new FormData(); let big = '';
@@ -598,7 +633,11 @@ document.addEventListener('click', e => {
     PR_UI.del = ''; PR_UI.menu = ''; return api('DELETE', '/api/c/prices/' + encodeURIComponent(id)).then(() => { D.prices = D.prices.filter(p => p._id !== id); toast('Deleted. It leaves the site within a minute.'); render(); }).catch(err => toast(err.message));
   }
   if (a === 'files-refresh') { FB.data = null; return render(); }
-  if (a === 'fb-go') { FB.q = ''; FB.newDir = false; FB.data = null; render(); return loadFiles(b.dataset.id || ''); }
+  if (a === 'fb-menu') { FB.menu = FB.menu === b.dataset.id ? '' : b.dataset.id; return render(); }
+  if (a === 'fb-ren') { FB.menu = ''; FB.ren = b.dataset.id; render(); const i = $('#fbRen'); if (i) { i.focus(); i.select(); } return; }
+  if (a === 'fb-ren-cancel') { FB.ren = ''; return render(); }
+  if (a === 'fb-ren-save') return renameFolder(b.dataset.id);
+  if (a === 'fb-go') { FB.menu = ''; FB.ren = ''; FB.q = ''; FB.newDir = false; FB.data = null; FB.id = b.dataset.id || ''; const p = loadFiles(FB.id); render(); return p; }
   if (a === 'fb-new') { FB.newDir = !FB.newDir; FB.dirName = ''; render(); const n = $('#fbName'); if (n) n.focus(); return; }
   if (a === 'fb-make') { const name = (($('#fbName') || {}).value || '').trim(); if (!name) return toast('Give the folder a name.'); return api('POST', '/api/google/folders', { parent: FB.data.folder.id, name }).then(() => { FB.newDir = false; toast('Folder created.'); loadFiles(); }).catch(err => toast(err.message)); }
   if (a === 'fb-tidy') { FB.tidy = 'busy'; render(); return api('POST', '/api/google/tidy').then(r => { toast(`Moved ${r.moved.length} file${r.moved.length === 1 ? '' : 's'} into their folders.${r.failed.length ? ' Couldn’t move ' + r.failed.length + '.' : ''}`); }).catch(err => toast(err.message)).finally(() => { FB.tidy = null; loadFiles(); }); }

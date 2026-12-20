@@ -1031,6 +1031,14 @@ func (c *Client) Move(ctx context.Context, id, from, to string) error {
 	return c.callJSON(ctx, http.MethodPatch, c.DriveURL+"/files/"+url.PathEscape(id)+"?"+q.Encode(), map[string]any{}, nil)
 }
 
+// Rename gives a file or folder a new name.
+func (c *Client) Rename(ctx context.Context, id, name string) (File, error) {
+	c.init()
+	var f File
+	err := c.callJSON(ctx, http.MethodPatch, c.DriveURL+"/files/"+url.PathEscape(id)+"?fields="+fileFields, map[string]any{"name": name}, &f)
+	return f, err
+}
+
 // ExportSheetTo makes a Google Sheet with rows in a folder Studio created.
 func (c *Client) ExportSheetTo(ctx context.Context, folder, title string, rows [][]any) (File, error) {
 	c.init()
