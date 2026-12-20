@@ -54,3 +54,30 @@ func TestFilesBrowseAndTidy(t *testing.T) {
 		t.Fatalf("outside folder: %d", resp.StatusCode)
 	}
 }
+
+// TestMediaBrowse: the post editor can pick images and videos from any
+// folder in the Studio folder, and nothing outside it.
+func TestMediaBrowse(t *testing.T) {
+	e, fd, _, _ := igEnv(t)
+	root := fd.add("Aftermorphe Studio", google.FolderMime, []string{"root"}, nil)
+	sheets := fd.add("AI Character Sheets", google.FolderMime, []string{root.ID}, nil)
+	pic := fd.add("maya sheet.jpg", "image/jpeg", []string{sheets.ID}, testJPG)
+	fd.add("reel.mp4", "video/mp4", []string{sheets.ID}, []byte("MP4"))
+	fd.add("notes.pdf", "application/pdf", []string{sheets.ID}, []byte("%PDF"))
+	outside := fd.add("Private", google.FolderMime, []string{"root"}, nil)
+
+	_, top := e.do(t, "GET", "/api/media/browse", nil, true)
+	if len(top["folders"].([]any)) != 1 || len(top["files"].([]any)) != 0 {
+		t.Fatalf("top: %v", top)
+	}
+	_, in := e.do(t, "GET", "/api/media/browse?folder="+sheets.ID, nil, true)
+	if len(in["files"].([]any)) != 2 || len(in["path"].([]any)) != 2 {
+		t.Fatalf("folder: %v", in)
+	}
+	if resp, _ := e.do(t, "GET", "/api/images/thumb/"+pic.ID, nil, true); resp.StatusCode != 200 {
+		t.Fatalf("thumbnail of a browsed file: %d", resp.StatusCode)
+	}
+	if resp, _ := e.do(t, "GET", "/api/media/browse?folder="+outside.ID, nil, true); resp.StatusCode != 404 {
+		t.Fatalf("outside the Studio folder: %d", resp.StatusCode)
+	}
+}

@@ -518,6 +518,47 @@ func (s *server) mediaLibrary(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"area": area, "files": list})
 }
 
+// mediaBrowse lets the post editor pick media from anywhere in the
+// "Aftermorphe Studio" Drive folder, not only the brand's own folders: the
+// subfolders and the images and videos of one folder.
+// GET /api/media/browse?folder=<id> (default: the Studio folder itself).
+func (s *server) mediaBrowse(w http.ResponseWriter, r *http.Request) {
+	if !s.needGoogle(w) {
+		return
+	}
+	ctx := r.Context()
+	id := r.URL.Query().Get("folder")
+	if id == "" {
+		root, err := s.Google.RootFolder(ctx)
+		if err != nil {
+			s.googleErr(w, err)
+			return
+		}
+		id = root
+	}
+	path, err := s.studioPath(ctx, id) // refuses anything outside the Studio folder
+	if err != nil {
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	}
+	items, err := s.Google.Children(ctx, id)
+	if err != nil {
+		s.googleErr(w, err)
+		return
+	}
+	folders, files := []google.File{}, []google.File{}
+	for _, f := range items {
+		switch {
+		case f.MimeType == google.FolderMime:
+			folders = append(folders, f)
+		case strings.HasPrefix(f.MimeType, "image/") || strings.HasPrefix(f.MimeType, "video/"):
+			s.assets.add(f.ID) // thumbnails allowed
+			files = append(files, f)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"path": path, "folders": folders, "files": files})
+}
+
 // postSummary describes a post for Claude.
 func postSummary(rec coll.Rec) map[string]any {
 	at, _ := dueAt(rec)

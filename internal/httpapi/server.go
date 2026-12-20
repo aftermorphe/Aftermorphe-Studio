@@ -255,6 +255,7 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("POST /api/instagram/endcard", s.endCardImport)
 	api.HandleFunc("POST /api/posts/{id}/publish", s.postPublish)
 	api.HandleFunc("GET /api/media", s.mediaLibrary)
+	api.HandleFunc("GET /api/media/browse", s.mediaBrowse)
 	api.HandleFunc("GET /api/integrations", s.keysList)
 	api.HandleFunc("PUT /api/integrations/{id}", s.keysSet)
 	api.HandleFunc("DELETE /api/integrations/{id}", s.keysClear)
