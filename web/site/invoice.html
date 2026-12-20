@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta name="referrer" content="no-referrer">
-<link rel="icon" href="/assets/aftermorphe-mark.svg" type="image/svg+xml">
+<link rel="icon" href="/assets/aftermorphe-mark-v2.svg" type="image/svg+xml">
 <title>Invoice — Aftermorphe</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -32,7 +32,7 @@ body{margin:0;background:#141312;color:#F3EFE7;font:15px/1.5 Inter,system-ui,san
 <div class="bar" id="bar" hidden><p id="who"></p><div class="acts" id="acts"></div></div>
 <p class="paynote" id="paynote" hidden role="status"></p>
 <main class="wrap" id="doc"><p class="msg">Loading…</p></main>
-<script src="/assets/invoice-doc.js"></script>
+<script src="/assets/invoice-doc.js?v=2"></script>
 <script>
 (async () => {
   const [, , id, sig] = location.pathname.split('/');
@@ -84,7 +84,7 @@ body{margin:0;background:#141312;color:#F3EFE7;font:15px/1.5 Inter,system-ui,san
       await loadCheckout();
       const rzp = new window.Razorpay({
         key: o.key, order_id: o.order, amount: o.amount, currency: o.currency, name: o.name, description: o.description,
-        image: location.origin + '/assets/aftermorphe-mark.svg', prefill: o.prefill, theme: { color: '#141312' },
+        image: location.origin + '/assets/aftermorphe-mark-v2.svg', prefill: o.prefill, theme: { color: '#141312' },
         handler: async resp => {
           say('Confirming your payment…');
           try { const v = await fetch(api + '/paid', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(resp) }); const m = await v.json(); if (!v.ok) throw new Error(m.error); say('Payment received. Thank you! A receipt is on its way from Razorpay.', 'ok'); }
