@@ -80,7 +80,7 @@ function pProject() {
     const shown = PJ.filter === 'all' ? all : all.filter(f => f._folder === PJ.filter);
     const cur = d.folders.find(f => f.key === PJ.filter);
     body += `<div class="spanel"><div class="pjbar"><div class="pjchips" role="group" aria-label="Folder">${chips.map(([k, l, n]) => `<button type="button" data-pj="filter" data-k="${k}" aria-pressed="${PJ.filter === k}">${esc(l)} <span>${n}</span></button>`).join('')}</div>
-      <div class="pjup"><label class="note" for="pjUp">Upload to</label><select id="pjUp" data-pj-up>${d.folders.map(f => `<option value="${f.key}"${PJ.up === f.key ? ' selected' : ''}>${esc(SHORT[f.key])}</option>`).join('')}</select><label class="sbtn${PJ.uploading ? ' busy' : ''}">${PJ.uploading ? 'Uploading…' : '+ Upload'}<input type="file" multiple hidden data-pj="upload"${PJ.uploading ? ' disabled' : ''}></label>${cur && cur.link ? `<a class="sbtn ghost" href="${esc(cur.link)}" target="_blank" rel="noopener">Folder ↗</a>` : ''}</div></div>
+      <div class="pjup"><label class="note" for="pjUp">Upload to</label><select id="pjUp" data-pj-up>${d.folders.map(f => `<option value="${f.key}"${PJ.up === f.key ? ' selected' : ''}>${esc(SHORT[f.key])}</option>`).join('')}</select><label class="sbtn${PJ.uploading ? ' busy' : ''}">${PJ.uploading ? esc(String(PJ.uploading)) : '+ Upload'}<input type="file" multiple hidden data-pj="upload"${PJ.uploading ? ' disabled' : ''}></label>${cur && cur.link ? `<a class="sbtn ghost" href="${esc(cur.link)}" target="_blank" rel="noopener">Folder ↗</a>` : ''}</div></div>
       <div class="drop small" id="pjdrop">Drop files here to upload to ${esc(SHORT[PJ.up])}</div>
       ${shown.length ? `<div class="pjgrid">${shown.slice(0, 120).map(assetCard).join('')}</div>${shown.length > 120 ? `<p class="note">Showing the newest 120. Open the folder in Drive for the rest.</p>` : ''}` : `<p class="sempty">${PJ.filter === 'all' ? 'No files yet. Upload brand assets, or generate images for this client.' : 'Nothing in ' + esc(SHORT[PJ.filter]) + ' yet.'}</p>`}</div>`;
   }
@@ -91,19 +91,20 @@ function pProject() {
 
 async function uploadTo(list) {
   if (!list || !list.length || PJ.uploading) return;
-  const fd = new FormData(); let big = '';
-  [...list].forEach(f => { if (f.size > 25 * 1048576) big = f.name; else fd.append('file', f, f.name); });
-  if (big) return toast(big + ' is over 25 MB.');
-  PJ.uploading = true; render();
+  list = [...list];
+  const big = list.find(f => f.size > 2 * 1024 * 1048576); if (big) return toast(big.name + ' is over 2 GB.');
+  let done = 0;
   try {
-    const r = await fetch('/api/clients/' + encodeURIComponent(PJ.id) + '/files?folder=' + PJ.up, { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Studio': '1' } });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || 'Upload failed');
-    toast(`Uploaded ${d.length} file${d.length === 1 ? '' : 's'} to ${SHORT[PJ.up]}.`);
-    PJ.uploading = false; PJ.filter = PJ.up;
-    return loadProject(PJ.id);
+    for (const f of list) {
+      const label = pct => `Uploading ${list.length > 1 ? (done + 1) + ' of ' + list.length + ' · ' : ''}${pct}%`;
+      PJ.uploading = label(0); render();
+      await P.bigUpload(f, { target: 'client', client: PJ.id, key: PJ.up }, pct => { if (PJ.uploading !== label(pct)) { PJ.uploading = label(pct); render(); } });
+      done++;
+    }
   } catch (e) { toast(e.message); }
-  PJ.uploading = false; render();
+  PJ.uploading = false;
+  if (done) { toast(`Uploaded ${done} file${done === 1 ? '' : 's'} to ${SHORT[PJ.up]}.`); PJ.filter = PJ.up; return loadProject(PJ.id); }
+  render();
 }
 
 // ---------- integrations ----------

@@ -87,6 +87,40 @@ async function api(method, path, body) {
   return data;
 }
 
+// Uploads one file to Drive in pieces through Studio (any size up to 2 GB):
+// meta says where it goes ({ target: 'files' | 'client' | 'vp', … }).
+// onPct(0–100) reports progress. A dropped piece is sent again (3 tries),
+// after asking Studio where to carry on from. Resolves to Studio's answer
+// for the finished file ({ file } or { asset }).
+const MAX_UPLOAD = 2 * 1024 * 1048576;
+async function bigUpload(file, meta, onPct) {
+  if (file.size > MAX_UPLOAD) throw new Error(file.name + ' is over 2 GB.');
+  const st = await api('POST', '/api/uploads', Object.assign({}, meta, { name: file.name, mime: file.type || '', size: file.size }));
+  const hdr = { 'X-Studio': '1', 'X-Upload-Ticket': st.ticket };
+  const step = async (method, url, body) => {
+    const r = await fetch(url, { method, credentials: 'same-origin', headers: hdr, body });
+    if (r.status === 401) { location.href = '/studio/login'; throw new Error('signed out'); }
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) { const e = new Error(d.error || 'Upload failed (' + r.status + ')'); e.status = r.status; throw e; }
+    return d;
+  };
+  let off = 0, tries = 0;
+  for (;;) {
+    if (onPct) onPct(Math.floor(off / file.size * 100));
+    let d;
+    try {
+      d = await step('PUT', '/api/uploads/chunk?offset=' + off, file.slice(off, off + st.chunk));
+      tries = 0;
+    } catch (e) {
+      if (e.message === 'signed out' || ++tries > 3 || (e.status && e.status < 500 && e.status !== 400 && e.status !== 408 && e.status !== 429)) throw e;
+      await new Promise(res => setTimeout(res, 1500 * tries));
+      try { d = await step('POST', '/api/uploads/status'); } catch (_) { continue; }
+    }
+    if (d.done) { if (onPct) onPct(100); return d; }
+    off = d.next;
+  }
+}
+
 async function load(quiet) {
   try {
     if (!Object.keys(SPECS).length) (await api('GET', '/api/specs')).forEach(s => SPECS[s.key] = s);
@@ -375,7 +409,7 @@ function pFiles() {
   const parent = d.path.length > 1 ? d.path[d.path.length - 2] : null;
   const upBtn = parent ? `<button type="button" class="fbup" data-pa="fb-go" data-id="${esc(d.path.length > 2 ? parent.id : '')}" aria-label="Up to ${esc(d.path.length > 2 ? parent.name : 'Studio files')}" title="Up to ${esc(d.path.length > 2 ? parent.name : 'Studio files')}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button>` : '';
   const crumbs = `<nav class="fbpath" aria-label="Folder">${upBtn}${d.path.map((c, i) => i === d.path.length - 1 ? `<b aria-current="page">${esc(i ? c.name : 'Studio files')}</b>` : `<button type="button" class="lnk" data-pa="fb-go" data-id="${esc(i ? c.id : '')}">${esc(i ? c.name : 'Studio files')}</button><span aria-hidden="true">›</span>`).join('')}</nav>`;
-  const up = `<label class="sbtn${G.uploading ? ' busy' : ''}">${G.uploading ? 'Uploading…' : '+ Upload'}<input type="file" multiple hidden data-pa="upload"${G.uploading ? ' disabled' : ''}></label>`;
+  const up = `<label class="sbtn${G.uploading ? ' busy' : ''}">${G.uploading ? esc(String(G.uploading)) : '+ Upload'}<input type="file" multiple hidden data-pa="upload"${G.uploading ? ' disabled' : ''}></label>`;
   const acts = `<button type="button" class="sbtn ghost" data-pa="fb-new">+ New folder</button><button type="button" class="sbtn ghost" data-pa="files-refresh">Refresh</button>` + up;
   const q = FB.q.trim().toLowerCase(), hit = f => !q || f.name.toLowerCase().includes(q);
   const locked = d.locked || {};
@@ -392,7 +426,7 @@ function pFiles() {
   const tidy = atTop && d.loose ? `<div class="spanel pjsetup"><div><h2>${d.loose} loose file${d.loose === 1 ? '' : 's'} at the top</h2><p style="margin:0;max-width:70ch">Move them into their brand’s folders: audits into <b>06 Audits</b>, decks into <b>05 Decks &amp; docs</b>, sheets into <b>07 Exports</b>, images into <b>02 Images</b>.</p></div><button type="button" class="sbtn" data-pa="fb-tidy"${FB.tidy === 'busy' ? ' disabled' : ''}>${FB.tidy === 'busy' ? 'Tidying…' : 'Tidy up'}</button></div>` : '';
   const newDir = FB.newDir ? `<div class="spanel fbnew"><label class="ivf"><span>New folder in ${esc(atTop ? 'Studio files' : d.folder.name)}</span><input id="fbName" data-pa-in="dirName" value="${esc(FB.dirName)}" placeholder="e.g. Reels — January"></label><button type="button" class="sbtn" data-pa="fb-make">Create</button><button type="button" class="sbtn ghost" data-pa="fb-new">Cancel</button></div>` : '';
   const help = atTop ? `<p class="note">Each brand has its own folder: <b>Aftermorphe</b> for our own work, <b>Clients</b> and <b>Prospects</b> for everyone else. Inside, Studio makes 01 Brand assets, 02 Images, 03 Videos, 04 Audio, 05 Decks &amp; docs, 06 Audits and 07 Exports the first time something needs them. Files uploaded here at the top go to Aftermorphe’s folder for their type.</p>` : '';
-  return hd('Studio', 'files', atTop ? 'The “Aftermorphe Studio” folder on Drive, one folder per brand. Up to 25 MB a file.' : `${dirs.length} folder${dirs.length === 1 ? '' : 's'}, ${files.length} file${files.length === 1 ? '' : 's'}`, acts) + crumbs + tidy + newDir +
+  return hd('Studio', 'files', atTop ? 'The “Aftermorphe Studio” folder on Drive, one folder per brand. Up to 2 GB a file.' : `${dirs.length} folder${dirs.length === 1 ? '' : 's'}, ${files.length} file${files.length === 1 ? '' : 's'}`, acts) + crumbs + tidy + newDir +
     `<div class="cbar"><label class="csearch"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4 4"/></svg><input type="search" data-fbq placeholder="Search this folder" value="${esc(FB.q)}" aria-label="Search this folder"></label></div>` +
     `<div class="drop" id="drop">Drop files here to upload to ${esc(atTop ? 'Aftermorphe’s folders' : d.folder.name)}</div>` +
     (items.length ? `${dirs.length ? `<section class="cgroup"><h2 class="ch">Folders <small>${dirs.length}</small></h2><div class="clist">${dirs.map(row).join('')}</div></section>` : ''}${files.length ? `<section class="cgroup"><h2 class="ch">Files <small>${files.length}</small></h2><div class="clist">${files.map(row).join('')}</div></section>` : ''}` : '<div class="spanel"><p class="sempty">This folder is empty.</p></div>') + help;
@@ -420,17 +454,21 @@ document.addEventListener('click', e => {
 }, true);
 async function uploadFiles(list) {
   if (!list || !list.length || G.uploading) return;
-  const fd = new FormData(); let big = '';
-  [...list].forEach(f => { if (f.size > 25 * 1048576) big = f.name; else fd.append('file', f, f.name); });
-  if (big) return toast(big + ' is over 25 MB.');
-  G.uploading = true; render();
+  list = [...list];
+  const big = list.find(f => f.size > MAX_UPLOAD); if (big) return toast(big.name + ' is over 2 GB.');
+  const inFolder = FB.data && FB.data.path && FB.data.path.length > 1, folder = inFolder ? FB.data.folder.id : '';
+  let done = 0;
   try {
-    const r = await fetch('/api/google/files' + (FB.data && FB.data.path && FB.data.path.length > 1 ? '?folder=' + encodeURIComponent(FB.data.folder.id) : ''), { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Studio': '1' } });
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(d.error || 'Upload failed');
-    toast(`Uploaded ${d.length} file${d.length === 1 ? '' : 's'}${FB.data && FB.data.path && FB.data.path.length > 1 ? ' to ' + FB.data.folder.name : ' to Aftermorphe’s folders'}.`);
-    loadFiles();
+    for (const f of list) {
+      G.uploading = `Uploading ${list.length > 1 ? (done + 1) + ' of ' + list.length + ' · ' : ''}0%`; render();
+      await bigUpload(f, { target: 'files', folder }, pct => {
+        const t = `Uploading ${list.length > 1 ? (done + 1) + ' of ' + list.length + ' · ' : ''}${pct}%`;
+        if (G.uploading !== t) { G.uploading = t; render(); }
+      });
+      done++;
+    }
   } catch (e) { toast(e.message); }
+  if (done) { toast(`Uploaded ${done} file${done === 1 ? '' : 's'}${inFolder ? ' to ' + FB.data.folder.name : ' to Aftermorphe’s folders'}.`); loadFiles(); }
   G.uploading = false; render();
 }
 
@@ -699,6 +737,7 @@ function igImg(p) {
   return `<img src="${esc(src)}" alt="" loading="lazy" referrerpolicy="no-referrer"${retry}>`;
 }
 window.AMP = {
+  bigUpload,
   icon, ready: () => loaded || !!loadErr || page === 'leads',
   page: () => page, arg: () => parg, render, refresh: () => { if (page !== 'leads') safeRender(); }, google: () => G.connected, loadGoogle,
   // helpers for create.js (Ask Claude, Skills, Decks)

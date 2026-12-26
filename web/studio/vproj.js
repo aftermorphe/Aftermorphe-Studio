@@ -173,18 +173,17 @@ function assetCard(a) {
 async function uploadFiles(list, kind) {
   list = [...(list || [])]; if (!list.length || VP.uploading) return [];
   const made = [];
-  const big = list.find(f => f.size > 100 * 1048576); if (big) return toast(big.name + ' is over 100 MB.');
+  const big = list.find(f => f.size > 2 * 1024 * 1048576); if (big) return toast(big.name + ' is over 2 GB.');
   let done = 0;
   for (const f of list) {
-    VP.uploading = `Uploading ${done + 1} of ${list.length}…`; render();
-    const fd = new FormData(); fd.append('kind', kind || VP.upKind);
-    if (kind) fd.append('numbered', '1'); // from the prompt bar: @Image1, @Image2…
-    fd.append('file', f, f.name);
+    const label = pct => `Uploading ${list.length > 1 ? (done + 1) + ' of ' + list.length + ' · ' : ''}${pct}%`;
+    VP.uploading = label(0); render();
     try {
-      const r = await fetch('/api/vp/' + enc(VP.id) + '/assets', { method: 'POST', body: fd, credentials: 'same-origin', headers: { 'X-Studio': '1' } });
-      const out = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(out.error || 'Upload failed');
-      VP.data.assets.push(...out); made.push(...out); done++;
+      // from the prompt bar: named @Image1, @Image2…
+      const out = await P.bigUpload(f, { target: 'vp', project: VP.id, kind: kind || VP.upKind, numbered: !!kind },
+        pct => { if (VP.uploading !== label(pct)) { VP.uploading = label(pct); render(); } });
+      if (out.asset) { if (!VP.data.assets.some(a => a._id === out.asset._id)) VP.data.assets.push(out.asset); made.push(out.asset); }
+      done++;
     } catch (e) { toast(e.message); break; }
   }
   VP.uploading = '';

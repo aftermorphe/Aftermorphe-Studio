@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -23,9 +24,17 @@ import (
 // memDrive is an in-memory Drive: folders, files, moves and the token endpoint.
 type memDrive struct {
 	*httptest.Server
-	mu    sync.Mutex
-	n     int
-	items map[string]*driveItem
+	mu       sync.Mutex
+	n        int
+	items    map[string]*driveItem
+	sessions map[string]*upSession // resumable uploads in progress
+}
+
+type upSession struct {
+	Name, Mime string
+	Parents    []string
+	Size       int64
+	Data       []byte
 }
 
 type driveItem struct {
@@ -40,7 +49,7 @@ var (
 )
 
 func newMemDrive(t *testing.T) *memDrive {
-	f := &memDrive{items: map[string]*driveItem{}}
+	f := &memDrive{items: map[string]*driveItem{}, sessions: map[string]*upSession{}}
 	f.Server = httptest.NewServer(http.HandlerFunc(f.serve))
 	t.Cleanup(f.Close)
 	return f
@@ -146,6 +155,41 @@ func (f *memDrive) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		it.Parents = append(ps, add)
 		json.NewEncoder(w).Encode(it.json())
+	case r.Method == http.MethodPost && r.URL.Path == "/upload/files" && r.URL.Query().Get("uploadType") == "resumable":
+		var meta struct {
+			Name    string
+			Parents []string
+		}
+		json.NewDecoder(r.Body).Decode(&meta)
+		size, _ := strconv.ParseInt(r.Header.Get("X-Upload-Content-Length"), 10, 64)
+		id := fmt.Sprintf("up%d", len(f.sessions)+1)
+		f.sessions[id] = &upSession{Name: meta.Name, Mime: r.Header.Get("X-Upload-Content-Type"), Parents: meta.Parents, Size: size}
+		w.Header().Set("Location", f.URL+"/upload/files?uploadType=resumable&upload_id="+id)
+	case r.Method == http.MethodPut && r.URL.Path == "/upload/files":
+		ss := f.sessions[r.URL.Query().Get("upload_id")]
+		if ss == nil {
+			http.Error(w, `{"error":{"message":"no session"}}`, 404)
+			return
+		}
+		data, _ := io.ReadAll(r.Body)
+		cr := r.Header.Get("Content-Range")
+		if !strings.HasPrefix(cr, "bytes */") {
+			var a, b, total int64
+			if _, err := fmt.Sscanf(cr, "bytes %d-%d/%d", &a, &b, &total); err != nil || a != int64(len(ss.Data)) || b-a+1 != int64(len(data)) {
+				http.Error(w, `{"error":{"message":"bad range"}}`, 400)
+				return
+			}
+			ss.Data = append(ss.Data, data...)
+		}
+		if int64(len(ss.Data)) == ss.Size {
+			json.NewEncoder(w).Encode(f.add(ss.Name, ss.Mime, ss.Parents, ss.Data).json())
+			delete(f.sessions, r.URL.Query().Get("upload_id"))
+			return
+		}
+		if len(ss.Data) > 0 {
+			w.Header().Set("Range", fmt.Sprintf("bytes=0-%d", len(ss.Data)-1))
+		}
+		w.WriteHeader(http.StatusPermanentRedirect)
 	case r.Method == http.MethodPost && r.URL.Path == "/upload/files":
 		_, params, _ := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		mr := multipart.NewReader(r.Body, params["boundary"])

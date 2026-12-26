@@ -22,6 +22,7 @@ import (
 	"github.com/aftermorphe/aftermorphe-studio/internal/coll"
 	"github.com/aftermorphe/aftermorphe-studio/internal/eleven"
 	"github.com/aftermorphe/aftermorphe-studio/internal/gemini"
+	"github.com/aftermorphe/aftermorphe-studio/internal/google"
 	"github.com/aftermorphe/aftermorphe-studio/internal/muse"
 	"github.com/aftermorphe/aftermorphe-studio/internal/render"
 )
@@ -559,32 +560,15 @@ func (s *server) vpUpload(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusRequestEntityTooLarge, fname+" is over 100 MB.")
 			return
 		}
-		s.assets.add(f.ID)
-		var name string
-		if fields["numbered"] != "" {
-			// From the prompt bar: named like Image mode's references.
-			name = nextNumbered(assets, map[string]string{"image": "Image", "video": "Video", "audio": "Audio"}[museKind(kind, ctype)])
-		} else {
-			base := fields["name"]
-			if base == "" || len(out) > 0 {
-				base = slugName(fname)
-			}
-			base = strings.TrimPrefix(base, "@")
-			if !muse.ValidName(base) {
-				base = slugName(base)
-			}
-			name = uniqueName(assets, base, "")
-		}
-		rec := coll.Rec{"name": name, "project": str(p["_id"]), "kind": kind, "file": f.ID, "mime": ctype,
-			"note": clipStr(fields["note"], 2000), "source": "Upload", "created": today()}
+		var secs float64
 		if tmp != nil {
 			if pr, err := render.ProbeFile(r.Context(), tmp.Name()); err == nil && pr.Seconds > 0 {
-				rec["seconds"] = float64(int(pr.Seconds*10+.5)) / 10
+				secs = pr.Seconds
 			}
-		} else if secs := parseSeconds(fields["seconds"]); secs > 0 && len(out) == 0 {
-			rec["seconds"] = secs
+		} else if len(out) == 0 {
+			secs = parseSeconds(fields["seconds"])
 		}
-		saved, err := s.Coll.Create(r.Context(), "passets", rec)
+		saved, err := s.vpAddAsset(r.Context(), p, assets, f, kind, ctype, fname, fields, len(out) == 0, secs)
 		if err != nil {
 			s.collErr(w, err)
 			return
@@ -597,6 +581,34 @@ func (s *server) vpUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, out)
+}
+
+// vpAddAsset records a file just saved to Drive as a project asset. first is
+// whether it's the first file of the upload (only that one takes the name
+// typed for it); secs is its length if known.
+func (s *server) vpAddAsset(ctx context.Context, p coll.Rec, assets []coll.Rec, f google.File, kind, ctype, fname string, fields map[string]string, first bool, secs float64) (coll.Rec, error) {
+	s.assets.add(f.ID)
+	var name string
+	if fields["numbered"] != "" {
+		// From the prompt bar: named like Image mode's references.
+		name = nextNumbered(assets, map[string]string{"image": "Image", "video": "Video", "audio": "Audio"}[museKind(kind, ctype)])
+	} else {
+		base := fields["name"]
+		if base == "" || !first {
+			base = slugName(fname)
+		}
+		base = strings.TrimPrefix(base, "@")
+		if !muse.ValidName(base) {
+			base = slugName(base)
+		}
+		name = uniqueName(assets, base, "")
+	}
+	rec := coll.Rec{"name": name, "project": str(p["_id"]), "kind": kind, "file": f.ID, "mime": ctype,
+		"note": clipStr(fields["note"], 2000), "source": "Upload", "created": today()}
+	if secs > 0 {
+		rec["seconds"] = float64(int(secs*10+.5)) / 10
+	}
+	return s.Coll.Create(ctx, "passets", rec)
 }
 
 func kindForArticle(kind string) string {
