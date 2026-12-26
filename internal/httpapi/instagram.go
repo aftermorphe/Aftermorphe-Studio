@@ -45,12 +45,20 @@ func (s *server) mediaSig(id string, exp int64) string {
 }
 
 func (s *server) mediaLink(id string, video bool) string {
-	exp := time.Now().Add(mediaTTL).Unix()
-	ext := "jpg"
+	name := "media.jpg"
 	if video {
-		ext = "mp4"
+		name = "media.mp4"
 	}
-	return strings.TrimRight(s.PublicURL, "/") + "/m/" + strconv.FormatInt(exp, 10) + "/" + url.PathEscape(id) + "/" + s.mediaSig(id, exp) + "/media." + ext
+	return s.mediaLinkNamed(id, name)
+}
+
+// coverName is the file name of a reel cover's link: it's served as a JPEG
+// of at most 8 MB, Instagram's limit for covers.
+const coverName = "cover.jpg"
+
+func (s *server) mediaLinkNamed(id, name string) string {
+	exp := time.Now().Add(mediaTTL).Unix()
+	return strings.TrimRight(s.PublicURL, "/") + "/m/" + strconv.FormatInt(exp, 10) + "/" + url.PathEscape(id) + "/" + s.mediaSig(id, exp) + "/" + name
 }
 
 // publicMedia serves a Drive file to Meta through a signed, expiring link.
@@ -92,6 +100,9 @@ func (s *server) publicMedia(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "not an image Instagram can use", http.StatusUnsupportedMediaType)
 			return
 		}
+	}
+	if r.PathValue("name") == coverName && len(data) > maxCover {
+		data = shrinkJPEG(data, 1920) // a cover is shown at 1080×1920 at most
 	}
 	w.Header().Set("Content-Type", "image/jpeg")
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
@@ -156,6 +167,34 @@ func (s *server) postItems(ctx context.Context, rec coll.Rec) ([]meta.MediaItem,
 		}
 	}
 	return items, nil
+}
+
+// maxCover is Instagram's size limit for a reel cover.
+const maxCover = 8 << 20
+
+// postCover sets a reel's cover from the post: an image from Drive (cover),
+// or a frame of the video (coverAt, seconds in). Other kinds of post have none.
+func (s *server) postCover(ctx context.Context, rec coll.Rec, p *meta.Post) error {
+	if p.Kind() != "reel" {
+		return nil
+	}
+	if ids := mediaIDs(recStr(rec, "cover")); len(ids) > 0 {
+		f, err := s.Google.GetFile(ctx, ids[0])
+		if err != nil {
+			return fmt.Errorf("couldn't open the cover image in Drive: %w", err)
+		}
+		switch f.MimeType {
+		case "image/jpeg", "image/png", "image/gif":
+		default:
+			return fmt.Errorf("the cover %s is %s; use a JPEG or PNG image", f.Name, f.MimeType)
+		}
+		p.CoverURL = s.mediaLinkNamed(ids[0], coverName)
+		return nil
+	}
+	if at, _ := rec["coverAt"].(float64); at > 0 && at < 3600 {
+		p.ThumbOffset = int(at * 1000)
+	}
+	return nil
 }
 
 func (s *server) publishAccount(rec coll.Rec) string {
@@ -225,7 +264,9 @@ func (s *server) publishPost(ctx context.Context, id string) (coll.Rec, error) {
 	items, err := s.postItems(ctx, rec)
 	if err == nil {
 		post.Items = items
-		err = post.Check()
+		if err = post.Check(); err == nil {
+			err = s.postCover(ctx, rec, &post)
+		}
 	}
 	if err != nil {
 		return rec, err // nothing claimed yet: the post stays as it was
@@ -622,4 +663,43 @@ func (s *server) toolListMedia(ctx context.Context, a map[string]any) (any, erro
 		}
 	}
 	return map[string]any{"area": area, "files": list}, nil
+}
+
+// mediaVideo plays a Drive video in Studio (the reel cover picker seeks
+// through it). Only video is served.
+func (s *server) mediaVideo(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if !mediaLine.MatchString(id) || len(id) > 200 {
+		writeErr(w, http.StatusBadRequest, "Not a Drive file.")
+		return
+	}
+	if !s.needGoogle(w) {
+		return
+	}
+	res, err := s.Google.Stream(r.Context(), id, r.Header.Get("Range"))
+	if err != nil {
+		s.googleErr(w, err)
+		return
+	}
+	defer res.Body.Close()
+	ct := res.Header.Get("Content-Type")
+	if !strings.HasPrefix(ct, "video/") {
+		writeErr(w, http.StatusUnsupportedMediaType, "That file isn't a video.")
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", ct)
+	for _, k := range []string{"Content-Length", "Content-Range", "Accept-Ranges", "ETag", "Last-Modified"} {
+		if v := res.Header.Get(k); v != "" {
+			h.Set(k, v)
+		}
+	}
+	if h.Get("Accept-Ranges") == "" {
+		h.Set("Accept-Ranges", "bytes")
+	}
+	h.Set("Cache-Control", "private, max-age=3600")
+	h.Set("X-Content-Type-Options", "nosniff")
+	h.Set("Content-Disposition", "inline")
+	w.WriteHeader(res.StatusCode)
+	_, _ = io.Copy(w, res.Body)
 }

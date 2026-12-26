@@ -119,7 +119,7 @@ func (f *memDrive) serve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		w.Header().Set("Content-Type", it.Mime)
-		w.Write(it.Data)
+		http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(it.Data)) // honours Range, like Drive
 	case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/drive/files/"):
 		it := f.items[strings.TrimPrefix(r.URL.Path, "/drive/files/")]
 		if it == nil {

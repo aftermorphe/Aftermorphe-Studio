@@ -259,6 +259,7 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("POST /api/posts/{id}/publish", s.postPublish)
 	api.HandleFunc("GET /api/media", s.mediaLibrary)
 	api.HandleFunc("GET /api/media/browse", s.mediaBrowse)
+	api.HandleFunc("GET /api/media/video/{id}", s.mediaVideo)
 	api.HandleFunc("GET /api/integrations", s.keysList)
 	api.HandleFunc("PUT /api/integrations/{id}", s.keysSet)
 	api.HandleFunc("DELETE /api/integrations/{id}", s.keysClear)
@@ -530,7 +531,7 @@ func gzipper(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// Streams (image progress) go out uncompressed so each line arrives at once.
 		// Media goes out as stored, so Range requests (seeking a video) work.
-		if !strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/api/vp/media/") || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") || wantsStream(r) {
+		if !strings.HasPrefix(r.URL.Path, "/api/") || strings.HasPrefix(r.URL.Path, "/api/vp/media/") || strings.HasPrefix(r.URL.Path, "/api/media/video/") || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") || wantsStream(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
