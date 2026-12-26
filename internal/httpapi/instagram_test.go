@@ -44,7 +44,7 @@ func newFakeGraph(t *testing.T) *fakeGraph {
 				got[k] = r.PostForm.Get(k)
 			}
 			g.params = append(g.params, got)
-			for _, k := range []string{"image_url", "video_url"} {
+			for _, k := range []string{"image_url", "video_url", "cover_url"} {
 				if u := got[k]; u != "" {
 					res, err := http.Get(g.rewrite(u))
 					if err != nil || res.StatusCode != 200 {
@@ -234,5 +234,67 @@ func TestDueAtAndMediaIDs(t *testing.T) {
 	ids := mediaIDs("https://drive.google.com/file/d/1AbCdEfGhIjKlMnOpQrStUvWx/view?usp=sharing\n\n1ZyXwVuTsRqPoNmLkJiHgFeDc\nhello")
 	if len(ids) != 2 || ids[0] != "1AbCdEfGhIjKlMnOpQrStUvWx" || ids[1] != "1ZyXwVuTsRqPoNmLkJiHgFeDc" {
 		t.Fatalf("mediaIDs: %v", ids)
+	}
+}
+
+func TestReelCover(t *testing.T) {
+	e, fd, g, _ := igEnv(t)
+	root := fd.add("Aftermorphe Studio", google.FolderMime, []string{"root"}, nil)
+	vid := fd.add("reel.mp4", "video/mp4", []string{root.ID}, []byte("fake mp4"))
+	cover := fd.add("cover.png", "image/png", []string{root.ID}, testPNG)
+	publish := func(fields map[string]any) (int, map[string]any) {
+		t.Helper()
+		base := map[string]any{"title": "Reel", "platform": "Instagram", "format": "Reel", "status": "Ready", "notes": "Watch", "media": vid.ID}
+		for k, v := range fields {
+			base[k] = v
+		}
+		_, p := e.do(t, "POST", "/api/c/posts", base, true)
+		resp, out := e.do(t, "POST", "/api/posts/"+p["_id"].(string)+"/publish", nil, true)
+		return resp.StatusCode, out
+	}
+
+	// An image cover: sent as cover_url, which Instagram fetches as a JPEG.
+	if code, out := publish(map[string]any{"cover": "https://drive.google.com/file/d/" + cover.ID + "/view", "coverAt": 4}); code != 200 {
+		t.Fatalf("image cover: %d %v", code, out)
+	}
+	last := g.params[len(g.params)-1]
+	if last["media_type"] != "REELS" || !strings.HasSuffix(last["cover_url"], "/cover.jpg") || last["thumb_offset"] != "" {
+		t.Fatalf("container with an image cover: %v", last)
+	}
+	if g.fetched[len(g.fetched)-1] != "image/jpeg" {
+		t.Fatalf("cover fetched as %v", g.fetched)
+	}
+
+	// A frame of the video: thumb_offset in milliseconds.
+	if code, out := publish(map[string]any{"coverAt": 3.2}); code != 200 {
+		t.Fatalf("frame cover: %d %v", code, out)
+	}
+	if last = g.params[len(g.params)-1]; last["thumb_offset"] != "3200" || last["cover_url"] != "" {
+		t.Fatalf("container with a frame cover: %v", last)
+	}
+
+	// No cover: Instagram picks.
+	publish(nil)
+	if last = g.params[len(g.params)-1]; last["thumb_offset"] != "" || last["cover_url"] != "" {
+		t.Fatalf("container without a cover: %v", last)
+	}
+
+	// A video can't be the cover; nothing is sent.
+	n := len(g.params)
+	if code, out := publish(map[string]any{"cover": vid.ID}); code != 400 || !strings.Contains(out["error"].(string), "JPEG or PNG") {
+		t.Fatalf("video as cover: %d %v", code, out)
+	}
+	if len(g.params) != n {
+		t.Fatal("a post with a bad cover reached Instagram")
+	}
+
+	// The cover picker can play the video, and only video.
+	resp, err := e.c.Get(e.srv.URL + "/api/media/video/" + vid.ID)
+	if err != nil || resp.StatusCode != 200 || resp.Header.Get("Content-Type") != "video/mp4" {
+		t.Fatalf("video preview: %v %v", err, resp)
+	}
+	resp.Body.Close()
+	if resp, _ := e.c.Get(e.srv.URL + "/api/media/video/" + cover.ID); resp.StatusCode != 415 {
+		t.Fatalf("image through the video preview: %d", resp.StatusCode)
 	}
 }

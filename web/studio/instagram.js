@@ -8,7 +8,7 @@ const { esc, hd, api, toast, pill, fdt, clientNames } = P;
 const $ = s => document.querySelector(s);
 const render = () => P.render();
 const IG = { info: null, err: '', loading: false, confirm: '', busy: '', del: '', deleting: '' };
-const CP = { open: false, id: '', v: {}, lib: null, libFor: null, libErr: '', sel: [], busy: '', src: 'brand' };
+const CP = { open: false, id: '', v: {}, lib: null, libFor: null, libErr: '', sel: [], busy: '', src: 'brand', coverPick: false, coverMode: '', coverUp: '' };
 // "All Studio files": browse any folder of the Studio Drive folder for media.
 const FBM = { id: '', data: null, err: '', busy: false, names: {} };
 async function loadFB(id) {
@@ -68,9 +68,9 @@ async function loadIG(fresh) {
 function thumb(id, cls) { return `<img class="${cls || ''}" src="/api/images/thumb/${encodeURIComponent(id)}?w=320" alt="" loading="lazy">`; }
 
 function queueRow(p) {
-  const m = ids(p.media), st = p.status || 'Idea';
+  const m = ids(p.media), st = p.status || 'Idea', cv = ids(p.cover)[0];
   const conf = IG.confirm === p._id, busy = IG.busy === p._id;
-  return `<div class="igrow">${m.length ? `<span class="igthumb">${thumb(m[0])}${m.length > 1 ? `<em>${m.length}</em>` : ''}</span>` : '<span class="igthumb empty">No media</span>'}
+  return `<div class="igrow">${m.length ? `<span class="igthumb">${thumb(cv || m[0])}${m.length > 1 ? `<em>${m.length}</em>` : ''}</span>` : '<span class="igthumb empty">No media</span>'}
     <div class="igmain"><b>${esc(p.title || '(untitled)')}</b><small>${esc([p.format, when(p)].filter(Boolean).join(' · '))}</small>${p.notes ? `<p>${esc(p.notes.slice(0, 160))}${p.notes.length > 160 ? '…' : ''}</p>` : ''}${st === 'Failed' && p.error ? `<p class="igerr">${esc(p.error)}</p>` : ''}</div>
     <div class="igacts">${pill(st, ST[st])}${p.link ? `<a class="sbtn ghost" href="${esc(p.link)}" target="_blank" rel="noopener">View ↗</a>` : ''}${st !== 'Posted' ? `<button type="button" class="sbtn ghost" data-ig="edit" data-id="${esc(p._id)}">Edit</button>${m.length && p.notes ? `<button type="button" class="sbtn${conf ? ' warn' : ''}${busy ? ' busy' : ''}" data-ig="publish" data-id="${esc(p._id)}"${IG.busy ? ' disabled' : ''}>${busy ? 'Publishing…' : conf ? 'Confirm: post publicly' : 'Publish now'}</button>` : ''}` : ''}${st !== 'Publishing' ? `<button type="button" class="sbtn ${IG.del === p._id ? 'warn' : 'ghost igdel'}" data-ig="delete" data-id="${esc(p._id)}"${IG.deleting === p._id || IG.busy === p._id ? ' disabled' : ''} title="Delete this post">${IG.deleting === p._id ? 'Deleting…' : IG.del === p._id ? 'Confirm delete' : 'Delete'}</button>` : ''}</div></div>`;
 }
@@ -169,12 +169,50 @@ function assistPanel() {
     <p class="note asprivacy">Runs on Gemini’s free tier: Google may use what’s sent to improve its products, so keep confidential client material out. Nothing is posted or saved to the caption until you choose.</p></details>`;
 }
 
+// ---------- reel cover ----------
+const driveLink = id => 'https://drive.google.com/file/d/' + id + '/view';
+const fileOf = id => (CP.lib || []).find(x => x.id === id) || FBM.names[id] || {};
+const isVid = id => (fileOf(id).mimeType || '').startsWith('video/');
+// A post goes out as a reel when it's one video (and not a story).
+const isReel = v => v.format !== 'Story' && CP.sel.length === 1 && (v.format === 'Reel' || isVid(CP.sel[0]));
+function coverPanel(v) {
+  if (!isReel(v)) return '';
+  const cov = ids(v.cover)[0], at = +v.coverAt || 0, vid = CP.sel[0];
+  const mode = CP.coverMode || (cov ? 'image' : 'frame');
+  const seg = `<div class="sseg" role="group" aria-label="Cover from"><button type="button" data-ig="cv-mode" data-v="frame" aria-pressed="${mode === 'frame'}">Frame from the video</button><button type="button" data-ig="cv-mode" data-v="image" aria-pressed="${mode === 'image'}">Image</button></div>`;
+  let body;
+  if (mode === 'frame') {
+    body = `<div class="igcvframe"><video src="/api/media/video/${encodeURIComponent(vid)}#t=${at || 0.1}" preload="metadata" muted playsinline data-cv="vid"></video>
+      <div class="igcvctl"><input type="range" min="0" max="${Math.max(at, 1)}" step="0.1" value="${at}" data-cv="at" aria-label="Cover frame, seconds into the video">
+      <span class="note" data-cv="lbl">${at > 0 ? 'Cover at ' + at.toFixed(1) + ' s' : 'Instagram’s default (first frame)'}</span>
+      ${at > 0 ? '<button type="button" class="sbtn ghost sm2" data-ig="cv-clear">Use the first frame</button>' : ''}</div></div>`;
+  } else {
+    body = `<div class="igcvimg">${cov ? `<span class="igcvthumb">${thumb(cov)}</span>` : '<span class="igcvthumb empty">No cover image</span>'}
+      <div class="igcvctl"><button type="button" class="sbtn ghost sm2${CP.coverPick ? ' on' : ''}" data-ig="cv-pick" aria-pressed="${CP.coverPick}">${CP.coverPick ? 'Tap an image below…' : 'Choose from media'}</button>
+      <label class="sbtn ghost sm2${CP.coverUp ? ' busy' : ''}">${CP.coverUp ? esc(CP.coverUp) : 'Upload image'}<input type="file" hidden accept="image/jpeg,image/png" data-cv="up"${CP.coverUp ? ' disabled' : ''}></label>
+      ${cov ? '<button type="button" class="sbtn ghost sm2" data-ig="cv-clear">Remove</button>' : ''}
+      <span class="note">JPEG or PNG, 9:16 (1080×1920) is best.</span></div></div>`;
+  }
+  return `<div class="full igcover"><b style="font-size:13px">Reel cover</b> <span class="note">Shown on your profile grid and the Reels tab</span>${seg}${body}</div>`;
+}
+async function uploadCover(file) {
+  if (!/^image\/(jpeg|png)$/.test(file.type)) return cpmsg('Use a JPEG or PNG image for the cover.');
+  const brand = CP.v.brand || OWN, cl = brand === OWN ? null : P.D().clients.find(c => c.name === brand);
+  const meta = cl ? { target: 'client', client: cl._id, key: '' } : { target: 'files', folder: '' };
+  CP.coverUp = 'Uploading…'; renderComposer();
+  try {
+    const out = await P.bigUpload(file, meta, pct => { const t = 'Uploading ' + pct + '%'; if (CP.coverUp !== t) { CP.coverUp = t; const l = document.querySelector('[data-cv="up"]'); if (l && l.parentNode.firstChild) l.parentNode.firstChild.nodeValue = t; } });
+    if (out.file) { FBM.names[out.file.id] = out.file; CP.v.cover = driveLink(out.file.id); CP.v.coverAt = ''; CP.coverMode = 'image'; }
+  } catch (e) { cpmsg(e.message); }
+  CP.coverUp = ''; renderComposer();
+}
+
 function openComposer(id) {
   const p = id ? P.D().posts.find(x => x._id === id) : null;
   CP.open = true; CP.id = id || ''; CP.busy = '';
   CP.as = { busy: '', err: '', review: null, opts: null, sources: [], notes: [], angle: '', search: false, script: '', style: '', voice: AS.voice, sec: 15, audio: null, q: '', hits: null };
   CP.v = p ? Object.assign({}, p) : { title: '', brand: OWN, platform: 'Instagram', format: 'Static', status: 'Drafting', notes: '', date: '', time: '', ai: false, endCard: true };
-  CP.sel = ids(CP.v.media);
+  CP.sel = ids(CP.v.media); CP.coverPick = false; CP.coverMode = ''; CP.coverUp = '';
   try { CP.src = localStorage.getItem('am-ig-src') === 'files' ? 'files' : 'brand'; } catch (_) { }
   if (CP.src === 'files' && !FBM.data && !FBM.busy) loadFB(FBM.id);
   const brand = CP.v.brand || OWN;
@@ -210,6 +248,7 @@ function renderComposer() {
       <label>Date<input type="date" data-cp="date" value="${esc(v.date || '')}"></label>
       <label>Time (India)<input type="time" data-cp="time" value="${esc(v.time || '')}"></label>
       <div class="full"><b style="font-size:13px">Media</b> <span class="note">${CP.sel.length ? CP.sel.length + ' selected · tap to add or remove, in order' : 'Pick up to 10 images (carousel) or one video (reel)'}</span>${AS.enabled ? `<div class="asfind"><input type="search" data-as-f="q" value="${esc(CP.as.q)}" placeholder="Find an image by what’s in it, e.g. sprinter on a blue track" aria-label="Find images by description"><button type="button" class="sbtn ghost sm2" data-as="search"${CP.as.busy ? ' disabled' : ''}>${CP.as.busy === 'search' ? 'Finding…' : 'Find'}</button>${CP.as.hits ? `<button type="button" class="sbtn ghost sm2" data-as="clear">Clear</button><span class="note">${CP.as.hits.length ? CP.as.hits.length + ' match' + (CP.as.hits.length === 1 ? '' : 'es') + ', shown first' : 'No matches among images made in Generate'}</span>` : ''}</div>` : ''}${chosen}${srcSw}${CP.src === 'files' ? filesPicker() : lib}${extra.length ? `<p class="note">Also attached: ${extra.length} file${extra.length === 1 ? '' : 's'} from elsewhere in Drive.</p>` : ''}</div>
+      ${coverPanel(v)}
       ${assistPanel()}
     </div>
     <p class="smsg" id="cpmsg"></p>
@@ -220,6 +259,7 @@ function cpmsg(t) { const m = $('#cpmsg'); if (m) m.textContent = t; }
 async function savePost(status) {
   const v = Object.assign({}, CP.v, { platform: 'Instagram', status, media: CP.sel.map(id => 'https://drive.google.com/file/d/' + id + '/view').join('\n') });
   if (CP.sel.length > 1) v.format = 'Carousel';
+  if (!isReel(v)) { v.cover = ''; v.coverAt = ''; } else if (ids(v.cover).length) v.coverAt = ''; else v.coverAt = +v.coverAt > 0 ? +v.coverAt : '';
   if (!v.title) v.title = (v.notes || '').split('\n')[0].slice(0, 60) || 'Instagram post';
   if (status === 'Scheduled' && (!v.date || !CP.sel.length || !v.notes)) { cpmsg('To schedule, add a caption, media and a date (and a time, or it goes at 10:00).'); return null; }
   if (CP.sel.length > 10) { cpmsg('A carousel holds at most 10 images or videos.'); return null; }
@@ -267,6 +307,15 @@ document.addEventListener('click', e => {
   }
   if (a === 'src') { CP.src = b.dataset.v; try { localStorage.setItem('am-ig-src', CP.src); } catch (_) { } if (CP.src === 'files' && !FBM.data && !FBM.busy) loadFB(FBM.id); return renderComposer(); }
   if (a === 'fbgo') return loadFB(b.dataset.id);
+  if (a === 'cv-mode') { CP.coverMode = b.dataset.v; CP.coverPick = false; return renderComposer(); }
+  if (a === 'cv-pick') { CP.coverPick = !CP.coverPick; if (CP.coverPick) cpmsg('Tap an image in the media list below to make it the cover.'); return renderComposer(); }
+  if (a === 'cv-clear') { CP.v.cover = ''; CP.v.coverAt = ''; CP.coverPick = false; return renderComposer(); }
+  if (a === 'pick' && CP.coverPick) {
+    const id = b.dataset.id;
+    if (isVid(id)) return cpmsg('The cover has to be an image.');
+    CP.v.cover = driveLink(id); CP.v.coverAt = ''; CP.coverPick = false; CP.coverMode = 'image'; cpmsg('');
+    return renderComposer();
+  }
   if (a === 'pick') {
     const id = b.dataset.id, k = CP.sel.indexOf(id);
     if (k >= 0) CP.sel.splice(k, 1); else if (CP.sel.length < 10) CP.sel.push(id); else return cpmsg('At most 10.');
@@ -310,6 +359,24 @@ document.addEventListener('input', e => {
   const k = t.dataset.asF; CP.as[k] = t.type === 'checkbox' ? t.checked : t.value;
   if (k === 'voice') { AS.voice = t.value; try { localStorage.setItem('am-as-voice', t.value); } catch (_) { } }
 });
+document.addEventListener('input', e => {
+  const t = e.target; if (!t.dataset || t.dataset.cv !== 'at' || !CP.open) return;
+  const at = Math.round(+t.value * 10) / 10, v = document.querySelector('[data-cv="vid"]'), l = document.querySelector('[data-cv="lbl"]');
+  CP.v.coverAt = at > 0 ? at : ''; CP.v.cover = '';
+  if (v) try { v.currentTime = Math.max(at, 0.05); } catch (_) { }
+  if (l) l.textContent = at > 0 ? 'Cover at ' + at.toFixed(1) + ' s' : 'Instagram’s default (first frame)';
+});
+document.addEventListener('change', e => {
+  const t = e.target; if (t.dataset && t.dataset.cv === 'up' && t.files && t.files[0]) uploadCover(t.files[0]);
+});
+document.addEventListener('loadedmetadata', e => {
+  const v = e.target; if (!v.dataset || v.dataset.cv !== 'vid') return;
+  const r = document.querySelector('[data-cv="at"]'); if (r && isFinite(v.duration)) r.max = Math.max(0.1, Math.floor(v.duration * 10) / 10);
+}, true);
+document.addEventListener('error', e => {
+  const v = e.target; if (!v.dataset || v.dataset.cv !== 'vid') return;
+  const l = document.querySelector('[data-cv="lbl"]'); if (l) l.textContent = 'Couldn’t load the video preview; the slider still sets the second.';
+}, true);
 document.addEventListener('input', e => {
   const t = e.target; if (!t.dataset || !t.dataset.cp) return;
   CP.v[t.dataset.cp] = t.type === 'checkbox' ? t.checked : t.value;

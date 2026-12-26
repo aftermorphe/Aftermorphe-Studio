@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -25,6 +26,10 @@ type Post struct {
 	Items   []MediaItem // 1 image, 1 video (reel) or 2–10 for a carousel
 	Story   bool        // post a single item as a story
 	AI      bool        // label as AI-generated (Meta's "AI info")
+	// A reel's cover: an image (CoverURL, a public JPEG) or a frame of the
+	// video (ThumbOffset, milliseconds in). Neither: Instagram picks.
+	CoverURL    string
+	ThumbOffset int
 }
 
 // Published is the result.
@@ -176,6 +181,11 @@ func (c *Client) Publish(ctx context.Context, igID string, p Post) (Published, e
 		v := item(p.Items[0], clone())
 		v.Set("media_type", "REELS")
 		v.Set("caption", p.Caption)
+		if p.CoverURL != "" {
+			v.Set("cover_url", p.CoverURL)
+		} else if p.ThumbOffset > 0 {
+			v.Set("thumb_offset", strconv.Itoa(p.ThumbOffset))
+		}
 		id, err = c.container(ctx, igID, v)
 	default:
 		v := item(p.Items[0], clone())

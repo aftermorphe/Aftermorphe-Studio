@@ -136,6 +136,8 @@ var Specs = []Spec{
 		{Key: "account", Prop: "Instagram account ID", Kind: Text, Max: 30},
 		{Key: "ai", Prop: "AI-generated label", Kind: Checkbox},
 		{Key: "endCard", Prop: "Add end card", Kind: Checkbox},
+		{Key: "cover", Prop: "Reel cover (Drive link)", Kind: Text, Max: 300},
+		{Key: "coverAt", Prop: "Reel cover frame (seconds)", Kind: Number},
 		{Key: "igId", Prop: "Instagram post ID", Kind: Text, Max: 40},
 		{Key: "link", Prop: "Instagram link", Kind: URL},
 		{Key: "error", Prop: "Publish error", Kind: Text, Max: 500},

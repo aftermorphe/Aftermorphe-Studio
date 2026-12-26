@@ -1072,3 +1072,14 @@ span.adname{cursor:default}.adname small{font-weight:400;margin-left:4px}
 .vprefx{position:absolute;top:-6px;right:-6px;width:22px;height:22px;border-radius:50%;border:1.5px solid var(--paper);background:rgba(20,19,18,.88);color:#fff;font:600 14px/1 var(--tx);display:grid;place-items:center;cursor:pointer;padding:0;opacity:.9}
 .vprefx:hover,.vprefx:focus-visible{opacity:1;background:#C0392B}
 .vpbar .gbar-refs{padding-top:6px;padding-right:6px}
+
+/* Reel cover picker (Instagram post editor) */
+.igcover{display:flex;flex-direction:column;gap:10px}
+.igcover .sseg{align-self:flex-start}
+.igcvframe,.igcvimg{display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap}
+.igcvframe video,.igcvthumb{width:120px;aspect-ratio:9/16;border-radius:12px;background:#000;object-fit:cover;flex:none;overflow:hidden;display:block}
+.igcvthumb img{width:100%;height:100%;object-fit:cover;display:block}
+.igcvthumb.empty{display:flex;align-items:center;justify-content:center;text-align:center;font-size:12px;color:var(--mute);background:var(--paper);padding:8px}
+.igcvctl{display:flex;flex-direction:column;gap:8px;align-items:flex-start;flex:1;min-width:200px}
+.igcvctl input[type=range]{width:100%;max-width:340px}
+.igcvctl .sbtn.on{outline:2px solid currentColor}
