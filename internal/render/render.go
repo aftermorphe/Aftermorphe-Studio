@@ -105,6 +105,10 @@ func ProbeFile(ctx context.Context, path string) (Probe, error) {
 	if err != nil {
 		return Probe{}, fmt.Errorf("couldn't read %s as audio or video", filepath.Base(path))
 	}
+	return parseProbe(out)
+}
+
+func parseProbe(out []byte) (Probe, error) {
 	var r struct {
 		Streams []struct {
 			Type string `json:"codec_type"`
@@ -123,6 +127,22 @@ func ProbeFile(ctx context.Context, path string) (Probe, error) {
 		p.HasVideo = p.HasVideo || s.Type == "video"
 	}
 	return p, nil
+}
+
+// ProbeURL reads the length and streams of a file over HTTPS (header is
+// extra request headers, such as the Drive authorisation). ffprobe only
+// fetches the parts it needs, so a large video isn't downloaded whole.
+func ProbeURL(ctx context.Context, u, header string) (Probe, error) {
+	if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://127.0.0.1:") {
+		return Probe{}, fmt.Errorf("render: only https sources can be probed")
+	}
+	// #nosec G204 -- fixed binary, no shell; the URL is Drive's API for a file Studio just saved
+	out, err := exec.CommandContext(ctx, "ffprobe", "-v", "error", "-protocol_whitelist", "https,http,tls,tcp", "-headers", header,
+		"-show_entries", "stream=codec_type:format=duration", "-of", "json", u).Output()
+	if err != nil {
+		return Probe{}, fmt.Errorf("couldn't read the file as audio or video")
+	}
+	return parseProbe(out)
 }
 
 // span is one item after probing.
