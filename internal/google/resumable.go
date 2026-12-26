@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -51,22 +52,39 @@ func (c *Client) StartUpload(ctx context.Context, folder, name, mimeType string,
 // sessionURL reports whether u is an upload session on Drive's upload host,
 // so a session can't point Studio's requests anywhere else.
 func (c *Client) sessionURL(u string) bool {
+	_, ok := c.sessionTarget(u)
+	return ok
+}
+
+var uploadIDRe = regexp.MustCompile(`^[A-Za-z0-9_-]{1,512}$`)
+
+// sessionTarget rebuilds a session URL from its upload id on Drive's own
+// upload address, after checking the id is only letters, digits, - and _.
+func (c *Client) sessionTarget(u string) (string, bool) {
+	c.init()
 	base, err1 := url.Parse(c.UploadURL)
 	s, err2 := url.Parse(u)
-	return err1 == nil && err2 == nil && s.Scheme == base.Scheme && s.Host == base.Host &&
-		strings.HasPrefix(s.Path, base.Path+"/files") && s.Query().Get("upload_id") != ""
+	if err1 != nil || err2 != nil || s.Scheme != base.Scheme || s.Host != base.Host || s.Path != base.Path+"/files" {
+		return "", false
+	}
+	id := s.Query().Get("upload_id")
+	if !uploadIDRe.MatchString(id) {
+		return "", false
+	}
+	return c.UploadURL + "/files?uploadType=resumable&upload_id=" + id, true
 }
 
 // UploadChunk sends n bytes starting at offset of a total-byte file. It
 // returns the offset Drive expects next, and the file once the last piece is in.
 func (c *Client) UploadChunk(ctx context.Context, session string, offset, total int64, data io.Reader, n int64) (int64, *File, error) {
-	if !c.sessionURL(session) {
+	target, ok := c.sessionTarget(session)
+	if !ok {
 		return 0, nil, errors.New("google: not a Drive upload session")
 	}
 	if n <= 0 || offset < 0 || offset+n > total {
 		return 0, nil, errors.New("google: that piece doesn't fit the file")
 	}
-	res, err := c.send(ctx, http.MethodPut, session, data, n, map[string]string{
+	res, err := c.send(ctx, http.MethodPut, target, data, n, map[string]string{
 		"Content-Range": fmt.Sprintf("bytes %d-%d/%d", offset, offset+n-1, total),
 	})
 	if err != nil {
@@ -78,10 +96,11 @@ func (c *Client) UploadChunk(ctx context.Context, session string, offset, total 
 // UploadStatus returns how many bytes of the file Drive has, and the file if
 // the upload is already complete.
 func (c *Client) UploadStatus(ctx context.Context, session string, total int64) (int64, *File, error) {
-	if !c.sessionURL(session) {
+	target, ok := c.sessionTarget(session)
+	if !ok {
 		return 0, nil, errors.New("google: not a Drive upload session")
 	}
-	res, err := c.send(ctx, http.MethodPut, session, http.NoBody, 0, map[string]string{
+	res, err := c.send(ctx, http.MethodPut, target, http.NoBody, 0, map[string]string{
 		"Content-Range": fmt.Sprintf("bytes */%d", total),
 	})
 	if err != nil {
