@@ -382,15 +382,15 @@ func (s *server) toolStudioCard(ctx context.Context, a map[string]any) (any, err
 		if err != nil {
 			return nil, err
 		}
-		ictx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 220*time.Second)
-		defer cancel()
-		out, err := s.runImages(ictx, j, true, nil)
+		g, err := s.startLive(ctx, op, j, client, campaign, func(out imgOut) any {
+			return map[string]any{"ok": true, "op": op, "cost_usd": out.CostUSD, "images": out.Images}
+		})
 		if err != nil {
 			return nil, err
 		}
-		res := s.genResult(out, map[string]any{"ok": true, "op": op, "cost_usd": out.CostUSD, "images": out.Images}, client, campaign)
-		res.Card["op"] = op
-		return res, nil
+		return cardResult{Data: map[string]any{"ok": true, "job_id": g.id, "status": "started"}, Card: g.status()}, nil
+	case "wait":
+		return s.cardWait(ctx, arg(a, "job_id"))
 	case "make_post":
 		ids := argList(a, "file_ids")
 		if len(ids) == 0 {

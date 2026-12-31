@@ -42,6 +42,13 @@ button:focus-visible,input:focus-visible,textarea:focus-visible,select:focus-vis
 .tile .acts button{min-width:0;padding-left:6px;padding-right:6px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tile .edit{padding:0 8px 8px;display:grid;gap:6px}
 .busy{position:absolute;inset:0;display:grid;place-items:center;background:color-mix(in srgb,var(--bg) 70%,transparent);z-index:2;font-weight:600;font-size:13px;text-align:center;padding:10px}
+.prog{display:grid;gap:10px;margin:4px 0 12px}
+.prog .bar{height:6px;border-radius:999px;background:var(--soft);overflow:hidden}
+.prog .bar i{display:block;height:100%;width:0;background:var(--yel);border-radius:999px;transition:width .8s ease}
+.prog .ph{cursor:default}
+.prog .ph img{filter:blur(1px)}
+.shim{position:absolute;inset:0;background:linear-gradient(100deg,var(--soft) 30%,color-mix(in srgb,var(--line) 60%,var(--soft)) 50%,var(--soft) 70%);background-size:300% 100%;animation:shim 1.4s linear infinite}
+@keyframes shim{from{background-position:100% 0}to{background-position:-200% 0}}
 .spin{width:22px;height:22px;border-radius:50%;border:3px solid var(--line);border-top-color:var(--ink);animation:sp 0.8s linear infinite;margin:0 auto 6px}
 @keyframes sp{to{transform:rotate(360deg)}}
 textarea,input,select{font:inherit;color:var(--ink);background:var(--card);border:1px solid var(--line);border-radius:10px;padding:9px 11px;width:100%}
@@ -140,12 +147,12 @@ function tellClaude(text) { if (hostCaps.updateModelContext) request('ui/update-
 function openLink(url) { if (hostCaps.openLinks) request('ui/open-link', { url }, 10000).catch(() => window.open(url, '_blank', 'noopener')); else window.open(url, '_blank', 'noopener'); }
 
 // ---------- state ----------
-const S = { kind: '', args: {}, gen: null, imgs: [], approved: new Set(), gone: new Set(), busy: {}, edit: {}, post: null, draft: null, queue: null,
+const S = { kind: '', job: null, args: {}, gen: null, imgs: [], approved: new Set(), gone: new Set(), busy: {}, edit: {}, post: null, draft: null, queue: null,
   from: '', opts: null, review: null, msg: '', msgKind: '', err: '', slide: 0, lb: '', arm: '', refreshed: false, gemini: false };
 const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const $ = s => document.querySelector(s);
 const usd = n => '$' + (Math.round((+n || 0) * 100) / 100).toFixed(2);
-const MARK = '<svg viewBox="0 0 24 24" fill="none"><path d="M12 3 3.5 20h4l4.5-9.2L16.5 20h4z" fill="#F3EFE7"/><circle cx="12" cy="17" r="1.8" fill="#FFD84D"/></svg>';
+const MARK = '<svg viewBox="0 0 64 64" fill="none"><clipPath id="mk"><rect width="64" height="46"/></clipPath><polyline points="11,52 32,18.5 53,52" stroke="#F3EFE7" stroke-width="4" stroke-linejoin="miter" stroke-miterlimit="10" clip-path="url(#mk)"/></svg>';
 const fdate = (d, t) => { if (!d) return 'No date'; const x = new Date(d + 'T00:00:00'); return x.toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' }) + (t ? ' · ' + t : ''); };
 
 function onResult(res) {
@@ -155,13 +162,68 @@ function onResult(res) {
 }
 function load(c) {
   S.err = ''; S.gemini = !!c.gemini;
-  if (c.kind === 'gen') { S.kind = 'gen'; S.gen = c; S.imgs = (c.images || []).map((x, i) => Object.assign({ n: i + 1, label: '' }, x)); }
+  if (c.kind === 'gen' && (c.pending || c.failed)) {
+    // A run that has just started: show it filling in, then the images.
+    S.kind = 'gen'; S.job = c; S.gen = c; S.imgs = [];
+    if (c.pending) follow(c.job_id, j => { S.job = j; render(); }).then(fin => {
+      S.job = null; S.gen = fin; S.imgs = (fin.images || []).map((x, i) => Object.assign({ n: i + 1, label: '' }, x)); render(); toldDone(fin, 'Studio finished the images');
+    }).catch(err => { S.job = Object.assign({}, S.job, { pending: false, failed: true, error: err.message }); render(); });
+  }
+  else if (c.kind === 'gen') { S.kind = 'gen'; S.job = null; S.gen = c; S.imgs = (c.images || []).map((x, i) => Object.assign({ n: i + 1, label: '' }, x)); }
   else if (c.kind === 'post') { S.kind = 'post'; setPost(c.post); if (c.note) flash(c.note, 'good'); }
   else if (c.kind === 'queue') { S.kind = 'queue'; S.queue = c; }
   render();
 }
 function setPost(p) { S.post = p; S.draft = { title: p.title || '', caption: p.caption || '', date: p.date || '', time: p.time || '19:00', format: p.format || 'Static' }; S.slide = 0; S.opts = null; S.review = null; }
 function flash(text, kind) { S.msg = text; S.msgKind = kind || ''; }
+
+// ---------- live runs ----------
+// A run (generate, edit, final, more) returns at once with a job; the card
+// asks Studio for news (a long poll) until the images are ready.
+async function follow(job, onTick) {
+  let fails = 0;
+  for (;;) {
+    let r;
+    try { r = await call({ op: 'wait', job_id: job }); fails = 0; }
+    catch (e) { if (++fails > 3 || /isn't on this Studio/.test(e.message)) throw e; await new Promise(res => setTimeout(res, 2000 * fails)); continue; }
+    if (r.failed) throw new Error(r.error || 'The run failed.');
+    if (!r.pending) return r;
+    if (onTick) onTick(r);
+  }
+}
+const PHASE = { starting: 'Starting…', directing: 'Writing the prompt with your skill…', drawing: 'Drawing…', saving: 'Saving to Drive…' };
+function phaseText(j) { return (j.phase === 'directing' && j.skill ? 'Writing the prompt with ' + j.skill + '…' : PHASE[j.phase]) || 'Working…'; }
+function secsSince(j) { return Math.max(0, Math.round((Date.now() - (j.started || Date.now())) / 1000)); }
+function clock(n) { return n < 60 ? n + ' s' : Math.floor(n / 60) + ' min ' + String(n % 60).padStart(2, '0') + ' s'; }
+// Elapsed times and bars tick every second without redrawing the card.
+setInterval(() => {
+  document.querySelectorAll('[data-el]').forEach(el => {
+    const j = { started: +el.dataset.el }, n = secsSince(j), exp = +el.dataset.exp || 60;
+    if (el.tagName === 'I') el.style.width = Math.min(95, Math.round(n / exp * 100)) + '%';
+    else el.textContent = clock(n);
+  });
+}, 1000);
+function toldDone(fin, what) {
+  const imgs = fin.images || [];
+  const text = `${what}: ${imgs.length} image(s) in the Studio card (${imgs.map(x => x.id).join(', ')}), ${usd(fin.cost_usd)}. Generation ${fin.generation_id || ''}.`;
+  if (!hostCaps.updateModelContext) return;
+  const pics = imgs.slice(0, 4).filter(x => x.data && x.data.startsWith('data:image/jpeg;base64,')).map(x => ({ type: 'image', data: x.data.slice(23), mimeType: 'image/jpeg' }));
+  request('ui/update-model-context', { content: [{ type: 'text', text }].concat(pics) }, 10000).catch(() => tellClaude(text));
+}
+function progressView(j) {
+  const n = j.n || 1, exp = j.expect_secs || 60, st = j.started || Date.now();
+  const what = { gen: 'Generating', more: 'Generating more', edit: 'Editing', final: 'Making the final' }[j.op] || 'Generating';
+  const sub = [j.campaign || j.client || '', (j.model || '') + (j.quality ? ' · ' + j.quality : ''), j.size || ''].filter(Boolean).map(esc).join(' · ');
+  if (j.failed) return head(what + ' failed', sub) + `<div class="msg err">${esc(j.error || 'The run failed.')}</div><p class="note">Nothing was saved. Ask Claude to try again.</p>`;
+  const tiles = Array.from({ length: n }, (_, i) => {
+    const p = (j.previews || [])[i], d = (j.done || [])[i];
+    return `<article class="tile" aria-label="Image ${i + 1}${d ? ', drawn' : ''}"><div class="ph">${p ? `<img src="${esc(p)}" alt="Preview of image ${i + 1}">` : '<div class="shim"></div>'}${d ? '<span class="ok" aria-hidden="true">✓</span>' : ''}</div></article>`;
+  }).join('');
+  return head(`${what} ${n} image${n === 1 ? '' : 's'}…`, sub) +
+    `<div class="prog" role="status" aria-live="polite"><div class="row"><div class="spin" style="margin:0"></div><b>${esc(phaseText(j))}</b><span class="note"><span data-el="${st}">${clock(secsSince(j))}</span> · usually about ${clock(exp)}</span></div>
+      <div class="bar"><i data-el="${st}" data-exp="${exp}" style="width:${Math.min(95, Math.round(secsSince(j) / exp * 100))}%"></i></div></div>` +
+    `<div class="grid prog">${tiles}</div><p class="note">You can keep chatting; the images appear here when they're ready, and they're saved to Drive either way.</p>`;
+}
 
 // ---------- views ----------
 function head(title, sub, right) {
@@ -170,6 +232,7 @@ function head(title, sub, right) {
 function msgBox() { return (S.msg ? `<div class="msg ${S.msgKind === 'err' ? 'err' : S.msgKind === 'good' ? 'good' : ''}" role="status">${esc(S.msg)}</div>` : ''); }
 
 function genView() {
+  if (S.job) return progressView(S.job);
   const g = S.gen || {};
   const shown = S.imgs.filter(x => !S.gone.has(x.id));
   const sub = [g.campaign || g.client || '', (g.model || '') + (g.quality ? ' · ' + g.quality : ''), usd(g.cost_usd) + ' this run', g.cap_usd ? usd(g.month_spend_usd) + ' of ' + usd(g.cap_usd) + ' this month' : ''].filter(Boolean).map(esc).join(' · ');
@@ -187,7 +250,7 @@ function genView() {
   const n = [...S.approved].filter(id => !S.gone.has(id)).length;
   return head('Generated images', sub) + (g.warning ? `<div class="msg">${esc(g.warning)}</div>` : '') +
     (shown.length ? `<div class="grid">${tiles}</div>` : `<div class="empty">No images left in this card.</div>`) + msgBox() +
-    `<div class="foot"><div class="row"><button data-a="more" ${S.busy.more || !S.args || !S.args.brief && !S.args.product_file_id ? 'disabled' : ''} title="Another draft run with the same brief">${S.busy.more ? 'Generating…' : 'More like this'}</button><span class="note">Edits and more drafts cost about $0.05–0.10; Make final costs more.</span></div>
+    `<div class="foot"><div class="row"><button data-a="more" ${S.busy.more || !S.args || !S.args.brief && !S.args.product_file_id ? 'disabled' : ''} title="Another draft run with the same brief">${S.busy.more ? esc(S.busy.more) : 'More like this'}</button><span class="note">Edits and more drafts cost about $0.05–0.10; Make final costs more.</span></div>
       <button class="pri" data-a="makepost" ${n && !S.busy.post ? '' : 'disabled'}>${S.busy.post ? 'Making the post…' : n ? `Make post with ${n} image${n === 1 ? '' : 's'} →` : 'Approve images to make a post'}</button></div>`;
 }
 
@@ -299,6 +362,7 @@ document.addEventListener('click', e => {
       const ins = (S.edit[id] || '').trim(); if (!ins) { flash('Say what to change first.', 'err'); render(); return; }
       S.busy[id] = 'Editing…'; render();
       call({ op: 'edit', file_id: id, instruction: ins, client: (S.gen && S.gen.client) || '', campaign: (S.gen && S.gen.campaign) || '', aspect: S.args.aspect || '' })
+        .then(r => follow(r.job_id, j => { S.busy[id] = 'Editing… ' + clock(secsSince(j)); render(); }))
         .then(r => { delete S.edit[id]; addImages(r, 'Edit of #' + (pic(id) || {}).n); flash('Edit ready, added at the end.', 'good'); tellClaude(`In the Studio card Sagnik edited image ${id} ("${ins}"); new image(s): ${(r.images || []).map(x => x.id).join(', ')}.`); })
         .catch(err => flash(err.message, 'err')).finally(() => { delete S.busy[id]; render(); });
       return;
@@ -306,11 +370,15 @@ document.addEventListener('click', e => {
     case 'final': {
       S.busy[id] = 'Making the final (Sunburst)…'; render();
       call({ op: 'final', file_id: id, client: (S.gen && S.gen.client) || '', campaign: (S.gen && S.gen.campaign) || '', aspect: S.args.aspect || '', product_file_id: S.args.product_file_id || '', protect: S.args.protect || '' })
+        .then(r => follow(r.job_id, j => { S.busy[id] = 'Making the final… ' + clock(secsSince(j)); render(); }))
         .then(r => { addImages(r, 'Final of #' + (pic(id) || {}).n); flash('Final quality image added at the end.', 'good'); tellClaude(`In the Studio card Sagnik made a final (Sunburst) of image ${id}; new: ${(r.images || []).map(x => x.id).join(', ')}.`); })
         .catch(err => flash(err.message, 'err')).finally(() => { delete S.busy[id]; render(); });
       return;
     }
-    case 'more': return run('more', async () => { const r = await call({ op: 'more', args: S.args }); addImages(r, 'More'); flash('More drafts added at the end.', 'good'); });
+    case 'more': return run('more', async () => {
+      const st = await call({ op: 'more', args: S.args });
+      const r = await follow(st.job_id, j => { S.busy.more = phaseText(j) + ' ' + clock(secsSince(j)); render(); });
+      addImages(r, 'More'); toldDone(r, 'More drafts from the Studio card'); flash('More drafts added at the end.', 'good'); });
     case 'makepost': return run('post', async () => {
       const ids = S.imgs.filter(x => S.approved.has(x.id) && !S.gone.has(x.id)).map(x => x.id);
       const r = await call({ op: 'make_post', file_ids: ids, client: (S.gen && S.gen.client) || '', campaign: (S.gen && S.gen.campaign) || '' });
