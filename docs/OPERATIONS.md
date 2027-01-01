@@ -173,9 +173,22 @@ The server works out the totals from the line items on every save (`internal/inv
 
 ## API keys from Studio (Connections → API keys)
 
-**Connect → Integrations** takes the API keys for generative providers: OpenAI (images now, Sora video later), Google Gemini API (Veo, Imagen), ElevenLabs (voice, music, sound effects), Suno (music, through the API service you use) and Seedance (BytePlus ModelArk video). Paste a key and **Save**; **Test key** checks it with a free read-only call (OpenAI, Google, ElevenLabs). Keys are never sent back to the browser, only their last 4 characters, and a new key works straight away without a redeploy. A key saved here wins over the same key set as a server setting (e.g. `OPENAI_API_KEY`); **Remove** goes back to the server setting.
+**Connect → Integrations** takes the API keys for generative providers: OpenAI (images now, Sora video later), Meta Muse and Kling (project videos), Google Gemini API (Veo, Imagen), ElevenLabs (voice, music, sound effects), Suno (music, through the API service you use) and Seedance (BytePlus ModelArk video). Paste a key and **Save**; **Test key** checks it with a free read-only call (OpenAI, Google, ElevenLabs). Keys are never sent back to the browser, only their last 4 characters, and a new key works straight away without a redeploy. A key saved here wins over the same key set as a server setting (e.g. `OPENAI_API_KEY`); **Remove** goes back to the server setting.
 
 Keys are kept together, as one JSON value, in the Secret Manager secret named by `INTEGRATIONS_SECRET`. One-time setup: **Secret Manager → Create secret** `STUDIO_INTEGRATIONS` (value `{}`), give the Cloud Run service account **Secret Manager Secret Accessor** and **Secret Manager Secret Version Manager** on it, and set `INTEGRATIONS_SECRET=STUDIO_INTEGRATIONS` on Cloud Run. Without it, keys pasted in Studio last until the next restart.
+
+### Kling video models
+
+Add a key from <https://kling.ai/dev/api-key> under **Kling AI** and press **Test key**. Kling's API runs on prepaid units, separate from a Kling app subscription. The model list on a project's Shots tab (and Generate → Video) then offers:
+
+| Model | Output | Length | Pictures in the prompt | List price per second |
+| --- | --- | --- | --- | --- |
+| Kling 4.5 Draft | 480p | 3–45 s | opening and closing frame | $0.066 |
+| Kling 4.5 Preview | 1080p | 3–45 s | opening and closing frame | $0.246 |
+| Kling 4.0 | 1080p or 720p | 3–30 s | up to 10 references | $0.235 or $0.157 |
+| Kling 4.0 Flash | 720p | 3–20 s | up to 10 references | $0.094 |
+
+**Finish in 1080p** on a finished draft makes its final ($0.246 a second more), within 14 days. Reference videos, voices and “Continue from” stay with Muse Video 2. Models, limits and prices live in `internal/kling/kling.go`; check them against Kling's price list when it changes.
 
 ## Claude connector (uses your Claude plan, no API key)
 

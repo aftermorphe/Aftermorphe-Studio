@@ -88,7 +88,7 @@ const opts = (list, cur, none) => `<option value="">${esc(none)}</option>` + lis
 
 function header() {
   const sw = `<div class="sseg" role="group" aria-label="Make"><button type="button" data-ga="mode" data-v="image" aria-pressed="${GN.mode === 'image'}">Image</button><button type="button" data-ga="mode" data-v="video" aria-pressed="${GN.mode === 'video'}">Video</button></div>`;
-  return hd('Generate', 'studio', GN.mode === 'video' ? 'Shots with Muse Video 2 from a project’s @assets: characters, products, places, reference videos and voices.' : 'Product photo in, campaign visuals out. Saved to Drive and logged against the campaign.', sw);
+  return hd('Generate', 'studio', GN.mode === 'video' ? 'Shots with Muse Video 2 or Kling from a project’s @assets: characters, products, places, reference videos and voices.' : 'Product photo in, campaign visuals out. Saved to Drive and logged against the campaign.', sw);
 }
 const vpList = () => (window.AMV ? window.AMV.projects() : []).filter(p => p.status !== 'Archived');
 
