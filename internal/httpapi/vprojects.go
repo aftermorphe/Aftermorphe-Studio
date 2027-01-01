@@ -23,6 +23,7 @@ import (
 	"github.com/aftermorphe/aftermorphe-studio/internal/eleven"
 	"github.com/aftermorphe/aftermorphe-studio/internal/gemini"
 	"github.com/aftermorphe/aftermorphe-studio/internal/google"
+	"github.com/aftermorphe/aftermorphe-studio/internal/kling"
 	"github.com/aftermorphe/aftermorphe-studio/internal/muse"
 	"github.com/aftermorphe/aftermorphe-studio/internal/render"
 )
@@ -35,7 +36,8 @@ import (
 // Its assets (pictures of characters, products and places, reference videos,
 // voice samples, voiceovers, music, finished shots) are named @maya,
 // @red-bottle and so on. A shot's prompt mentions them by name; Studio
-// sends them to Muse Video 2 as @Image1, @Video1, @Audio1. Finished shots
+// sends them to the chosen video model (Muse Video 2 as @Image1, @Video1,
+// @Audio1; Kling under its own names, see kling.go). Finished shots
 // become assets too, so a later shot can use them or continue from them.
 // The storyboard puts shots in order with captions, a voiceover, music and
 // an end card, and the server renders the final MP4 with ffmpeg.
@@ -271,6 +273,7 @@ func (s *server) vpCaps(ctx context.Context) map[string]any {
 		"render": render.Available(), "pricePerSecond": muse.PricePerSecond,
 		"ratios": muse.Ratios, "minSeconds": muse.MinDuration, "maxSeconds": muse.MaxDuration,
 		"kinds": coll.AssetKinds, "folders": vpFolders,
+		"kling": s.Kling.Enabled(), "klingModels": kling.Models,
 	}
 }
 
@@ -360,7 +363,7 @@ func (s *server) vpCreate(w http.ResponseWriter, r *http.Request) {
 	ratio := "9:16"
 	if in.Ratio != nil && *in.Ratio != "" {
 		if !validRatio(*in.Ratio) {
-			writeErr(w, http.StatusBadRequest, "Choose an aspect ratio Muse Video makes.")
+			writeErr(w, http.StatusBadRequest, "Choose an aspect ratio from the list.")
 			return
 		}
 		ratio = *in.Ratio
@@ -448,7 +451,7 @@ func (s *server) vpUpdate(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.Ratio != nil {
 		if !validRatio(*in.Ratio) {
-			writeErr(w, http.StatusBadRequest, "Choose an aspect ratio Muse Video makes.")
+			writeErr(w, http.StatusBadRequest, "Choose an aspect ratio from the list.")
 			return
 		}
 		up["ratio"] = *in.Ratio
@@ -790,9 +793,10 @@ func (s *server) vpMedia(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// ---------- shots (Muse Video 2) ----------
+// ---------- shots (Muse Video 2; Kling in kling.go) ----------
 
 type shotIn struct {
+	Model    string   `json:"model"` // "" or "muse", or a Kling model id
 	Prompt   string   `json:"prompt"`
 	Title    string   `json:"title"`
 	Seconds  int      `json:"seconds"`
@@ -809,19 +813,30 @@ type shotPlan struct {
 	after   coll.Rec
 	inVideo float64
 	cost    float64
+	kling   kling.Model // zero for Muse
+	refs    string      // a final: its draft's references
+	from    string      // a final: its draft's id
 }
 
 func (s *server) vpPlanShot(p coll.Rec, in shotIn) (shotPlan, error) {
 	if strings.TrimSpace(in.Prompt) == "" {
 		return shotPlan{}, errors.New("describe the shot")
 	}
-	if in.Seconds < muse.MinDuration || in.Seconds > muse.MaxDuration {
-		return shotPlan{}, fmt.Errorf("a shot is %d to %d seconds", muse.MinDuration, muse.MaxDuration)
-	}
-	if !validRatio(in.Ratio) {
-		return shotPlan{}, errors.New("choose an aspect ratio Muse Video makes")
-	}
 	pl := shotPlan{assets: map[string]coll.Rec{}}
+	minSecs, maxSecs := muse.MinDuration, muse.MaxDuration
+	if !isMuse(in.Model) {
+		m, ok := kling.Find(in.Model)
+		if !ok {
+			return shotPlan{}, errors.New("choose a video model from the list")
+		}
+		pl.kling, minSecs, maxSecs = m, m.Min, m.Max
+	}
+	if in.Seconds < minSecs || in.Seconds > maxSecs {
+		return shotPlan{}, fmt.Errorf("a shot is %d to %d seconds with this model", minSecs, maxSecs)
+	}
+	if !validRatio(in.Ratio) { // Kling makes the same shapes as Muse
+		return shotPlan{}, errors.New("choose an aspect ratio from the list")
+	}
 	var named []muse.Named
 	for _, a := range s.vpAssets(str(p["_id"])) {
 		if recStr(a, "file") == "" {
@@ -842,6 +857,9 @@ func (s *server) vpPlanShot(p coll.Rec, in shotIn) (shotPlan, error) {
 		return shotPlan{}, err
 	}
 	pl.tr = tr
+	if pl.kling.ID != "" {
+		return planKling(pl, in)
+	}
 	for _, n := range tr.Videos {
 		pl.inVideo += numOf(pl.assets[n]["seconds"])
 	}
@@ -939,10 +957,6 @@ func extFor(ctype string) string {
 }
 
 func (s *server) vpShotCreate(w http.ResponseWriter, r *http.Request) {
-	if !s.Muse.Enabled() {
-		writeErr(w, http.StatusBadRequest, muse.ErrNoKey.Error())
-		return
-	}
 	if !s.needGoogle(w) {
 		return
 	}
@@ -960,6 +974,10 @@ func (s *server) vpShotCreate(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := s.videoReady(in.Model); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	pl, err := s.vpPlanShot(p, in)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -973,6 +991,19 @@ func (s *server) vpShotCreate(w http.ResponseWriter, r *http.Request) {
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(9 * time.Minute))
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Minute)
 	defer cancel()
+	job, err := s.startShot(ctx, r, in, pl)
+	if err != nil {
+		writeErr(w, startStatus(err), err.Error())
+		return
+	}
+	s.logShot(w, r, p, in, pl, job)
+}
+
+// startShot sends a planned shot to its model.
+func (s *server) startShot(ctx context.Context, r *http.Request, in shotIn, pl shotPlan) (videoJob, error) {
+	if pl.kling.ID != "" {
+		return s.startKling(ctx, in, pl)
+	}
 	req := muse.Request{Prompt: pl.tr.Prompt, Duration: in.Seconds, Ratio: in.Ratio, User: s.safetyID(r)}
 	for _, list := range []struct {
 		names []string
@@ -981,8 +1012,7 @@ func (s *server) vpShotCreate(w http.ResponseWriter, r *http.Request) {
 		for _, n := range list.names {
 			ref, err := s.museRef(ctx, pl.assets[n])
 			if err != nil {
-				writeErr(w, http.StatusBadGateway, err.Error())
-				return
+				return videoJob{}, err
 			}
 			*list.into = append(*list.into, ref)
 		}
@@ -990,21 +1020,16 @@ func (s *server) vpShotCreate(w http.ResponseWriter, r *http.Request) {
 	if pl.after != nil {
 		ref, err := s.prevRef(ctx, pl.after)
 		if err != nil {
-			writeErr(w, http.StatusBadGateway, err.Error())
-			return
+			return videoJob{}, err
 		}
 		req.Previous = &ref
 	}
 	job, err := s.Muse.Create(ctx, req)
-	if err != nil {
-		var ae *muse.APIError
-		if errors.As(err, &ae) && ae.Status == http.StatusTooManyRequests {
-			writeErr(w, http.StatusTooManyRequests, err.Error())
-			return
-		}
-		writeErr(w, http.StatusBadGateway, err.Error())
-		return
-	}
+	return museJob(job), err
+}
+
+// logShot saves a started shot and answers with it.
+func (s *server) logShot(w http.ResponseWriter, r *http.Request, p coll.Rec, in shotIn, pl shotPlan, job videoJob) {
 	shots := s.vpShots(str(p["_id"]))
 	title := strings.TrimSpace(in.Title)
 	if title == "" {
@@ -1013,10 +1038,13 @@ func (s *server) vpShotCreate(w http.ResponseWriter, r *http.Request) {
 	refs, _ := json.Marshal(map[string][]string{"images": pl.tr.Images, "videos": pl.tr.Videos, "audios": pl.tr.Audios})
 	rec := coll.Rec{"title": clipStr(title, 160), "project": str(p["_id"]), "client": recStr(p, "client"), "prompt": clipStr(in.Prompt, 20000),
 		"sent": clipStr(pl.tr.Prompt, 20000), "refs": string(refs), "seconds": float64(in.Seconds), "ratio": in.Ratio,
-		"status": "Queued", "job": job.ID, "progress": float64(job.Progress), "cost": float64(int(pl.cost*100+.5)) / 100,
+		"status": "Queued", "model": videoModelID(in.Model), "job": job.ID, "progress": float64(job.Progress), "cost": float64(int(pl.cost*100+.5)) / 100,
 		"at": time.Now().UTC().Format(time.RFC3339), "created": today()}
 	if pl.after != nil {
 		rec["after"] = str(pl.after["_id"])
+	}
+	if pl.from != "" {
+		rec["from"], rec["refs"] = pl.from, pl.refs
 	}
 	// Save even if the request was cancelled: the job is already paid for.
 	saveCtx, cancelSave := context.WithTimeout(context.WithoutCancel(r.Context()), 30*time.Second)
@@ -1024,20 +1052,20 @@ func (s *server) vpShotCreate(w http.ResponseWriter, r *http.Request) {
 	out, err := s.Coll.Create(saveCtx, "clips", rec)
 	if err != nil {
 		s.Log.Error("shot started but not logged", "job", logStr(job.ID), "err", err)
-		writeErr(w, http.StatusBadGateway, "Muse started the shot (job "+job.ID+") but Notion couldn't log it: "+err.Error())
+		writeErr(w, http.StatusBadGateway, videoName(in.Model)+" started the shot (job "+job.ID+") but Notion couldn't log it: "+err.Error())
 		return
 	}
 	if str(p["status"]) == "Planning" {
 		_, _ = s.patchRec(saveCtx, "projects", str(p["_id"]), coll.Rec{"status": "In progress"})
 	}
-	s.Log.Info("muse shot started", "job", logStr(job.ID))
+	s.Log.Info("shot started", "model", videoModelID(in.Model), "job", logStr(job.ID))
 	writeJSON(w, http.StatusCreated, out)
 }
 
 // prevRef points at a finished shot for previous_video: Meta keeps its own
-// videos for 30 days; older shots are uploaded from Drive.
+// videos for 30 days; older shots, and Kling's, are uploaded from Drive.
 func (s *server) prevRef(ctx context.Context, c coll.Rec) (muse.Ref, error) {
-	if at, err := time.Parse(time.RFC3339, str(c["at"])); err == nil && time.Since(at) < 29*24*time.Hour && recStr(c, "job") != "" {
+	if at, err := time.Parse(time.RFC3339, str(c["at"])); err == nil && time.Since(at) < 29*24*time.Hour && recStr(c, "job") != "" && isMuse(recStr(c, "model")) {
 		return muse.Ref{VideoID: recStr(c, "job")}, nil
 	}
 	a, ok := s.vpAsset(recStr(c, "asset"))
@@ -1052,7 +1080,7 @@ func (s *server) safetyID(r *http.Request) string {
 	return hex.EncodeToString(sum[:12])
 }
 
-// vpShotGet returns a shot, first checking on it with Meta if it's still
+// vpShotGet returns a shot, first checking on it with its model if it's still
 // rendering. A finished shot is downloaded into the project's Shots folder
 // and becomes an asset.
 func (s *server) vpShotGet(w http.ResponseWriter, r *http.Request) {
@@ -1062,7 +1090,7 @@ func (s *server) vpShotGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	st := str(c["status"])
-	if st == "Done" || st == "Failed" || recStr(c, "job") == "" || !s.Muse.Enabled() || c["hidden"] == true {
+	if st == "Done" || st == "Failed" || recStr(c, "job") == "" || s.videoReady(recStr(c, "model")) != nil || c["hidden"] == true {
 		writeJSON(w, http.StatusOK, c)
 		return
 	}
@@ -1084,20 +1112,17 @@ func (s *server) vpShotGet(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// checkPendingShots finishes shots Meta has made while nobody had the page
+// checkPendingShots finishes shots that were made while nobody had the page
 // open: it runs with the scheduler (and the cron call), so finished shots
 // reach Drive without waiting for someone to look.
 func (s *server) checkPendingShots(ctx context.Context) int {
-	if !s.Muse.Enabled() {
-		return 0
-	}
 	list, err := s.Coll.List("clips")
 	if err != nil {
 		return 0
 	}
 	n := 0
 	for _, c := range list {
-		if st := str(c["status"]); (st != "Queued" && st != "Rendering") || recStr(c, "job") == "" || c["hidden"] == true {
+		if st := str(c["status"]); (st != "Queued" && st != "Rendering") || recStr(c, "job") == "" || c["hidden"] == true || s.videoReady(recStr(c, "model")) != nil {
 			continue
 		}
 		id := str(c["_id"])
@@ -1119,13 +1144,13 @@ func (s *server) checkPendingShots(ctx context.Context) int {
 
 func (s *server) checkShot(ctx context.Context, c coll.Rec) (coll.Rec, error) {
 	id := str(c["_id"])
-	job, err := s.Muse.Get(ctx, recStr(c, "job"))
+	job, err := s.videoJob(ctx, c)
 	if err != nil {
 		return nil, err
 	}
 	switch job.Status {
 	case "failed":
-		return s.patchRec(ctx, "clips", id, coll.Rec{"status": "Failed", "error": clipStr(job.Failure(), 1000), "cost": 0.0})
+		return s.patchRec(ctx, "clips", id, coll.Rec{"status": "Failed", "error": clipStr(job.Failure, 1000), "cost": 0.0})
 	case "completed":
 	default:
 		st := "Queued"
@@ -1157,17 +1182,21 @@ func (s *server) checkShot(ctx context.Context, c coll.Rec) (coll.Rec, error) {
 	if a == nil {
 		a, err = s.Coll.Create(ctx, "passets", coll.Rec{"name": uniqueName(assets, slugName(recStr(c, "title")), ""), "project": str(p["_id"]),
 			"kind": "Clip", "file": fileID, "mime": "video/mp4", "seconds": numOf(c["seconds"]), "note": clipStr(recStr(c, "prompt"), 2000),
-			"source": "Muse Video 2", "created": today()})
+			"source": videoName(recStr(c, "model")), "created": today()})
 		if err != nil {
 			_, _ = s.patchRec(ctx, "clips", id, coll.Rec{"error": clipStr("Saved to Drive, but couldn't add it to the project: "+err.Error(), 1000)})
 			return nil, err
 		}
 	}
-	return s.patchRec(ctx, "clips", id, coll.Rec{"status": "Done", "progress": 100.0, "file": fileID, "asset": str(a["_id"]), "error": ""})
+	done := coll.Rec{"status": "Done", "progress": 100.0, "file": fileID, "asset": str(a["_id"]), "error": ""}
+	if job.Draft != "" { // what Kling needs to make the 1080p final
+		done["draft"], done["draftUntil"] = job.Draft, job.DraftUntil.UTC().Format(time.RFC3339)
+	}
+	return s.patchRec(ctx, "clips", id, done)
 }
 
 // saveShotFile puts a finished shot in the project's Shots folder exactly
-// once. The file name carries Meta's job id, and the Drive id is kept on the
+// once. The file name carries the model's job id, and the Drive id is kept on the
 // shot as soon as it's uploaded, so a check that stops part-way, or two
 // checks at once on different servers, never upload it again.
 func (s *server) saveShotFile(ctx context.Context, p, c coll.Rec) (string, error) {
@@ -1206,7 +1235,7 @@ func (s *server) saveShotFile(ctx context.Context, p, c coll.Rec) (string, error
 		}
 	}
 	if found == "" {
-		body, _, err := s.Muse.Content(ctx, job)
+		body, err := s.videoContent(ctx, c)
 		if err != nil {
 			return "", err
 		}

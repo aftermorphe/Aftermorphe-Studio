@@ -152,8 +152,7 @@ func (s *server) expensesGet(w http.ResponseWriter, r *http.Request) {
 		items = append(items, expItem{Date: k, Title: str(g["title"]), Category: "AI & APIs", Vendor: "OpenAI", Client: str(g["client"]),
 			Model: strings.TrimSpace(str(g["model"]) + " " + str(g["quality"])), Images: n, Currency: "USD", Amount: cost, USD: cost, INR: cost * rate, Rate: rate, Auto: true})
 	}
-	// Muse Video shots: Meta bills per second of video in and out. Failed
-	// jobs aren't billed.
+	// Video shots: Meta and Kling bill per second. Failed jobs aren't counted.
 	if shots, err := s.listColl(ctx, "clips"); err == nil {
 		for _, c := range shots {
 			cost, _ := c["cost"].(float64)
@@ -164,8 +163,8 @@ func (s *server) expensesGet(w http.ResponseWriter, r *http.Request) {
 			k := day.Format("2006-01-02")
 			rate := rateOn(k)
 			secs, _ := c["seconds"].(float64)
-			items = append(items, expItem{Date: k, Title: str(c["title"]), Category: "AI & APIs", Vendor: "Meta", Client: str(c["client"]),
-				Model: fmt.Sprintf("Muse Video 2 · %.0f s", secs), Currency: "USD", Amount: cost, USD: cost, INR: cost * rate, Rate: rate, Auto: true})
+			items = append(items, expItem{Date: k, Title: str(c["title"]), Category: "AI & APIs", Vendor: videoVendor(str(c["model"])), Client: str(c["client"]),
+				Model: fmt.Sprintf("%s · %.0f s", videoName(str(c["model"])), secs), Currency: "USD", Amount: cost, USD: cost, INR: cost * rate, Rate: rate, Auto: true})
 		}
 	}
 	manual, err := s.listColl(ctx, "expenses")

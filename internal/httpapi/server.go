@@ -29,6 +29,7 @@ import (
 	"github.com/aftermorphe/aftermorphe-studio/internal/google"
 	"github.com/aftermorphe/aftermorphe-studio/internal/imagegen"
 	"github.com/aftermorphe/aftermorphe-studio/internal/integrations"
+	"github.com/aftermorphe/aftermorphe-studio/internal/kling"
 	"github.com/aftermorphe/aftermorphe-studio/internal/leads"
 	"github.com/aftermorphe/aftermorphe-studio/internal/ledger"
 	"github.com/aftermorphe/aftermorphe-studio/internal/meta"
@@ -54,6 +55,7 @@ type Deps struct {
 	Gemini        *gemini.Client      // Gemini API for the post assistant; nil or no key: off
 	Meta          *meta.Client        // Graph API for audits; nil or no token: audits use uploaded exports only
 	Muse          *muse.Client        // Meta Model API (Muse Video 2); nil: built from Keys
+	Kling         *kling.Client       // Kling video API; nil: built from Keys
 	Eleven        *eleven.Client      // ElevenLabs voices; nil: built from Keys
 	ImageCapUSD   float64             // monthly image spend cap in USD (0 = no cap)
 	ImageDaily    int                 // most images a day (0 = no limit)
@@ -106,7 +108,7 @@ type server struct {
 	anCache     sync.Map   // analytics by range
 	embeds      embedCache // search-by-meaning vectors
 	igNames     sync.Map   // Instagram account ID -> @username
-	shotBusy    sync.Map   // video shots being checked with Meta right now
+	shotBusy    sync.Map   // video shots being checked, or drafts being finished, right now
 }
 
 // New returns the root handler.
@@ -131,6 +133,9 @@ func New(d Deps) (http.Handler, error) {
 	}
 	if d.Muse == nil {
 		d.Muse = &muse.Client{Key: d.Keys.Getter("muse", "key")}
+	}
+	if d.Kling == nil {
+		d.Kling = &kling.Client{Key: d.Keys.Getter("kling", "key")}
 	}
 	if d.Eleven == nil {
 		d.Eleven = &eleven.Client{Key: d.Keys.Getter("elevenlabs", "key")}
@@ -309,6 +314,7 @@ func New(d Deps) (http.Handler, error) {
 	api.HandleFunc("POST /api/vp/{id}/voiceover", s.vpVoiceover)
 	api.HandleFunc("POST /api/vp/{id}/render", s.vpRender)
 	api.HandleFunc("GET /api/vp/shots/{sid}", s.vpShotGet)
+	api.HandleFunc("POST /api/vp/shots/{sid}/final", s.vpShotFinal)
 	api.HandleFunc("POST /api/vp/shots/{sid}/remove", s.vpShotRemove)
 	api.HandleFunc("PUT /api/vp/assets/{aid}", s.vpAssetUpdate)
 	api.HandleFunc("DELETE /api/vp/assets/{aid}", s.vpAssetDelete)

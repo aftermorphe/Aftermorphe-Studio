@@ -17,6 +17,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/aftermorphe/aftermorphe-studio/internal/kling"
 )
 
 // SecretAPI is the part of a Secret Manager client the store needs.
@@ -91,6 +93,17 @@ var Providers = []Provider{
 				return nil
 			}
 			return err
+		}},
+	{ID: "kling", Name: "Kling AI", Blurb: "Kling 4.5 (cheap 480p drafts, finished in 1080p when you like one), 4.0 and 4.0 Flash for project videos, with sound. Billed by Kling per second from prepaid API units, which are separate from a Kling app subscription.",
+		Docs:   "https://kling.ai/dev/api-key",
+		Caps:   []Cap{{Label: "Video (Kling 4.5 and 4.0)", Live: true}},
+		Fields: []Field{{Key: "key", Label: "API key", Secret: true, Env: "KLING_API_KEY"}},
+		test: func(ctx context.Context, c *http.Client, v func(string) string) error {
+			base := strings.TrimRight(v("base"), "/")
+			if base == "" {
+				base = kling.DefaultBase
+			}
+			return (&kling.Client{Key: func() string { return v("key") }, Base: base, HTTP: c}).Check(ctx)
 		}},
 	{ID: "meta", Name: "Meta (Instagram & Ads)", Blurb: "Aftermorphe's system user token: audits, and posting to Instagram from Studio and Claude.",
 		Docs: "https://business.facebook.com/latest/settings/system_users",

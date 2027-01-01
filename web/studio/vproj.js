@@ -1,7 +1,7 @@
 /* Studio: video projects. A project belongs to a client (or is internal)
    and holds a folder of reusable assets — characters, products, places,
    style frames, reference videos, voices, voiceovers and music — each with
-   an @name. Shots are made with Meta's Muse Video 2: the prompt mentions
+   an @name. Shots are made with Meta's Muse Video 2 or Kling: the prompt mentions
    assets by @name and Studio sends them as references. Finished shots
    become assets too. The storyboard orders shots, adds captions, voiceover,
    music and an end card, and the server renders the final MP4.
@@ -78,7 +78,7 @@ const assetById = id => assets().find(a => a._id === id);
 function pVP() {
   if ((!VP.list && !VP.err) || (VP.list && Date.now() - (VP.listAt || 0) > 20000)) loadList();
   const add = `<button type="button" class="sbtn" data-vp="new">+ New project</button>`;
-  let h = hd('Projects', 'video', 'Ads, reels and films per client: assets with @names, shots made with Muse Video, and a storyboard that renders the final video.', add);
+  let h = hd('Projects', 'video', 'Ads, reels and films per client: assets with @names, shots made with Muse Video or Kling, and a storyboard that renders the final video.', add);
   if (VP.err) return h + `<div class="spanel"><p>${esc(VP.err)}</p><button type="button" class="sbtn ghost" data-vp="reload">Try again</button></div>`;
   if (!VP.list) return h + '<p class="sempty">Loading projects…</p>';
   h += setupNotes();
@@ -100,7 +100,7 @@ function setupNotes() {
   const c = VP.caps; if (!c) return '';
   const miss = [];
   if (!c.google) miss.push('connect Google (assets live in Drive)');
-  if (!c.muse) miss.push('add your Meta Muse key in Connections to make shots');
+  if (!c.muse && !c.kling) miss.push('add your Meta Muse or Kling key in Connections to make shots');
   if (!c.render) miss.push('this server has no ffmpeg yet, so final renders are off until the next deploy');
   return miss.length ? `<p class="adminnote">To use everything: ${esc(miss.join('; '))}.</p>` : '';
 }
@@ -127,7 +127,7 @@ function pVProj() {
   const st = `<select class="vpsel" data-vp-status aria-label="Status">${['Planning', 'In progress', 'Review', 'Delivered', 'Archived'].map(s => `<option${s === (p.status || 'Planning') ? ' selected' : ''}>${s}</option>`).join('')}</select>`;
   const drive = VP.data.folderLink ? `<a class="sbtn ghost" href="${esc(VP.data.folderLink)}" target="_blank" rel="noopener">Drive folder ↗</a>` : '';
   const spent = shots().filter(s => s.status !== 'Failed').reduce((a, s) => a + (+s.cost || 0), 0);
-  let h = hd(esc(clientLabel(p.client)), esc(p.name), `${esc(p.ratio || '9:16')} · ${plural(assets().length, 'asset')} · ${plural(shots().length, 'shot')}${spent ? ' · ' + usd(spent) + ' on Muse' : ''}`, back + st + drive);
+  let h = hd(esc(clientLabel(p.client)), esc(p.name), `${esc(p.ratio || '9:16')} · ${plural(assets().length, 'asset')} · ${plural(shots().length, 'shot')}${spent ? ' · ' + usd(spent) + ' on video' : ''}`, back + st + drive);
   h += setupNotes();
   if (p.notes) h += `<details class="spanel vpbrief"><summary>Brief</summary><p>${esc(p.notes).replace(/\n/g, '<br>')}</p></details>`;
   const tabs = [['assets', 'Assets', assets().length], ['shots', 'Shots', shots().length], ['voices', 'Voices'], ['board', 'Storyboard & render']];
@@ -236,7 +236,7 @@ function fromGenModal() {
   $('#smodal').hidden = false;
 }
 
-// ---------- shots (Muse Video 2) ----------
+// ---------- shots (Muse Video 2 and Kling) ----------
 // Same layout as Generate's Image mode: the history of shots, and the prompt
 // bar docked at the bottom with the referenced assets as tiles and pills for
 // the settings.
@@ -253,6 +253,26 @@ const IC = {
   upload: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5"/><path d="M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3"/></svg>',
 };
 const museLogo = '<span class="glogo" title="Meta"><img src="/studio/logos/meta.svg" alt="" onerror="this.remove()"><b aria-hidden="true">M</b></span>';
+const klingLogo = '<span class="glogo" title="Kling"><b aria-hidden="true">K</b></span>';
+// The video models, as the server lists them. Shots from before there was a
+// choice have no model: they're Muse's.
+const isMuse = id => !id || id === 'muse';
+const perSec = n => '$' + (+n || 0).toFixed(3).replace(/0$/, '');
+function vmodel(id) {
+  const c = VP.caps || {};
+  if (isMuse(id)) return { id: 'muse', name: 'Muse Video 2', by: 'Meta', logo: museLogo, ready: !!c.muse, min: c.minSeconds || 4, max: c.maxSeconds || 30, pps: c.pricePerSecond || .08, sub: '720p · up to 20 images, 5 videos and 5 audio clips as references' };
+  const m = (c.klingModels || []).find(x => x.id === id) || { id, name: 'Kling', resolution: '', minSeconds: 3, maxSeconds: 30, pricePerSecond: 0 };
+  return { id, name: m.name, by: 'Kling', logo: klingLogo, ready: !!c.kling, min: m.minSeconds, max: m.maxSeconds, pps: m.pricePerSecond, frames: m.imageUse === 'frames', draft: m.draft,
+    sub: m.resolution + ' · ' + (m.imageUse === 'frames' ? 'pictures: opening and closing frame' : `up to ${m.maxImages} reference pictures`) + (m.draft ? ' · finish in 1080p later' : '') };
+}
+const allModels = () => ['muse', ...((VP.caps || {}).klingModels || []).map(m => m.id)].map(vmodel);
+// The chosen model, or the first one with a key.
+const curModel = () => vmodel(VP.comp.model || (allModels().find(m => m.ready) || {}).id);
+function setModel(id) {
+  VP.comp.model = id; const m = vmodel(id);
+  VP.comp.seconds = Math.min(m.max, Math.max(m.min, +VP.comp.seconds || 8));
+  if (!isMuse(id)) VP.comp.after = '';
+}
 const vpill = (p, icon, label) => `<button type="button" class="gpill${VP.pop === p ? ' on' : ''}" data-vp="pop" data-p="${p}" aria-haspopup="true" aria-expanded="${VP.pop === p}">${icon}<span>${label}</span></button>`;
 const vopt = (k, v, label, cur, sub, lead) => `<button type="button" class="gopt" data-vp="set" data-k="${k}" data-v="${esc(v)}" aria-pressed="${String(cur) === String(v)}">${lead || ''}<span><b>${esc(label)}</b>${sub ? `<small>${esc(sub)}</small>` : ''}</span>${String(cur) === String(v) ? `<i>${IC.check}</i>` : ''}</button>`;
 const RDESC = { '9:16': 'Reels, Stories, Shorts', '16:9': 'YouTube, landscape', '1:1': 'Square feed', '4:3': 'Classic', '3:4': 'Portrait', '21:9': 'Cinematic' };
@@ -279,16 +299,16 @@ function mentioned() {
 
 function vpopover(inGen) {
   const p = VP.pop; if (!p) return '';
-  const c = VP.comp, caps = VP.caps || {}, pr = proj();
+  const c = VP.comp, caps = VP.caps || {}, pr = proj(), M = curModel();
   let h = '';
-  if (p === 'model') h = `<h4>Model</h4>` + vopt('model', 'muse', 'Muse Video 2', 'muse', 'Meta · 720p with sound · 4–30 s · up to 20 images, 5 videos and 5 audio clips as references', museLogo);
-  if (p === 'ratio') h = `<h4>Aspect ratio</h4>` + (caps.ratios || ['9:16']).map(r => vopt('ratio', r, r, c.ratio || pr.ratio, RDESC[r])).join('');
+  if (p === 'model') h = `<h4>Model</h4>` + allModels().map(m => vopt('model', m.id, m.name, M.id, `${m.by} · ${m.min}–${m.max} s · ${perSec(m.pps)} a second · ${m.sub}${m.ready ? '' : ' · add its key in Connections'}`, m.logo)).join('') + '<p class="gpnote">All of them make sound.</p>';
+  if (p === 'ratio') h = `<h4>Aspect ratio</h4>` + (M.frames ? '<p class="gpnote">With an opening-frame picture, the video takes that picture’s shape instead.</p>' : '') + (caps.ratios || ['9:16']).map(r => vopt('ratio', r, r, c.ratio || pr.ratio, RDESC[r])).join('');
   if (p === 'seconds') {
-    const mn = caps.minSeconds || 4, mx = caps.maxSeconds || 30, pps = caps.pricePerSecond || .08;
+    const mn = M.min, mx = M.max, pps = M.pps;
     h = `<h4>Length</h4><div class="vplen"><b id="vpLenV">${+c.seconds} seconds · ${usd(+c.seconds * pps)}</b>
       <input type="range" min="${mn}" max="${mx}" step="1" value="${+c.seconds}" data-vp-len aria-label="Shot length in seconds">
       <span class="vplenax"><small>${mn} s</small><small>${mx} s</small></span></div>
-      <p class="gpnote">Muse Video 2 makes ${mn} to ${mx} seconds a shot. Around 10 seconds keeps characters most consistent; for longer films, chain shots with “Continue from”. Meta charges ${usd(pps)} a second.</p>`;
+      <p class="gpnote">${esc(M.name)} makes ${mn} to ${mx} seconds a shot. Around 10 seconds keeps characters most consistent${isMuse(M.id) ? '; for longer films, chain shots with “Continue from”' : ''}. ${M.by} charges ${perSec(pps)} a second.</p>`;
   }
   if (p === 'after') {
     const done = shots().filter(s => s.status === 'Done');
@@ -307,20 +327,20 @@ function vpopover(inGen) {
 }
 
 function composer(inGen) {
-  const p = proj(), c = VP.comp, caps = VP.caps || {};
+  const p = proj(), c = VP.comp, M = curModel();
   const refs = mentioned().map(refTile).join('');
   const add = `<button type="button" class="gadd2" data-vp="pop" data-p="assets">${IC.at}<span>Assets</span></button><label class="gadd2">${IC.upload}<span>${VP.uploading ? 'Uploading…' : 'Upload'}</span><input type="file" multiple hidden data-vp-up accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,audio/mpeg,audio/wav,audio/x-wav"${VP.uploading ? ' disabled' : ''}></label>`;
   const after = c.after && shots().find(s => s._id === c.after);
-  const est = VP.est, cost = est && est.ok ? usd(est.cost) : usd(+c.seconds * (caps.pricePerSecond || .08));
+  const est = VP.est, cost = est && est.ok ? usd(est.cost) : usd(+c.seconds * M.pps);
   const err = c.prompt.trim() && est && !est.ok ? `<p class="vpbarerr" id="vpEst">${esc(est.error)}</p>` : `<p class="vpbarerr" id="vpEst" hidden></p>`;
   const go = VP.busy === 'shoot' ? `<span class="ggo2 busy">…</span>`
-    : `<button type="button" class="ggo2" data-vp="shoot" aria-label="Make shot" title="${caps.muse ? 'Make shot (asks first, shows the cost)' : 'Add your Meta Muse key in Connections'}"${caps.muse ? '' : ' disabled'}>${IC.up}</button>`;
+    : `<button type="button" class="ggo2" data-vp="shoot" aria-label="Make shot" title="${M.ready ? 'Make shot (asks first, shows the cost)' : `Add your ${isMuse(M.id) ? 'Meta Muse' : 'Kling'} key in Connections`}"${M.ready ? '' : ' disabled'}>${IC.up}</button>`;
   return `<div class="gbar vpbar" id="gbar">${vpopover(inGen)}
   <div class="gbar-top"><div class="gbar-refs">${refs}${add}</div>
   <div class="gbar-tr">${inGen ? `<button type="button" class="gpill${VP.pop === 'project' ? ' on' : ''}" data-vp="pop" data-p="project" title="Project">${IC.film}<span>${esc(p.name)}</span></button>` : ''}<button type="button" class="gpill gsq${VP.pop === 'assets' ? ' on' : ''}" data-vp="pop" data-p="assets" aria-label="Project assets">${IC.sliders}</button></div></div>
   <div class="vpta"><textarea class="gbar-in" id="vpPrompt" data-vp-prompt maxlength="20000" rows="2" aria-label="Shot prompt" placeholder="Describe the shot. Type @ for assets, or paste images, videos and voice clips: Maya from @maya picks up @bottle on a foggy balcony…">${esc(c.prompt)}</textarea><div class="vpac" id="vpAc" hidden></div></div>
   ${err}
-  <div class="gbar-bot">${vpill('model', museLogo, 'Muse Video 2')}${vpill('ratio', IC.rect, esc(c.ratio || p.ratio || '9:16'))}${vpill('seconds', IC.clock, +c.seconds + 's')}${vpill('after', IC.chain, after ? 'After ' + esc(after.title) : 'New shot')}
+  <div class="gbar-bot">${vpill('model', M.logo, esc(M.name))}${vpill('ratio', IC.rect, esc(c.ratio || p.ratio || '9:16'))}${vpill('seconds', IC.clock, +c.seconds + 's')}${isMuse(M.id) ? vpill('after', IC.chain, after ? 'After ' + esc(after.title) : 'New shot') : ''}
   <span class="gsp"></span><span class="gspend" title="Estimated cost of this shot">${IC.film}<span id="vpCost">${cost}</span></span>${go}</div></div>`;
 }
 
@@ -328,24 +348,28 @@ function shotEntry(s) {
   const a = s.asset && assetById(s.asset), pend = s.status === 'Queued' || s.status === 'Rendering';
   const vis = a ? `<span class="gthumb vpgthumb r${esc(String(s.ratio || '9:16').replace(':', 'x'))}"><video src="${media(a)}" poster="/api/vp/poster/${esc(a._id)}" preload="none" controls playsinline></video></span>`
     : `<span class="gthumb gthumb-x vpgthumb r${esc(String(s.ratio || '9:16').replace(':', 'x'))}">${s.status === 'Failed' ? 'Failed' : `<b data-shot-prog="${esc(s._id)}">${shotPct(s)}%</b>`}</span>`;
+  const M = vmodel(s.model), until = s.draft ? Date.parse(s.draftUntil || '') : 0;
+  const final = s.draft && shots().find(x => x.from === s._id && x.status !== 'Failed');
+  const canFinish = s.status === 'Done' && s.draft && !final && !(until < Date.now());
   let refs = {}; try { refs = JSON.parse(s.refs || '{}'); } catch (_) { }
   const names = [].concat(refs.images || [], refs.videos || [], refs.audios || []);
   const chips = [
-    `<span class="gchip2">${museLogo}Muse Video 2</span>`,
+    `<span class="gchip2">${M.logo}${esc(M.name)}</span>`,
     `<span class="gchip2">${esc(s.status)}</span>`,
     `<span class="gchip2">${+s.seconds || 0}s</span>`, `<span class="gchip2">${esc(s.ratio || '')}</span>`,
     s.status !== 'Failed' ? `<span class="gchip2">${usd(s.cost)}</span>` : '',
+    canFinish && until ? `<span class="gchip2">finish by ${esc(fdt(new Date(until).toISOString().slice(0, 10)))}</span>` : '',
     s.after ? `<span class="gchip2">${IC.chain}after ${esc((shots().find(x => x._id === s.after) || {}).title || 'a shot')}</span>` : '',
     ...names.map(n => `<span class="gchip2">${IC.at}${esc((assets().find(a => String(a.name).toLowerCase() === String(n).toLowerCase()) || { name: n }).name)}</span>`),
   ].join('');
   const t = s.at ? new Date(s.at) : null, time = t && !isNaN(t) ? t.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false }) : '';
   const live = pend ? `<p class="note" style="margin:0" data-shot-phase="${esc(s._id)}">${esc(shotPhase(s))}</p><div class="gpbar" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="100"><i data-shot-bar="${esc(s._id)}" style="width:${shotPct(s)}%"></i></div>` : '';
-  return `<article class="gent${pend ? ' glive' : ''}"><div class="gent-imgs n1">${vis}</div><div class="gent-meta"><p class="gent-txt"><b>${esc(s.title || 'Shot')}</b> · ${esc(s.prompt || '')}</p>${live}${s.error || s._warning ? `<p class="vperr" style="margin:0">${esc(s.error || ('Checking with Meta: ' + s._warning))}</p>` : ''}<div class="gchips2">${chips}</div>
-  <div class="gent-acts">${time ? `<span class="note">${time}</span>` : ''}<button type="button" class="gtxt" data-vp="again" data-id="${esc(s._id)}">Reuse prompt</button>${s.status === 'Done' ? `<button type="button" class="gtxt" data-vp="cont" data-id="${esc(s._id)}">Continue from it</button><button type="button" class="gtxt" data-vp="toboard" data-id="${esc(s.asset)}">Add to storyboard</button>${s.file ? `<a class="gtxt" href="https://drive.google.com/file/d/${esc(s.file)}/view" target="_blank" rel="noopener">Drive ↗</a>` : ''}` : ''}${pend ? `<button type="button" class="gtxt" data-vp="check">Check now</button>` : ''}<button type="button" class="gtxt gdel" data-vp="sdel" data-id="${esc(s._id)}">Delete</button></div></div></article>`;
+  return `<article class="gent${pend ? ' glive' : ''}"><div class="gent-imgs n1">${vis}</div><div class="gent-meta"><p class="gent-txt"><b>${esc(s.title || 'Shot')}</b> · ${esc(s.prompt || '')}</p>${live}${s.error || s._warning ? `<p class="vperr" style="margin:0">${esc(s.error || ('Checking with ' + M.by + ': ' + s._warning))}</p>` : ''}<div class="gchips2">${chips}</div>
+  <div class="gent-acts">${time ? `<span class="note">${time}</span>` : ''}<button type="button" class="gtxt" data-vp="again" data-id="${esc(s._id)}">Reuse prompt</button>${canFinish ? `<button type="button" class="gtxt" data-vp="final" data-id="${esc(s._id)}">Finish in 1080p</button>` : ''}${s.status === 'Done' ? `<button type="button" class="gtxt" data-vp="cont" data-id="${esc(s._id)}">Continue from it</button><button type="button" class="gtxt" data-vp="toboard" data-id="${esc(s.asset)}">Add to storyboard</button>${s.file ? `<a class="gtxt" href="https://drive.google.com/file/d/${esc(s.file)}/view" target="_blank" rel="noopener">Drive ↗</a>` : ''}` : ''}${pend ? `<button type="button" class="gtxt" data-vp="check">Check now</button>` : ''}<button type="button" class="gtxt gdel" data-vp="sdel" data-id="${esc(s._id)}">Delete</button></div></div></article>`;
 }
 
-// Progress while Meta renders. Meta reports a percentage only now and then
-// (often 0 until near the end), so between reports the bar follows the time
+// Progress while a shot renders. Meta reports a percentage only now and then
+// (often 0 until near the end) and Kling never does, so between reports the bar follows the time
 // a shot of this length usually takes: about a minute plus 6 s per second.
 const since = s => { const t = Date.parse(s.at || ''); return isNaN(t) ? 0 : Math.max(0, (Date.now() - t) / 1000); };
 function shotPct(s) {
@@ -356,7 +380,7 @@ function shotPct(s) {
 function shotPhase(s) {
   const el = Math.round(since(s)), m = Math.floor(el / 60), t = m + ':' + String(el % 60).padStart(2, '0');
   const typical = Math.round((60 + 6 * (+s.seconds || 10)) / 60);
-  return (s.status === 'Queued' ? 'Waiting in Meta’s queue' : 'Muse is rendering') + ` · ${t} · usually about ${typical} min for ${+s.seconds || 10} s`;
+  return (s.status === 'Queued' ? `Waiting in ${vmodel(s.model).by}’s queue` : `${vmodel(s.model).name} is rendering`) + ` · ${t} · usually about ${typical} min for ${+s.seconds || 10} s`;
 }
 setInterval(() => {
   if (!VP.data || !['vproj', 'gen'].includes(P.page())) return;
@@ -377,7 +401,7 @@ function shotHistory() {
     body += shotEntry(s);
   }
   return `<section class="ghist" aria-label="Shots"><div class="ghist-hd"><h2>Shots</h2><span class="note">${L.length ? plural(L.length, 'shot') + ' · ' + usd(L.filter(s => s.status !== 'Failed').reduce((a, s) => a + (+s.cost || 0), 0)) : ''}</span></div>
-  ${L.length ? body : '<p class="sempty">No shots yet. Describe one below, mention your assets with @, and press the arrow. Each takes one to four minutes.</p>'}</section>`;
+  ${L.length ? body : '<p class="sempty">No shots yet. Describe one below, mention your assets with @, and press the arrow. Most take a few minutes.</p>'}</section>`;
 }
 const shotsView = inGen => `<div class="gwrap">${shotHistory()}${composer(inGen)}</div>`;
 const shotList = shotHistory;
@@ -419,17 +443,18 @@ async function estimate() {
   const refs = document.querySelector('.vpbar .gbar-refs');
   if (refs) { const keep = refs.querySelectorAll('.gadd2'); refs.innerHTML = mentioned().map(refTile).join(''); keep.forEach(k => refs.appendChild(k)); }
 }
-const shotBody = () => ({ prompt: VP.comp.prompt, seconds: +VP.comp.seconds, ratio: VP.comp.ratio || proj().ratio, after: VP.comp.after, title: VP.comp.title });
+const shotBody = () => ({ model: curModel().id, prompt: VP.comp.prompt, seconds: +VP.comp.seconds, ratio: VP.comp.ratio || proj().ratio, after: VP.comp.after, title: VP.comp.title });
 
 async function shoot() {
   if (!VP.comp.prompt.trim()) return toast('Describe the shot first.');
   let est; try { est = await api('POST', '/api/vp/' + enc(VP.id) + '/estimate', shotBody()); } catch (e) { return toast(e.message); }
   if (!est.ok) { VP.est = est; return render(); }
+  const M = curModel();
   const refs = [['images', 'picture'], ['videos', 'video'], ['audios', 'audio clip']].map(([k, w]) => (est[k] || []).length ? `${est[k].length} ${w}${est[k].length > 1 ? 's' : ''} (${est[k].map(n => '@' + esc(n)).join(', ')})` : '').filter(Boolean).join(', ');
-  $('#sform').innerHTML = `<h3>Make this shot?</h3><p style="grid-column:1/-1;margin:0">Muse Video 2 · ${+VP.comp.seconds} seconds · ${esc(VP.comp.ratio || proj().ratio)}${refs ? ' · with ' + refs : ''}.</p>
-    <p style="grid-column:1/-1;margin:0">About <b>${usd(est.cost)}</b>, billed by Meta ($${(VP.caps.pricePerSecond || .08).toFixed(2)} a second of video out${est.inputVideoSeconds ? ', plus ' + est.inputVideoSeconds + ' s of video in' : ''}).</p>
-    <p class="note" style="grid-column:1/-1;margin:0">Sent to Muse as: <q>${esc(est.prompt)}</q></p>
-    <p class="note" style="grid-column:1/-1;margin:0">It takes one to four minutes. The finished shot is saved to the project's Shots folder in Drive.</p>
+  $('#sform').innerHTML = `<h3>Make this shot?</h3><p style="grid-column:1/-1;margin:0">${esc(M.name)} · ${+VP.comp.seconds} seconds · ${esc(VP.comp.ratio || proj().ratio)}${refs ? ' · with ' + refs : ''}.</p>
+    <p style="grid-column:1/-1;margin:0">About <b>${usd(est.cost)}</b>, billed by ${M.by} (${perSec(M.pps)} a second of video out${est.inputVideoSeconds ? ', plus ' + est.inputVideoSeconds + ' s of video in' : ''}).</p>
+    <p class="note" style="grid-column:1/-1;margin:0">Sent to ${M.by} as: <q>${esc(est.prompt)}</q></p>
+    <p class="note" style="grid-column:1/-1;margin:0">It usually takes a few minutes. The finished shot is saved to the project's Shots folder in Drive.</p>
     <div class="row"><button type="button" class="sbtn" data-vp="shoot-ok">Make it · ${usd(est.cost)}</button><button type="button" class="sbtn ghost" data-pa="mclose">Cancel</button></div>`;
   $('#smodal').hidden = false;
 }
@@ -439,10 +464,29 @@ async function shootOK() {
     const s = await api('POST', '/api/vp/' + enc(VP.id) + '/shots', Object.assign(shotBody(), { approved: true }));
     VP.data.shots.unshift(s); P.D().clips && P.D().clips.unshift(s);
     VP.comp.prompt = ''; VP.comp.after = ''; VP.comp.title = ''; VP.est = null;
-    toast('Shot started. It takes one to four minutes; you can keep working.');
+    toast('Shot started. It usually takes a few minutes; you can keep working.');
     if (VP.tab !== 'shots' && P.page() === 'vproj') VP.tab = 'shots';
   } catch (e) { toast(e.message); }
   VP.busy = ''; render();
+}
+
+// A Kling 4.5 draft's 1080p final: same shot, made again at full quality.
+function finalAsk(id) {
+  const s = shots().find(x => x._id === id); if (!s) return;
+  const cost = (+s.seconds || 0) * vmodel('kling-4.5-preview').pps;
+  $('#sform').innerHTML = `<h3>Finish ${esc(s.title || 'this draft')} in 1080p?</h3><p style="grid-column:1/-1;margin:0">Kling makes the final from this draft, keeping its prompt, pictures, shape and length (${+s.seconds || 0} s).</p>
+    <p style="grid-column:1/-1;margin:0">About <b>${usd(cost)}</b>, billed by Kling on top of the draft.</p>
+    <div class="row"><button type="button" class="sbtn" data-vp="final-ok" data-id="${esc(id)}">Make the final · ${usd(cost)}</button><button type="button" class="sbtn ghost" data-pa="mclose">Cancel</button></div>`;
+  $('#smodal').hidden = false;
+}
+async function finalOK(id) {
+  $('#smodal').hidden = true;
+  try {
+    const s = await api('POST', '/api/vp/shots/' + enc(id) + '/final', { approved: true });
+    VP.data.shots.unshift(s); P.D().clips && P.D().clips.unshift(s);
+    toast('The 1080p final is on its way. You can keep working.');
+  } catch (e) { toast(e.message); }
+  render();
 }
 
 // Check unfinished shots every 15 seconds while a project is open.
@@ -457,7 +501,7 @@ async function poll(force) {
       if (!n._warning) delete s._warning;
       Object.assign(s, n);
       if (n.status === 'Done') toast(`${n.title} is ready.`);
-      if (n.status === 'Failed') toast(`${n.title} failed: ${n.error || 'Muse couldn’t make it'}`);
+      if (n.status === 'Failed') toast(`${n.title} failed: ${n.error || 'the model couldn’t make it'}`);
     } catch (_) { }
   }
   if (changed || force) loadProj(VP.id, true);
@@ -598,7 +642,8 @@ document.addEventListener('click', e => {
   if (a === 'set') {
     const k = b.dataset.k, v = b.dataset.v; VP.pop = null;
     if (k === 'project') { if (VP.onPick) VP.onPick(v); return; }
-    if (k !== 'model') { VP.comp[k] = k === 'seconds' ? +v : v; estimateSoon(); }
+    if (k === 'model') setModel(v); else VP.comp[k] = k === 'seconds' ? +v : v;
+    estimateSoon();
     return render();
   }
   if (a === 'newgo') { VP.pop = null; VP.newOpen = true; return P.go('vp'); }
@@ -639,8 +684,11 @@ document.addEventListener('click', e => {
   if (a === 'ins' || a === 'ac') { if (VP.pop) { VP.pop = null; render(); } return insertName(b.dataset.n, a === 'ac'); }
   if (a === 'shoot') return shoot();
   if (a === 'shoot-ok') return shootOK();
-  if (a === 'again') { const s = shots().find(x => x._id === id); if (s) { VP.comp.prompt = s.prompt || ''; VP.comp.seconds = +s.seconds || 8; VP.comp.ratio = s.ratio || VP.comp.ratio; estimateSoon(); render(); window.scrollTo(0, 0); } return; }
-  if (a === 'cont') { VP.comp.after = id; VP.comp.prompt = VP.comp.prompt || 'Continue seamlessly from the previous video: '; estimateSoon(); render(); const t = $('#vpPrompt'); if (t) t.focus(); return; }
+  if (a === 'final') return finalAsk(id);
+  if (a === 'final-ok') return finalOK(id);
+  if (a === 'again') { const s = shots().find(x => x._id === id); if (s) { VP.comp.prompt = s.prompt || ''; VP.comp.seconds = +s.seconds || 8; setModel(vmodel(s.model).id); VP.comp.ratio = s.ratio || VP.comp.ratio; estimateSoon(); render(); window.scrollTo(0, 0); } return; }
+  if (a === 'cont') { setModel('muse'); VP.comp.after = id; // only Muse continues a shot
+    VP.comp.prompt = VP.comp.prompt || 'Continue seamlessly from the previous video: '; estimateSoon(); render(); const t = $('#vpPrompt'); if (t) t.focus(); return; }
   if (a === 'check') return poll(true);
   if (a === 'sdel') {
     const x = shots().find(z => z._id === id); if (!x) return;
@@ -648,7 +696,7 @@ document.addEventListener('click', e => {
     const used = x.asset && JSON.stringify(VP.board || {}).includes('"' + x.asset + '"');
     $('#sform').innerHTML = `<h3>Delete ${esc(x.title || 'this shot')} from the history?</h3><p style="grid-column:1/-1;margin:0">${esc(txt.slice(0, 140))}${txt.length > 140 ? '…' : ''}</p>
       ${x.file ? `<label class="chk" style="grid-column:1/-1"><input type="checkbox" id="vpdelTrash"${used ? ' disabled' : ''}> Also move its video to the Drive bin and remove it from the project's assets <span class="note">(${used ? 'it’s on the storyboard, so it’s kept' : 'restorable for 30 days'})</span></label>` : ''}
-      ${pend ? '<p class="note" style="grid-column:1/-1;margin:0">It’s still rendering at Meta and can’t be stopped there; Studio won’t save it.</p>' : ''}
+      ${pend ? '<p class="note" style="grid-column:1/-1;margin:0">It’s still rendering at ${vmodel(x.model).by} and can’t be stopped there; Studio won’t save it.</p>' : ''}
       <p class="note" style="grid-column:1/-1;margin:0">Its cost (${usd(x.cost)}) stays in Expenses.</p>
       <div class="row"><button type="button" class="sbtn warn" data-vp="sdel-go" data-id="${esc(x._id)}">Delete</button><button type="button" class="sbtn ghost" data-pa="mclose">Cancel</button></div>`;
     $('#smodal').hidden = false; return;
@@ -694,7 +742,7 @@ async function renameSave(id) {
 document.addEventListener('input', e => {
   const t = e.target, d = t.dataset || {};
   if (d.vpLen !== undefined) {
-    VP.comp.seconds = +t.value; const pps = (VP.caps && VP.caps.pricePerSecond) || .08;
+    VP.comp.seconds = +t.value; const pps = curModel().pps;
     const v = $('#vpLenV'); if (v) v.textContent = `${t.value} seconds · ${usd(t.value * pps)}`;
     const pill = document.querySelector('[data-vp="pop"][data-p="seconds"] span'); if (pill) pill.textContent = t.value + 's';
     const cost = $('#vpCost'); if (cost) cost.textContent = usd(t.value * pps);

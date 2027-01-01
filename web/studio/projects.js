@@ -115,6 +115,7 @@ async function loadKeys() {
 }
 const KICON = {
   openai: ['<circle cx="12" cy="12" r="7.5"/><path d="M12 4.5v15M5.5 8.25l13 7.5M5.5 15.75l13-7.5"/>', 'sky'],
+  kling: ['<rect x="3.5" y="6" width="12" height="12" rx="2.5"/><path d="M15.5 10l5-3v10l-5-3z"/>', 'lav'],
   meta: ['<rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="3.8"/><circle cx="17" cy="7" r=".8"/>', 'pink'],
   google: ['<path d="M12 3l1.9 5.6L19.5 10.5l-5.6 1.9L12 18l-1.9-5.6L4.5 10.5l5.6-1.9z"/>', 'lav'],
   elevenlabs: ['<path d="M9 5v14M15 5v14"/>', 'butter'],

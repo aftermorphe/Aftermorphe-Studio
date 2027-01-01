@@ -197,7 +197,7 @@ var Specs = []Spec{
 		{Key: "hidden", Prop: "Removed from history", Kind: Checkbox},
 	}},
 	// Video projects: a folder of reusable assets (characters, products,
-	// places, voices…) named with @names, the shots Muse Video makes from
+	// places, voices…) named with @names, the shots a video model makes from
 	// them, and a storyboard that becomes the final render.
 	{Key: "projects", Title: "Video projects", Fields: []Field{
 		{Key: "name", Prop: "Project", Kind: Title, Max: 120}, {Key: "client", Prop: "Client", Kind: Text, Max: 120},
@@ -221,6 +221,10 @@ var Specs = []Spec{
 		{Key: "refs", Prop: "References", Kind: Text, Max: 2000}, {Key: "seconds", Prop: "Seconds", Kind: Number},
 		{Key: "ratio", Prop: "Aspect ratio", Kind: Text, Max: 10}, {Key: "after", Prop: "Continues shot", Kind: Text, Max: 60},
 		{Key: "status", Prop: "Status", Kind: Select, Options: ShotStatuses},
+		// Empty means Muse Video 2 (shots from before there was a choice).
+		{Key: "model", Prop: "Video model", Kind: Text, Max: 40},
+		{Key: "draft", Prop: "Kling draft ID", Kind: Text, Max: 120}, {Key: "draftUntil", Prop: "Draft can be finished until", Kind: Text, Max: 40},
+		{Key: "from", Prop: "Final of shot", Kind: Text, Max: 60},
 		{Key: "job", Prop: "Muse job ID", Kind: Text, Max: 80}, {Key: "progress", Prop: "Progress", Kind: Number},
 		{Key: "asset", Prop: "Asset ID", Kind: Text, Max: 60}, {Key: "file", Prop: "Drive file", Kind: Text, Max: 80},
 		{Key: "cost", Prop: "Cost (USD)", Kind: Number}, {Key: "error", Prop: "Error", Kind: Text, Max: 1000},
@@ -281,7 +285,7 @@ var ProjectStatuses = []string{"Planning", "In progress", "Review", "Delivered",
 // and Style are images; Voice is a sample of someone speaking.
 var AssetKinds = []string{"Character", "Product", "Place", "Style", "Image", "Video", "Voice", "Voiceover", "Music", "Audio", "Clip", "Render"}
 
-// ShotStatuses: Muse renders take one to four minutes.
+// ShotStatuses are the steps of a video shot.
 var ShotStatuses = []string{"Queued", "Rendering", "Done", "Failed"}
 
 // ExpenseCategories group manual expenses on the Expenses page.
